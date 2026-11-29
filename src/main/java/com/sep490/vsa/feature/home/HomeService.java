@@ -242,6 +242,16 @@ public class HomeService {
         return stage == null ? List.of() : STAGE_TOPICS.getOrDefault(stage, List.of());
     }
 
+    /**
+     * Every blog topic name that "Dành cho bạn" suits to a stage. The Moderator's "Chủ đề blog" (UC-M09) warns that
+     * renaming or deleting such a topic stops the stage suggestions finding it.
+     */
+    public static Set<String> stageTopicNames() {
+        Set<String> names = new LinkedHashSet<>();
+        STAGE_TOPICS.values().forEach(names::addAll);
+        return Set.copyOf(names);
+    }
+
     /** The names of every interest, or of the chosen ones only, in the order "Dành cho bạn" reads them. */
     private static List<String> names(List<Interest> interests, boolean onlyChosen) {
         return interests.stream().filter(i -> !onlyChosen || i.chosen()).map(Interest::name).toList();

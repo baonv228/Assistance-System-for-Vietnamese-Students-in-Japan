@@ -84,6 +84,16 @@ export const apiClient = {
     moderatorFaq: (id) => request(`/moderator/faqs/${id}`),
     saveFaq: (id, body) => id ? request(`/moderator/faqs/${id}`, { method: "PUT", body: JSON.stringify(body) }) : post("/moderator/faqs", body),
     faqVisibility: (id, published) => request(`/moderator/faqs/${id}/visibility`, { method: "PUT", body: JSON.stringify({ published }) }),
+    // UC-M09 "Chủ đề blog" (Moderator): modTopics → { topics, nameMax, topicsPerPost }; create / rename / visibility →
+    // { id, name, active, changed }; delete → { id, name, posts, questions, members }; order takes every topic id but
+    // "Khác", first to last (409 when the list changed meanwhile); other posts → { items, page, size, total }
+    modTopics: () => request("/moderator/blog-topics"),
+    modCreateTopic: (name) => post("/moderator/blog-topics", { name }),
+    modRenameTopic: (id, name) => request(`/moderator/blog-topics/${id}`, { method: "PUT", body: JSON.stringify({ name }) }),
+    modTopicVisibility: (id, active) => request(`/moderator/blog-topics/${id}/visibility`, { method: "PUT", body: JSON.stringify({ active }) }),
+    modTopicOrder: (topicIds) => request("/moderator/blog-topics/order", { method: "PUT", body: JSON.stringify({ topicIds }) }),
+    modDeleteTopic: (id) => request(`/moderator/blog-topics/${id}`, { method: "DELETE" }),
+    modOtherTopicPosts: (page = 0) => request(`/moderator/blog-topics/other-posts?${toQuery({ page })}`),
     getGuides: (params = {}) => request(`/guides?${toQuery(params)}`),
     guideTopics: () => request("/guides/topics"),
     guideSubjects: () => request("/guides/subjects"),

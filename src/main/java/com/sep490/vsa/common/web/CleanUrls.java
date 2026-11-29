@@ -65,6 +65,7 @@ public final class CleanUrls {
         PAGES.put("/moderator/merge", "/pages/moderator/merge.html");
         PAGES.put("/moderator/tags", "/pages/moderator/tags.html");
         PAGES.put("/moderator/reports", "/pages/moderator/reports.html");
+        PAGES.put("/moderator/topics", "/pages/moderator/topics.html");
         PAGES.put("/tag-request", "/pages/tag-request.html");
         PAGES.put("/academic", "/pages/academic/index.html");
         PAGES.put("/academic/phrases", "/pages/academic/phrases.html");

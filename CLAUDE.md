@@ -180,7 +180,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
 - Page addresses have no ".html" (`common/web/CleanUrls`): `/login`, `/register`, `/forgot-password`, `/reset-password`, `/terms`, `/data-deletion`, `/profile`, `/saved`, `/notifications`, `/reviews`, `/for-you`,
   `/search`, `/messages`, `/messages/{id}`, `/users/{id}`,
   `/blog`, `/blog/new`, `/blog/{id}`, `/blog/{id}/edit`, `/qa`, `/qa/ask`, `/qa/{id}`, `/qa/{id}/edit`, `/coming-soon`,
-  `/events`, `/events/{id}`, `/events/{id}/review`, `/moderator`, `/moderator/events`, `/moderator/pins`, `/moderator/closed`, `/moderator/places`, `/moderator/merge`, `/moderator/tags`, `/moderator/reports`, `/tag-request`, `/admin`, `/admin/users`, `/admin/system-config`, `/admin/activity-log`… forward to the files in
+  `/events`, `/events/{id}`, `/events/{id}/review`, `/moderator`, `/moderator/events`, `/moderator/pins`, `/moderator/closed`, `/moderator/places`, `/moderator/merge`, `/moderator/tags`, `/moderator/reports`, `/moderator/topics`, `/tag-request`, `/admin`, `/admin/users`, `/admin/system-config`, `/admin/activity-log`… forward to the files in
   `static/pages/`; old `/pages/*.html` links (`?id=` included) answer 301 to them. Links in pages and JS use the clean
   addresses; a new page gets its entry in `CleanUrls.PAGES`.
 - Each role lands on `Role.homePath()`: USER `/`, MODERATOR `/moderator`, ACADEMIC_MANAGER
@@ -615,6 +615,29 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   `feature/notification/NotificationService`,
   `common/settings/SystemSettings`, `common/text/VietnameseText`. Media URLs = `app.media.public-base-url`
   (default `/media/`) + `media.storage_key`.
+- "Chủ đề blog" (UC-M09, Moderator; `ModeratorTopicController`, `ModeratorTopicService`, `ModeratorTopicRepository`,
+  `ModeratorTopicDtos`; page `/moderator/topics` = `pages/moderator/topics.html`, `mod-topics.js`, `mod-topics.css`).
+  `GET /api/moderator/blog-topics` → `{topics[{id, name, other, active, sortOrder, locked, posts, questions, linked,
+  members, usedBy}], nameMax, topicsPerPost}` in the Members' order, "Khác" last (posts / questions = published ones of
+  active accounts, linked = any status, members = active Members who chose it in "Chủ đề quan tâm"). `POST` `{name}`
+  (spaces tidied, invisible characters dropped, ≤ 60 characters with a letter or digit; "Chủ đề này đã có." when
+  `VietnameseText.squash` equals another's, "…đang ẩn…" for a hidden one; new = last before "Khác"), `PUT /{id}`
+  `{name}` (same checks, the same name changes nothing), `PUT /{id}/visibility` `{active}` (hidden = `is_active` false:
+  left out wherever Members choose, filter or read topics, links kept, "Hiện" brings it back; an author who edits such
+  a post saves it without the hidden topic, as the edit form offers active topics only), `PUT /order`
+  `{topicIds}` (every topic but "Khác", hidden ones too; any other list → 409 "Danh sách chủ đề vừa thay đổi…"),
+  `DELETE /{id}` (UC AF1: its posts and questions of any status carry "Khác" instead, once; the "Chủ đề quan tâm" rows
+  go by cascade; answers the numbers moved), `GET /other-posts?page=` (published posts and questions of active accounts
+  filed under "Khác", newest first, 10 a page, pages 0–199, a 200-character excerpt; the Moderator reads them to decide
+  on new topics). "Khác" (`is_other`) and "Cảnh báo lừa đảo" (`BlogWriteRepository.SCAM_WARNING_TOPIC`, found by name
+  for the Map's "!") cannot be renamed, hidden or deleted. `usedBy` names the features that find the topic by its name
+  ("Dành cho bạn" stages `HomeService.stageTopicNames()`, quests `app.quests.interest.blog-topics`): the rename form and
+  the delete dialog warn that they stop finding it. Activity log target BLOG_TOPIC (BLOG_TOPIC_CREATED, RENAMED, HIDDEN,
+  SHOWN, REORDERED, DELETED); a request that changes nothing logs nothing. Locks: every change locks all topic rows FOR
+  UPDATE (id order, READ COMMITTED); a post's save (`BlogWriteService` create and edit, `lockActiveTopics` before its
+  links are touched) and `InterestService.update` read their topics FOR SHARE, so a delete at that moment waits or
+  they answer "Có chủ đề không còn trong danh sách…" / 400 instead of a foreign-key 500. Tests: `ModeratorTopicFlowTest`
+  (own database `asvsj_topic_test`; delete + post + interest save at once), `ModeratorTopicServiceTest` (Mockito).
 
 ## Write Post (UC-11, feature/blog + feature/media)
 - Page `pages/blog-write.html` + `assets/js/pages/blog-write.js` (the same script serves `qa-ask.html`, see
