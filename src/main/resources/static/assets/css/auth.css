@@ -379,7 +379,9 @@ body.auth-page {
 .btn-social { background: var(--surface); color: var(--ink); border-color: var(--line); }
 .btn-social:hover:not([disabled]) { background: var(--surface-2); }
 .btn-social svg { width: 20px; height: 20px; flex: none; }
-.social-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+/* one equal column per button shown: /login and /register hide Facebook, so Google takes the whole row */
+.social-row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; }
+.social-row > [hidden] { display: none; }
 /* Opened inside Zalo / Facebook / Messenger: Google refuses to sign in there (auth-ui.js inAppNote) */
 .in-app-note { margin: 12px 0 0; }
 .in-app-note:focus { outline: none; box-shadow: var(--focus); }
@@ -483,7 +485,7 @@ body.auth-page {
     .auth-brand { padding: 24px 20px; }
     .auth-brand > div, .auth-brand > small { display: none; }
     .auth-main { padding: 28px 16px 40px; align-items: flex-start; }
-    .social-row { grid-template-columns: 1fr; }
+    .social-row { grid-auto-flow: row; }
 
     /* phones: a short photo strip under the logo, with the headline over the photo */
     .auth-brand--slides { gap: 12px; padding: 14px 16px 16px; }
