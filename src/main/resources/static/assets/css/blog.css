@@ -469,6 +469,13 @@ html.pm-lock { overflow: hidden; }
 .pager { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; align-items: center; padding-top: 6px; }
 .pager .btn { min-width: 38px; padding: 0 10px; }
 .pager .gap { color: var(--muted); padding: 0 2px; }
+/* lib/pager.js: the numbers on wide screens, "Trang 2/5" between the arrows on phones */
+.pager .pager-nums { display: contents; }
+.pager .pager-now { display: none; padding: 0 10px; color: var(--muted); font-size: 14px; font-weight: 600; }
+@media (max-width: 560px) {
+    .pager .pager-nums { display: none; }
+    .pager .pager-now { display: inline; }
+}
 
 /* ---------------- side statistics ---------------- */
 .blog-side h3 { font-size: 16px; }

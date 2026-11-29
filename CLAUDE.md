@@ -1033,11 +1033,22 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   rule because staff upload it: real event posters carry official QR codes). Empty place name → "Vị trí trên bản đồ" / "Chưa gắn vị trí", empty cost → "Chưa rõ". Delete is soft
   (`deleted_at`): the event, its reviews and their photos are shown nowhere. Create/update/delete go to the activity log
   (`EVENT_CREATED|UPDATED|DELETED`, target EVENT). The answer says whether the pin is on the map yet (30-day window).
-- Public: `GET /api/events?q=` (soonest first, accents ignored; the page groups Đang diễn ra / Trong 30 ngày tới / Sau
-  này / Đã diễn ra), `GET /api/events/pins?days=15|30` (located events happening now or starting within the window, for
+- Public: `GET /api/events?q=` (every event, soonest first, accents ignored; kept for other callers, the site search
+  uses `EventService.list`), `GET /api/events/page?q=&tab=&page=` (the list page, `EventService.page`: 12 a page
+  (`PAGE_SIZE`), `tab` UPCOMING = end date today or later, soonest start first, or PAST = ended, latest end first, any
+  case; without a valid `tab` UPCOMING when it holds a match, else PAST; `tabs` = both counts for `q`; a page past the
+  end answers the last one, negative → 0; `q` stripped and cut to 100), `GET /api/events/pins?days=15|30` (located events happening now or starting within the window, for
   the Map once it is built), `GET /api/events/{id}` (album of review photos, Moderator tip, reviews, viewer flags).
   State and days are Japan dates. Pages `/events` and `/events/{id}` (`pages/events.html`, `event-detail.html`); events
-  without a cover get a drawing from the prototype (`lib/fest-art.js`, picked by words in the title).
+  without a cover get a drawing from the prototype (`lib/fest-art.js`, picked by words in the title). `/events` (user
+  request 27/11/2026: paged, tidy): search box, then `.seg` buttons "Sắp diễn ra · n" / "Đã diễn ra · m" (equal halves
+  on phones), a summary line ("Ai đã đi vẫn viết review được." for past ones, "Đang xem 13–24." when paged), the cards
+  (Sắp diễn ra keeps the headings Đang diễn ra / Trong 30 ngày tới / Sau này for the cards of that page), then the
+  pager (`lib/pager.js`: first, last and two pages on each side, "…" never hides a single page; ≤ 560 px only ‹ Trang
+  2/5 ›; styles `.pager` in blog.css; Node test `pager.test.mjs`). Address `?q=&tab=upcoming|past&page=` (1-based;
+  `tab` only once the member picked one, a new search text goes back to the server's pick and page 1; Back/Forward
+  redraw). An empty group offers "Xem n sự kiện …" of the other; a page change scrolls to the buttons and focuses the
+  summary. Test `EventPageFlowTest`.
 - Event reviews (`EventReviewService`, `reviews` rows with `event_id` + `event_year` = year of the start date): Members
   only, once the event has started, one per user per year (409 otherwise). Page `/events/{id}/review` writes the
   review of this year or edits it. Same order of checks as Write Post: stars 1–5 + text ≤ 2,000 + files (≤ 5 photos,
