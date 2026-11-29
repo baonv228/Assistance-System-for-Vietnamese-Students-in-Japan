@@ -233,7 +233,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
     called by the staff shells) puts "Bỏ qua, đến nội dung chính" first in the Tab order. Every page head has the
     favicon (`/assets/img/icon.svg`) and theme colour; the public pages have a description.
   - Staff shells (`staff-desk.js`, `admin-layout.js`): header class `staff-top`, below 480 px only the flower of the
-    logo; on phones the side menu is one row that scrolls sideways and starts with the current module in view
+    logo, which opens the role's home; the name button opens the role's "Tài khoản"; on phones the side menu is one row that scrolls sideways and starts with the current module in view
     (`showCurrentModule`). Rank badges next to names are `badge rank`; the rank cards on Tôi are `.ranks .rank`.
 - Personalized feed = the member Home, which leads with it: `GET /api/me/home` returns `forYou` ("Dành cho bạn", up to
   5 published POST blogs by others; posts the user already liked, saved or commented on only fill the list; then last
