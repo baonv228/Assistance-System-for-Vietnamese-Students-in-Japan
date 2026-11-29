@@ -4,6 +4,7 @@ import com.sep490.vsa.common.dto.ApiResponse;
 import com.sep490.vsa.common.security.AppUserPrincipal;
 import com.sep490.vsa.feature.event.EventDtos.EventCard;
 import com.sep490.vsa.feature.event.EventDtos.EventDetail;
+import com.sep490.vsa.feature.event.EventDtos.EventPage;
 import com.sep490.vsa.feature.event.EventDtos.LikeState;
 import com.sep490.vsa.feature.event.EventDtos.ReportRequest;
 import com.sep490.vsa.feature.event.EventDtos.ReviewForm;
@@ -44,6 +45,17 @@ public class EventController {
     @GetMapping("/api/events")
     public ApiResponse<List<EventCard>> list(@RequestParam(required = false) String q) {
         return ApiResponse.ok("OK", events.list(q));
+    }
+
+    /**
+     * The list page, 12 events a page: {@code tab} UPCOMING (đang và sắp diễn ra) or PAST (đã diễn ra); without it
+     * the group holding a match, upcoming first. {@code page} is 0-based.
+     */
+    @GetMapping("/api/events/page")
+    public ApiResponse<EventPage> page(@RequestParam(required = false) String q,
+                                       @RequestParam(required = false) String tab,
+                                       @RequestParam(defaultValue = "0") int page) {
+        return ApiResponse.ok("OK", events.page(q, tab, page));
     }
 
     /** Event pins for the Map: happening now or starting within {@code days} (15 or 30). */

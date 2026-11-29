@@ -31,6 +31,12 @@ let signedInId = null;
 
 export async function mountSiteHeader(active) {
     const user = await currentUser().catch(() => null);
+    // The member site is for guests and Members: a staff account keeps to its own pages (the server sends it there;
+    // this covers a page shown again from the browser's history, or a role changed while the page was open)
+    if (user && user.role !== "USER") {
+        window.location.replace(user.homePath);
+        return new Promise(() => {});
+    }
     signedInId = user?.id ?? null;
 
     const header = document.createElement("header");
@@ -70,10 +76,8 @@ export async function mountSiteHeader(active) {
     if (user) {
         watchNotifications(header, user, active === "notifications");
         // The "Tin nhắn" page asks for its own counts more often and updates the button itself
-        if (user.role === "USER") {
-            watchChats(header, user, active === "messages");
-            refreshPushSoon(user);
-        }
+        watchChats(header, user, active === "messages");
+        refreshPushSoon(user);
         startLive();
     }
     return user;
@@ -83,15 +87,10 @@ function accountHtml(user, active) {
     if (!user) {
         return `<a class="btn pri sm" href="${esc(loginUrl())}" data-login>${ic("login")}Đăng nhập</a>`;
     }
-    const staff = user.role !== "USER"
-        ? `<a class="btn sm desk-link" href="${esc(user.homePath)}" title="Trang ${esc(user.roleLabel)}">${ic("space_dashboard")}<span class="who">Trang ${esc(user.roleLabel)}</span></a>`
-        : "";
-    // "Tin nhắn" is for Members only (staff accounts do not chat)
-    const chat = user.role === "USER"
-        ? `<a class="btn sm bell ${active === "messages" ? "on" : ""}" href="/messages" data-chat title="Tin nhắn">${ic("chat")}<span class="bell-count" data-chat-count hidden></span><span class="sr-only" data-chat-label>Tin nhắn</span></a>`
-        : "";
+    // Members only from here: staff accounts were sent to their own pages (mountSiteHeader)
+    const chat = `<a class="btn sm bell ${active === "messages" ? "on" : ""}" href="/messages" data-chat title="Tin nhắn">${ic("chat")}<span class="bell-count" data-chat-count hidden></span><span class="sr-only" data-chat-label>Tin nhắn</span></a>`;
     // the bell opens its panel on this page (components/notif-panel.js); the page /notifications is "Xem tất cả" there
-    return `${staff}${chat}
+    return `${chat}
         <button class="btn sm bell ${active === "notifications" ? "on" : ""}" type="button" data-bell title="Thông báo" aria-haspopup="dialog" aria-expanded="false" aria-controls="notif-pop">${ic("notifications")}<span class="bell-count" data-bell-count hidden></span><span class="sr-only" data-bell-label>Thông báo</span></button>
         <a class="btn sm me-link ${active === "me" ? "on" : ""}" href="/profile">${ic("account_circle")}<span class="who">${esc(user.displayName)}</span></a>
         <button class="btn sm" type="button" data-logout title="Đăng xuất">${ic("logout")}<span class="sr-only">Đăng xuất</span></button>`;
@@ -203,11 +202,8 @@ function moreSheet(user, active) {
                 <span class="more-avatar" aria-hidden="true">${esc(initial)}</span>
                 <span class="more-who"><b>${esc(user.displayName)}</b><span class="note">Trang cá nhân, điểm và tag</span></span>
                 ${ic("chevron_right")}</a>`;
-        const staff = user.role !== "USER" ? item("staff", `Trang ${user.roleLabel}`, "space_dashboard", user.homePath) : "";
-        const member = user.role === "USER"
-            ? item("saved", "Đã lưu", "bookmark", "/saved") + item("messages", "Tin nhắn", "chat", "/messages")
-            : "";
-        account = `<div class="more-grid more-account">${staff}${member}${item("notifications", "Thông báo", "notifications", "/notifications")}</div>`;
+        const member = item("saved", "Đã lưu", "bookmark", "/saved") + item("messages", "Tin nhắn", "chat", "/messages");
+        account = `<div class="more-grid more-account">${member}${item("notifications", "Thông báo", "notifications", "/notifications")}</div>`;
     }
     sheet.innerHTML = `<div class="more-in">
         <div class="more-head"><h2 id="more-sheet-title">Thêm</h2>

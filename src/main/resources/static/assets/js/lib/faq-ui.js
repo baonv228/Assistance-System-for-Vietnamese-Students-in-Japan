@@ -3,7 +3,8 @@ import { faqHref } from "./qa-state.js";
 export function el(tag, cls, text) { const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text??"";return n; }
 export function button(text,action,cls="btn"){const b=el("button",cls,text);b.type="button";b.addEventListener("click",action);return b;}
 export function resourceUrl(resource){if(resource.kind==="EXTERNAL"){try{const u=new URL(resource.url);return ["http:","https:"].includes(u.protocol)&&!u.username&&!u.password?u.href:null;}catch{return null;}}const base={GUIDE:"/guides/",BLOG:"/blog/",QUESTION:"/qa/"}[resource.kind];return base&&/^\d+$/.test(String(resource.targetId))?base+resource.targetId:null;}
-export function answer(entry) {
+/** siteLinks false (Moderator pages): pages of the member site are named, not linked, since staff cannot open them. */
+export function answer(entry,siteLinks=true) {
  const box=el("div","faq-answer");
  const items=[...(entry.answer?.trim()?[{content:entry.answer}]:[]),...(entry.answers||[])];
  const multiple=items.length>1;
@@ -13,15 +14,17 @@ export function answer(entry) {
   if(multiple)section.append(el("h4","faq-answer-title","Câu trả lời "+(index+1)));
   section.append(guideContent(item.content));
   if(item.sourceAvailable){
-   const link=el("a","link","Xem câu hỏi gốc ↗");
-   link.href="/qa/"+item.questionId;section.append(link);
+   if(siteLinks){const link=el("a","link","Xem câu hỏi gốc ↗");link.href="/qa/"+item.questionId;section.append(link);}
+   else section.append(el("p","note","Câu hỏi gốc: /qa/"+item.questionId));
   }
   box.append(section);
  });
  const list=el("ul","faq-resources-list");
  for(const resource of entry.resources||[]){
   const href=resourceUrl(resource);if(!href)continue;
-  const item=el("li"),a=el("a","link",resource.label);a.href=href;
+  const item=el("li");
+  if(resource.kind!=="EXTERNAL"&&!siteLinks){item.append(el("span",null,resource.label+" "),el("span","note","("+href+")"));list.append(item);continue;}
+  const a=el("a","link",resource.label);a.href=href;
   if(resource.kind==="EXTERNAL"){a.target="_blank";a.rel="noopener noreferrer";}
   item.append(a);list.append(item);
  }

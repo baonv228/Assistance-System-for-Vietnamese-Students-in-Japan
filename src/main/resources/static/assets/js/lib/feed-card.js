@@ -2,9 +2,11 @@
 // time on top, the title and excerpt with "Xem thêm", topics and places, the photo grid (lib/post-media.js), the
 // counts, then "Thích", "Bình luận" / "Trả lời" and "Chia sẻ". "Xem thêm" shows the whole text in the card itself, as
 // on Facebook (the title still opens the post page). "Thích" works in place for Members (not on their own post, which
-// the server refuses); a guest goes to sign in and comes back to the list; staff accounts cannot like.
+// the server refuses); a guest goes to sign in and comes back to the list; staff accounts cannot like. The "…" button at
+// the top right (lib/post-menu.js) holds "Lưu bài viết" / "Bỏ lưu bài viết" and "Báo cáo bài viết", in place too.
 import { apiClient } from "../api/client.js";
 import { touchOnly } from "./device.js";
+import { openPostMenu, postMenuButton, postMenuItems, reportPostDialog } from "./post-menu.js";
 import { bindMediaGrids, mediaGrid } from "./post-media.js";
 import { richText } from "./rich-text.js";
 import { avatar, esc, fullDate, ic, loginUrl, placeChip, tagChips, timeAgo } from "./ui.js";
@@ -12,11 +14,13 @@ import { avatar, esc, fullDate, ic, loginUrl, placeChip, tagChips, timeAgo } fro
 const KINDS = {
     POST: {
         path: "/blog", get: (id) => apiClient.blog(id), like: (id, on) => apiClient.likeBlog(id, on), word: "bài viết",
+        save: (id, on) => apiClient.saveBlog(id, on), report: (id, body) => apiClient.reportBlog(id, body),
         replies: (p) => p.commentCount, repliesWord: "bình luận", reply: "Bình luận", replyIcon: "chat_bubble",
         processing: "Chỉ bạn thấy bài này cho đến khi quét xong"
     },
     QA: {
         path: "/qa", get: (id) => apiClient.question(id), like: (id, on) => apiClient.likeQuestion(id, on), word: "câu hỏi",
+        save: (id, on) => apiClient.saveQuestion(id, on), report: (id, body) => apiClient.reportQuestion(id, body),
         replies: (p) => p.answerCount, repliesWord: "câu trả lời", reply: "Trả lời", replyIcon: "rate_review",
         processing: "Chỉ bạn thấy câu hỏi này cho đến khi quét xong"
     }
@@ -53,10 +57,11 @@ export function feedCard(p, kind, user, { top = "", topicHref = null, mark = esc
             ? `<a class="badge topic" href="${esc(topicHref(t))}" title="Xem các bài thuộc chủ đề này">${esc(t.name)}</a>`
             : `<button class="badge topic" type="button" data-topic="${esc(t.id)}" title="Lọc theo chủ đề này">${esc(t.name)}</button>`;
     }).join("") + (p.places ?? []).map(placeChip).join("");
+    const menu = menuButton(p, k, user);
     return `
         <article class="card fbp${p.status === "PROCESSING" ? " processing" : ""}" data-post="${esc(p.id)}" aria-labelledby="fbp-t-${esc(p.id)}">
             ${top ? `<div class="fbp-top">${top}</div>` : ""}
-            <header class="fbp-head">
+            <header class="fbp-head${menu ? " has-menu" : ""}">
                 ${profile ? `<a class="fbp-avatar" href="${profile}" tabindex="-1" aria-hidden="true">${avatar(a)}</a>`
                     : `<span class="fbp-avatar" aria-hidden="true">${avatar(a)}</span>`}
                 <div class="fbp-who">
@@ -68,6 +73,7 @@ export function feedCard(p, kind, user, { top = "", topicHref = null, mark = esc
                     </div>
                 </div>
                 ${flags ? `<div class="fbp-flags">${flags}</div>` : ""}
+                ${menu}
             </header>
             <div class="fbp-text">
                 <h3 class="fbp-title" id="fbp-t-${esc(p.id)}"><a href="${href}">${mark(p.title ?? "")}</a></h3>
@@ -118,6 +124,16 @@ function countsHtml(p, kind) {
     </div>`;
 }
 
+/**
+ * "…" of a published card. Who looks (guest, Member, staff) and whether it is their own post do not change while the
+ * page is open, so they ride on the button; whether it is saved is read from the post's data when the menu opens.
+ */
+function menuButton(p, k, user) {
+    if (p.status !== "PUBLISHED") return "";
+    const own = Boolean(user) && p.author?.id != null && user.id === p.author.id;
+    return postMenuButton(k.word, { viewer: !user ? "guest" : user.role === "USER" ? "member" : "staff", own: own ? 1 : 0 });
+}
+
 /** Nothing while the post waits for its scan (only its author sees it). */
 function actionsHtml(p, kind, user) {
     if (p.status !== "PUBLISHED") return "";
@@ -138,9 +154,9 @@ function likeButton(p, user) {
 }
 
 /**
- * Photo viewer, "Xem thêm" / "Ẩn bớt", "Thích" and "Chia sẻ" of the cards inside `root`. `find(id)` returns the
- * card's data (kept by the page), which a like updates (`liked`, `likeCount`) and "Xem thêm" too (`content`,
- * `expanded`). `notify(text, icon, kind)` shows a short notice (the header's `showSiteNotice`; kind "crit" for an
+ * Photo viewer, "Xem thêm" / "Ẩn bớt", "Thích", "Chia sẻ" and the "…" menu (save, report) of the cards inside `root`.
+ * `find(id)` returns the card's data (kept by the page), which a like updates (`liked`, `likeCount`), "Lưu" too
+ * (`saved`) and "Xem thêm" too (`content`, `expanded`). `notify(text, icon, kind)` shows a short notice (the header's `showSiteNotice`; kind "crit" for an
  * error). `mark(text)`: the page's `mark` of `feedCard`, for the whole text shown by "Xem thêm" (default: escaped).
  */
 export function bindFeedCards(root, { kind, find, notify, mark = esc }) {
@@ -150,6 +166,12 @@ export function bindFeedCards(root, { kind, find, notify, mark = esc }) {
         return p ? { media: p.media, title: p.title, href: `${k.path}/${p.id}` } : null;
     });
     root.addEventListener("click", (event) => {
+        const menu = event.target.closest("[data-post-menu]");
+        if (menu && root.contains(menu)) {
+            const p = postOf(menu, find);
+            if (p) openMenu(menu, p, kind, notify);
+            return;
+        }
         const button = event.target.closest("[data-fbp]");
         if (!button || !root.contains(button)) return;
         const p = postOf(button, find);
@@ -226,6 +248,64 @@ async function like(button, p, kind, notify) {
     } finally {
         button.disabled = false;
         button.removeAttribute("aria-busy");
+    }
+}
+
+/** The "…" menu of one card: save or unsave in place, or report through the dialog. */
+function openMenu(button, p, kind, notify) {
+    const k = KINDS[kind];
+    const viewer = button.dataset.viewer;
+    const items = postMenuItems({ word: k.word, signedIn: viewer !== "guest", own: button.dataset.own === "1",
+        saved: Boolean(p.saved), published: true, canInteract: viewer === "member" });
+    openPostMenu(button, items, k.word, (act) => {
+        if (act === "save") save(button, p, k, notify);
+        else if (act === "report") report(button, p, k, notify);
+    });
+}
+
+async function save(button, p, k, notify) {
+    if (button.getAttribute("aria-busy") === "true") return;
+    button.setAttribute("aria-busy", "true");
+    try {
+        const state = await k.save(p.id, !p.saved);
+        p.saved = Boolean(state?.saved);
+        notify(p.saved ? `Đã lưu ${k.word}. Xem lại ở Tôi → Đã lưu.` : `Đã bỏ lưu ${k.word}.`,
+            p.saved ? "bookmark_added" : "bookmark_remove");
+    } catch (error) {
+        if (error.status === 401) {
+            location.href = loginUrl();             // the session ended: sign in and come back to this list
+            return;
+        }
+        notify(error.message || "Không thực hiện được. Vui lòng thử lại.", "error", "crit");
+    } finally {
+        button.removeAttribute("aria-busy");
+    }
+}
+
+/** The report reasons (Lừa đảo, Sai sự thật…) are those of the post page's API, read once for the whole page. */
+let reasonsOnce = null;
+
+async function report(button, p, k, notify) {
+    if (button.getAttribute("aria-busy") === "true") return;
+    button.setAttribute("aria-busy", "true");
+    let reasons;
+    try {
+        reasonsOnce ??= k.get(p.id).then((detail) => detail.reportReasons ?? []);
+        reasons = await reasonsOnce;
+    } catch (error) {
+        reasonsOnce = null;                         // try again next time
+        notify(error.message || "Không tải được dữ liệu. Vui lòng thử lại.", "error", "crit");
+        return;
+    } finally {
+        button.removeAttribute("aria-busy");
+    }
+    if (!reasons.length) {
+        reasonsOnce = null;
+        notify("Không tải được dữ liệu. Vui lòng thử lại.", "error", "crit");
+        return;
+    }
+    if (await reportPostDialog({ word: k.word, reasons, send: (body) => k.report(p.id, body) })) {
+        notify("Cảm ơn bạn. Báo cáo đã được gửi.", "flag");                       // MSG38
     }
 }
 

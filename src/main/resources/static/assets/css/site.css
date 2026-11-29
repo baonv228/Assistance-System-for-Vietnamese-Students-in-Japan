@@ -734,12 +734,12 @@ button.card:hover, a.card:hover { border-color: var(--brand); }
 /* minmax(0, 1fr) here and on .page: a wide table scrolls inside its own wrapper instead of widening the page */
 .desk-main { padding: 24px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-content: start; }
 .module .ic.big { font-size: 28px; color: var(--brand); }
+/* "Tài khoản" of a staff account (/admin/account, /moderator/account, /academic/account) */
+.staff-account { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; max-width: 720px; }
+.staff-account h2, .staff-account .greet h3 { margin: 0; }
+.staff-account .greet .note { margin: 6px 0 0; overflow-wrap: anywhere; }
 
 /* ---------------- responsive ---------------- */
-/* staff accounts: the link to their own pages keeps only its icon (and title) until the header has room */
-@media (max-width: 1500px) {
-    .site-account .desk-link .who { display: none; }
-}
 @media (max-width: 1320px) and (min-width: 861px) {
     .site-top { gap: 12px; padding: 10px 16px; }
     .site-nav { gap: 0; }

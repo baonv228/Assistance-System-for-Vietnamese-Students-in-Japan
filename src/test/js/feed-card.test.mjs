@@ -181,12 +181,33 @@ test("member: a toggle that shows the like; own post: no “Thích” at all; st
     assert.doesNotMatch(staff, /data-fbp="like"/);
 });
 
-test("a post still being scanned: flag, “only you”, no action bar", () => {
+test("a post still being scanned: flag, “only you”, no action bar and no “…” menu", () => {
     const html = feedCard(post({ status: "PROCESSING" }), "POST", { id: 3, role: "USER" });
     assert.match(html, /class="card fbp processing"/);
     assert.match(html, /Đang quét ảnh\/video/);
     assert.match(html, /Chỉ mình bạn/);
     assert.doesNotMatch(html, /fbp-actions/);
+    assert.doesNotMatch(html, /pmenu-btn|data-post-menu/);
+    assert.match(html, /<header class="fbp-head">/);
+});
+
+test("“…” at the top right of the author line, as on Facebook: who looks and whether it is their own post", () => {
+    const menuOf = (html) => /<button class="pmenu-btn"[^>]*>/.exec(html)?.[0] ?? "";
+    for (const [viewer, user, own] of [["guest", null, 0], ["member", member, 0], ["member", { id: 3, role: "USER" }, 1],
+        ["staff", { id: 50, role: "MODERATOR" }, 0]]) {
+        const html = feedCard(post(), "POST", user);
+        const button = menuOf(html);
+        assert.ok(button, `${viewer}: a “…” button`);
+        assert.match(button, new RegExp(`data-viewer="${viewer}" data-own="${own}"`));
+        assert.match(button, /aria-haspopup="menu" aria-expanded="false"/);
+        assert.match(button, /aria-label="Tùy chọn cho bài viết này"/);
+        // Inside the header, after the flags, and the header keeps room for it
+        assert.match(html, /<header class="fbp-head has-menu">/);
+        assert.ok(html.indexOf("pmenu-btn") < html.indexOf("</header>"), "in the header");
+        // Save and report live in the menu, not in the action bar
+        assert.doesNotMatch(html, /Lưu bài viết|Báo cáo/);
+    }
+    assert.match(menuOf(feedCard(post({ type: "QA", pinned: true }), "QA", member)), /aria-label="Tùy chọn cho câu hỏi này"/);
 });
 
 test("question flags: solved, or nobody answered yet; “Trả lời” instead of “Bình luận”", () => {
@@ -224,7 +245,7 @@ function forYou(extra = {}) {
 test("“Dành cho bạn”: the Blog card with why it was chosen above the author", () => {
     const html = forYouCard(forYou({ media: [photo(1), photo(2), photo(3)] }), member);
     const top = html.indexOf('class="fbp-top"');
-    assert.ok(top > 0 && top < html.indexOf('class="fbp-head"'), "reasons before the author");
+    assert.ok(top > 0 && top < html.indexOf('class="fbp-head'), "reasons before the author");
     assert.match(html, /Gần khu vực của bạn · <b>Ga Nippori<\/b>/);
     assert.match(html, /class="why interest"/);
     assert.match(html, /class="pm-grid pm-n3"/);

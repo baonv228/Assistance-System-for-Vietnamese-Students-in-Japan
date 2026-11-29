@@ -10,6 +10,9 @@ import com.sep490.vsa.feature.phrase.PhraseDtos.Part;
 import com.sep490.vsa.feature.phrase.PhraseDtos.ReportRequest;
 import com.sep490.vsa.feature.phrase.PhraseRepository.Account;
 import com.sep490.vsa.feature.phrase.PhraseRepository.Filter;
+import com.sep490.vsa.feature.quest.MemberGuard;
+import com.sep490.vsa.feature.quest.QuestDtos.FlashAnswer;
+import com.sep490.vsa.feature.quest.QuestService;
 import com.sep490.vsa.feature.report.ContentReportService;
 import com.sep490.vsa.feature.report.ContentReportService.Reason;
 import com.sep490.vsa.feature.report.ContentReportService.Target;
@@ -95,7 +98,7 @@ class PhraseServiceTest {
     void setUp() {
         repository = mock(PhraseRepository.class);
         reports = mock(ContentReportService.class);
-        service = new PhraseService(repository, reports);
+        service = new PhraseService(repository, reports, mock(QuestService.class), mock(MemberGuard.class));
         account(MEMBER_ID, "USER", "ACTIVE");
         account(20L, "MODERATOR", "ACTIVE");
         account(EDITOR_ID, "ACADEMIC_MANAGER", "ACTIVE");
@@ -473,7 +476,7 @@ class PhraseServiceTest {
         void utc118_flashAnswerLearned_markedLearned() {
             when(repository.marks(MEMBER_ID, PHRASE_ID)).thenReturn(new boolean[] {false, true});
 
-            Marks marks = service.flash(MEMBER, PHRASE_ID, true);
+            FlashAnswer marks = service.flash(MEMBER, PHRASE_ID, true);
 
             verify(repository).setFlash(MEMBER_ID, PHRASE_ID, true);
             assertThat(marks.learned()).isTrue();
@@ -485,7 +488,7 @@ class PhraseServiceTest {
         void utc119_flashAnswerNotLearned_markedLearning() {
             when(repository.marks(MEMBER_ID, PHRASE_ID)).thenReturn(new boolean[] {true, false});
 
-            Marks marks = service.flash(MEMBER, PHRASE_ID, false);
+            FlashAnswer marks = service.flash(MEMBER, PHRASE_ID, false);
 
             verify(repository).setFlash(MEMBER_ID, PHRASE_ID, false);
             assertThat(marks.learning()).isTrue();

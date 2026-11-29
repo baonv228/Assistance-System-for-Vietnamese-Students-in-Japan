@@ -91,6 +91,49 @@ public class EventRepository {
                  ORDER BY e.start_date, e.id""", EventRepository::eventRow, like, like, like);
     }
 
+    /** The keyword condition of {@link #events} with a named parameter {@code :like} (starts with a space). */
+    private static final String KEYWORD_MATCH = " AND (e.title COLLATE utf8mb4_0900_ai_ci LIKE :like"
+            + " OR e.location_name COLLATE utf8mb4_0900_ai_ci LIKE :like"
+            + " OR e.cost_note COLLATE utf8mb4_0900_ai_ci LIKE :like)";
+
+    /**
+     * How many events not deleted {@code keyword} (may be null) matches, split by the Japan date {@code today}:
+     * {still on or coming (end date today or later), over (end date before today)}.
+     */
+    public long[] countByTab(String keyword, LocalDate today) {
+        return named.query("SELECT COALESCE(SUM(e.end_date >= :today), 0), COALESCE(SUM(e.end_date < :today), 0)"
+                        + " FROM events e WHERE e.deleted_at IS NULL" + (keyword == null ? "" : KEYWORD_MATCH),
+                pageParams(keyword, today), (ResultSet rs) -> {
+                    rs.next();
+                    return new long[]{rs.getLong(1), rs.getLong(2)};
+                });
+    }
+
+    /**
+     * One page of a group of {@link #countByTab}: the events still on or coming, soonest start first, or
+     * ({@code past}) those over, latest end first.
+     */
+    public List<EventRow> eventPage(String keyword, LocalDate today, boolean past, int offset, int limit) {
+        Map<String, Object> params = pageParams(keyword, today);
+        params.put("offset", offset);
+        params.put("limit", limit);
+        return named.query("SELECT " + EVENT_COLUMNS + " WHERE e.deleted_at IS NULL"
+                        + (past ? " AND e.end_date < :today" : " AND e.end_date >= :today")
+                        + (keyword == null ? "" : KEYWORD_MATCH)
+                        + (past ? " ORDER BY e.end_date DESC, e.id DESC" : " ORDER BY e.start_date, e.id")
+                        + " LIMIT :limit OFFSET :offset",
+                params, EventRepository::eventRow);
+    }
+
+    private static Map<String, Object> pageParams(String keyword, LocalDate today) {
+        Map<String, Object> params = new HashMap<>();
+        params.put("today", Date.valueOf(today));
+        if (keyword != null) {
+            params.put("like", "%" + escapeLike(keyword) + "%");
+        }
+        return params;
+    }
+
     public Optional<EventRow> event(long id) {
         return jdbc.query("SELECT " + EVENT_COLUMNS + " WHERE e.id = ? AND e.deleted_at IS NULL",
                 EventRepository::eventRow, id).stream().findFirst();
@@ -108,11 +151,20 @@ public class EventRepository {
 
     /** Average rating and number of the published reviews of active accounts, every year: event id → {avg, n}. */
     public Map<Long, double[]> reviewStats() {
+        return reviewStats("r.event_id IS NOT NULL", Map.of());
+    }
+
+    /** {@link #reviewStats()} of these events only. */
+    public Map<Long, double[]> reviewStats(Collection<Long> eventIds) {
+        return eventIds.isEmpty() ? new HashMap<>() : reviewStats("r.event_id IN (:ids)", Map.of("ids", eventIds));
+    }
+
+    private Map<Long, double[]> reviewStats(String events, Map<String, ?> params) {
         Map<Long, double[]> stats = new HashMap<>();
-        jdbc.query("""
+        named.query("""
                 SELECT r.event_id, AVG(r.rating), COUNT(*) FROM reviews r
-                WHERE r.event_id IS NOT NULL AND r.status = 'PUBLISHED' AND %s
-                GROUP BY r.event_id""".formatted(ActiveAuthors.of("r")),
+                WHERE %s AND r.status = 'PUBLISHED' AND %s
+                GROUP BY r.event_id""".formatted(events, ActiveAuthors.of("r")), params,
                 (ResultSet rs) -> {
                     while (rs.next()) {
                         stats.put(rs.getLong(1), new double[]{rs.getDouble(2), rs.getLong(3)});

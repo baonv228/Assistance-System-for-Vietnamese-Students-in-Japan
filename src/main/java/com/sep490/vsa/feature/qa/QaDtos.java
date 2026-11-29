@@ -26,10 +26,12 @@ public final class QaDtos {
      * @param answerCount published answers and replies of active accounts
      * @param media       photos and videos the viewer may see, by the rule of the Blog cards
      * @param liked       the signed-in viewer likes the question (false for a guest)
+     * @param saved       the signed-in viewer saved the question (the card's "…" menu; false for a guest)
      */
     public record QuestionCard(Long id, String status, boolean pinned, boolean solved, boolean unanswered, String title,
                                String excerpt, Author author, List<TopicRef> topics, List<PlaceRef> places,
-                               int likeCount, int answerCount, Instant createdAt, List<Media> media, boolean liked) {
+                               int likeCount, int answerCount, Instant createdAt, List<Media> media, boolean liked,
+                               boolean saved) {
     }
 
     /**

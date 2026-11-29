@@ -105,13 +105,14 @@ public class BlogFeedService {
         Map<Long, List<PlaceRef>> places = repository.placesOf(ids);
         Map<Long, List<Media>> media = repository.mediaOf(ids, viewerId, mediaBaseUrl);
         Set<Long> liked = repository.likedBy(viewerId, ids);
+        Set<Long> saved = repository.savedBy(viewerId, ids);
         Map<Long, List<Tag>> tags = repository.tagsOf(authorIds);
         return rows.stream().map(r -> new BlogCard(r.id(), r.type(), r.status(), r.pinned(), r.answered(), r.title(),
                 excerpt(r.contentStart(), excerptLength),
                 new Author(r.authorId(), r.authorName(), r.avatarUrl(), tags.getOrDefault(r.authorId(), List.of())),
                 topics.getOrDefault(r.id(), List.of()), places.getOrDefault(r.id(), List.of()),
                 r.likeCount(), r.commentCount(), r.createdAt(), media.getOrDefault(r.id(), List.of()),
-                liked.contains(r.id()))).toList();
+                liked.contains(r.id()), saved.contains(r.id()))).toList();
     }
 
     private static Author withTags(Author a, Map<Long, List<Tag>> tags) {
