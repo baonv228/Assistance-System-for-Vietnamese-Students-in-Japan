@@ -373,7 +373,7 @@ public class HomeService {
      * matched one reason. The order ends with the post id, so a page always follows the one before it. Each post also
      * gets what the Blog's cards show (read with the Blog's own helpers, {@link BlogFeedRepository}): the author with
      * avatar and identity tags, the active topics, the linked places, the media that passed the scan and whether
-     * {@code userId} likes it (the posts are always someone else's, so a file still being scanned never shows).
+     * {@code userId} likes and saved it (the posts are always someone else's, so a file still being scanned never shows).
      */
     private List<FeedPost> posts(Ranking ranking, ForYouScope scope, int limit, int offset) {
         List<RankedPost> ranked = rankedPosts(ranking, scope, limit, offset);
@@ -386,6 +386,7 @@ public class HomeService {
         Map<Long, List<PlaceRef>> places = blogCards.placesOf(ids);
         Map<Long, List<Media>> media = blogCards.mediaOf(ids, userId, mediaBaseUrl);
         Set<Long> liked = blogCards.likedBy(userId, ids);
+        Set<Long> saved = blogCards.savedBy(userId, ids);
         Map<Long, List<BlogDtos.Tag>> tags = blogCards.tagsOf(
                 new LinkedHashSet<>(ranked.stream().map(RankedPost::authorId).toList()));
         return ranked.stream().map(r -> {
@@ -394,7 +395,7 @@ public class HomeService {
                     p.commentCount(), p.createdAt(), p.reason(), p.reasons(), p.engaged(),
                     new Author(r.authorId(), p.authorName(), r.avatarUrl(), tags.getOrDefault(r.authorId(), List.of())),
                     topics.getOrDefault(p.id(), List.of()), places.getOrDefault(p.id(), List.of()),
-                    media.getOrDefault(p.id(), List.of()), liked.contains(p.id()));
+                    media.getOrDefault(p.id(), List.of()), liked.contains(p.id()), saved.contains(p.id()));
         }).toList();
     }
 
@@ -438,7 +439,7 @@ public class HomeService {
                             rs.getString("topic_name"), rs.getInt("like_count"), rs.getInt("comment_count"),
                             rs.getTimestamp("created_at").toInstant(),
                             reasons.isEmpty() ? null : reasons.get(0).label(), List.copyOf(reasons),
-                            rs.getBoolean("engaged"), null, List.of(), List.of(), List.of(), false);
+                            rs.getBoolean("engaged"), null, List.of(), List.of(), List.of(), false, false);
                     return new RankedPost(post, rs.getLong("author_id"), rs.getString("avatar_url"));
                 });
     }

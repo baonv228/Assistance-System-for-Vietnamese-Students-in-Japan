@@ -37,10 +37,13 @@ public final class BlogDtos {
      * @param media  photos and videos the viewer may see, in the post's order (the rule of the post page: scan
      *               PASSED, or still scanned on the viewer's own post); the page draws them as a photo grid
      * @param liked  the signed-in viewer likes the post (always false for a guest and in "Bài nổi bật")
+     * @param saved  the signed-in viewer saved the post ("Lưu bài viết" / "Bỏ lưu bài viết" in the card's "…" menu;
+     *               always false for a guest and in "Bài nổi bật")
      */
     public record BlogCard(Long id, String type, String status, boolean pinned, boolean answered, String title,
                            String excerpt, Author author, List<TopicRef> topics, List<PlaceRef> places,
-                           int likeCount, int commentCount, Instant createdAt, List<Media> media, boolean liked) {
+                           int likeCount, int commentCount, Instant createdAt, List<Media> media, boolean liked,
+                           boolean saved) {
     }
 
     /**
