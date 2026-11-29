@@ -3,7 +3,31 @@ import { faqHref } from "./qa-state.js";
 export function el(tag, cls, text) { const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text??"";return n; }
 export function button(text,action,cls="btn"){const b=el("button",cls,text);b.type="button";b.addEventListener("click",action);return b;}
 export function resourceUrl(resource){if(resource.kind==="EXTERNAL"){try{const u=new URL(resource.url);return ["http:","https:"].includes(u.protocol)&&!u.username&&!u.password?u.href:null;}catch{return null;}}const base={GUIDE:"/guides/",BLOG:"/blog/",QUESTION:"/qa/"}[resource.kind];return base&&/^\d+$/.test(String(resource.targetId))?base+resource.targetId:null;}
-export function answer(entry){const box=el("div","faq-answer");box.append(guideContent(entry.answer));const list=el("ul","faq-resources-list");for(const resource of entry.resources||[]){const href=resourceUrl(resource);if(!href)continue;const item=el("li"),a=el("a","link",resource.label);a.href=href;if(resource.kind==="EXTERNAL"){a.target="_blank";a.rel="noopener noreferrer";}item.append(a);list.append(item);}if(list.children.length)box.append(el("strong",null,"Xem thêm"),list);return box;}
+export function answer(entry) {
+ const box=el("div","faq-answer");
+ const items=[...(entry.answer?.trim()?[{content:entry.answer}]:[]),...(entry.answers||[])];
+ const multiple=items.length>1;
+ if(multiple)box.classList.add("faq-answer-multiple");
+ items.forEach((item,index)=>{
+  const section=el("section","faq-member-answer");
+  if(multiple)section.append(el("h4","faq-answer-title","Câu trả lời "+(index+1)));
+  section.append(guideContent(item.content));
+  if(item.sourceAvailable){
+   const link=el("a","link","Xem câu hỏi gốc ↗");
+   link.href="/qa/"+item.questionId;section.append(link);
+  }
+  box.append(section);
+ });
+ const list=el("ul","faq-resources-list");
+ for(const resource of entry.resources||[]){
+  const href=resourceUrl(resource);if(!href)continue;
+  const item=el("li"),a=el("a","link",resource.label);a.href=href;
+  if(resource.kind==="EXTERNAL"){a.target="_blank";a.rel="noopener noreferrer";}
+  item.append(a);list.append(item);
+ }
+ if(list.children.length)box.append(el("strong",null,"Xem thêm"),list);
+ return box;
+}
 /**
  * One FAQ entry that opens in place (Hỏi-Đáp "Câu hỏi thường gặp", the matching entries above the community search,
  * "Đặt câu hỏi" suggestions): question and topic, then the answer, "Xem thêm" links and when it was last updated.

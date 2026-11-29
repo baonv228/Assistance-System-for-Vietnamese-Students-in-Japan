@@ -18,7 +18,7 @@ public class FaqService {
  public FaqService(JdbcTemplate jdbc){this.jdbc=jdbc;}
  private static final String SELECT="SELECT f.*,t.title AS topic_name FROM faq_entries f JOIN faq_topics t ON t.code=f.topic_code ";
  /** Question or answer holds the words as typed, accents and case ignored (as the Hỏi-Đáp search). */
- private static final String SEARCH=" AND (?='' OR CONCAT(f.question,' ',f.answer) COLLATE utf8mb4_0900_ai_ci LIKE ?) ";
+ private static final String SEARCH=" AND (?='' OR CONCAT(f.question,' ',f.answer,' ',COALESCE((SELECT GROUP_CONCAT(fa.content SEPARATOR ' ') FROM faq_answers fa WHERE fa.faq_id=f.id),'')) COLLATE utf8mb4_0900_ai_ci LIKE ?) ";
  /** "Câu hỏi thường gặp liên quan": at most this many entries, the answer read up to this length. */
  static final int RELATED_MAX=5,RELATED_ANSWER_CHARS=3000,RELATED_SCAN=1000;
  private String query(String q){String value=q==null?"":q.trim();if(value.length()>200)throw bad("Từ khóa tối đa 200 ký tự.");return value;}
@@ -46,7 +46,7 @@ public class FaqService {
  public List<Entry> related(String q,int limit){
   var matcher=new FaqMatcher(query(q));
   if(matcher.isEmpty())return List.of();
-  var candidates=jdbc.query("SELECT id,question,LEFT(answer,?) FROM faq_entries WHERE published=TRUE ORDER BY updated_at DESC,id DESC LIMIT ?",
+  var candidates=jdbc.query("SELECT f.id,f.question,LEFT(CONCAT(f.answer,' ',COALESCE((SELECT GROUP_CONCAT(a.content SEPARATOR ' ') FROM faq_answers a WHERE a.faq_id=f.id),'')),?) FROM faq_entries f WHERE f.published=TRUE ORDER BY f.updated_at DESC,f.id DESC LIMIT ?",
     (r,n)->new FaqMatcher.Candidate(r.getLong(1),r.getString(2),r.getString(3)),RELATED_ANSWER_CHARS,RELATED_SCAN);
   var ids=matcher.rank(candidates,Math.max(1,Math.min(RELATED_MAX,limit)));
   // An entry hidden meanwhile is left out instead of failing the whole answer
@@ -56,7 +56,7 @@ public class FaqService {
  private Entry map(ResultSet r,boolean moderator)throws SQLException{
   long id=r.getLong("id");var resources=jdbc.query("SELECT kind,target_id,url,label FROM faq_resources WHERE faq_id=? ORDER BY sort_order,id",(s,n)->new Resource(s.getString(1),s.getObject(2,Long.class),s.getString(3),s.getString(4)),id);
   if(!moderator)resources=resources.stream().filter(this::available).toList();
-  return new Entry(id,r.getString("question"),r.getString("answer"),r.getString("topic_code"),r.getString("topic_name"),r.getBoolean("published"),r.getTimestamp("created_at").toInstant(),r.getTimestamp("updated_at").toInstant(),resources);
+  return new Entry(id,r.getString("question"),r.getString("answer"),r.getString("topic_code"),r.getString("topic_name"),r.getBoolean("published"),r.getTimestamp("created_at").toInstant(),r.getTimestamp("updated_at").toInstant(),resources,jdbc.query("SELECT * FROM faq_answers WHERE faq_id=? ORDER BY id",(a,n)->new Answer(a.getLong("id"),a.getString("content"),a.getLong("question_id"),a.getLong("answer_id"),available(new Resource("QUESTION",a.getLong("question_id"),null,"Nguồn"))),id));
  }
  private boolean available(Resource link){
   if("EXTERNAL".equals(link.kind()))return validUrl(link.url());
@@ -75,26 +75,41 @@ public class FaqService {
   var links=request.resources()==null?List.<Resource>of():request.resources();
   for(var resource:links)if(!available(resource))throw bad("Liên kết không hợp lệ hoặc nội dung không còn công khai.");
   if((request.sourceQuestionId()==null)!=(request.sourceAnswerId()==null))throw bad("Thiếu thông tin câu hỏi/câu trả lời nguồn.");
+  String sourceContent=null;
   if(request.sourceQuestionId()!=null){
-   var source=jdbc.query("SELECT b.id FROM blogs b JOIN comments c ON c.id=b.best_comment_id AND c.blog_id=b.id WHERE b.id=? AND c.id=? AND "+sourceVisible()+" FOR UPDATE",(r,n)->r.getLong(1),request.sourceQuestionId(),request.sourceAnswerId());
+   var source=jdbc.query("SELECT c.content FROM blogs b JOIN comments c ON c.id=b.best_comment_id AND c.blog_id=b.id WHERE b.id=? AND c.id=? AND "+sourceVisible()+" FOR UPDATE",(r,n)->r.getString(1),request.sourceQuestionId(),request.sourceAnswerId());
    if(source.isEmpty())throw new ApiException(HttpStatus.CONFLICT,"Câu trả lời tiêu biểu đã thay đổi hoặc không còn công khai. Hãy tải lại đề xuất.");
    if(jdbc.queryForObject("SELECT COUNT(*) FROM faq_sources WHERE question_id=? AND answer_id=?",Integer.class,request.sourceQuestionId(),request.sourceAnswerId())>0)throw new ApiException(HttpStatus.CONFLICT,"Đề xuất này đã được xử lý.");
+   sourceContent=source.get(0);
   }
+  final String baseAnswer=sourceContent==null?request.answer().trim():"";
+  if(sourceContent==null&&request.answer().isBlank()&&(id==null||jdbc.queryForObject("SELECT COUNT(*) FROM faq_answers WHERE faq_id=?",Integer.class,id)==0))throw bad("Vui lòng nhập câu trả lời.");
   long entryId;
-  if(id==null){var key=new GeneratedKeyHolder();jdbc.update(c->{var ps=c.prepareStatement("INSERT INTO faq_entries(question,answer,topic_code,published,created_by,updated_by) VALUES (?,?,?,?,?,?)",Statement.RETURN_GENERATED_KEYS);ps.setString(1,request.question().trim());ps.setString(2,request.answer().trim());ps.setString(3,request.topicCode());ps.setBoolean(4,request.published());ps.setLong(5,me.id());ps.setLong(6,me.id());return ps;},key);entryId=Objects.requireNonNull(key.getKey()).longValue();}
-  else{var found=jdbc.query("SELECT id FROM faq_entries WHERE id=? FOR UPDATE",(r,n)->r.getLong(1),id);if(found.isEmpty())throw new ApiException(HttpStatus.NOT_FOUND,"Không tìm thấy FAQ.");entryId=id;jdbc.update("UPDATE faq_entries SET question=?,answer=?,topic_code=?,published=?,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",request.question().trim(),request.answer().trim(),request.topicCode(),request.published(),me.id(),id);jdbc.update("DELETE FROM faq_resources WHERE faq_id=?",id);}
-  for(int i=0;i<links.size();i++){var link=links.get(i);jdbc.update("INSERT INTO faq_resources(faq_id,kind,target_id,url,label,sort_order) VALUES (?,?,?,?,?,?)",entryId,link.kind(),"EXTERNAL".equals(link.kind())?null:link.targetId(),"EXTERNAL".equals(link.kind())?link.url():null,link.label().trim(),i);}
+  if(id==null){var key=new GeneratedKeyHolder();jdbc.update(c->{var ps=c.prepareStatement("INSERT INTO faq_entries(question,answer,topic_code,published,created_by,updated_by) VALUES (?,?,?,?,?,?)",Statement.RETURN_GENERATED_KEYS);ps.setString(1,request.question().trim());ps.setString(2,baseAnswer);ps.setString(3,request.topicCode());ps.setBoolean(4,request.published());ps.setLong(5,me.id());ps.setLong(6,me.id());return ps;},key);entryId=Objects.requireNonNull(key.getKey()).longValue();}
+  else{var found=jdbc.query("SELECT answer FROM faq_entries WHERE id=? FOR UPDATE",(r,n)->r.getString(1),id);if(found.isEmpty())throw new ApiException(HttpStatus.NOT_FOUND,"Không tìm thấy FAQ.");entryId=id;jdbc.update("UPDATE faq_entries SET question=?,answer=?,topic_code=?,published=?,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",request.question().trim(),sourceContent==null?request.answer().trim():found.get(0),request.topicCode(),request.published(),me.id(),id);if(sourceContent==null)jdbc.update("DELETE FROM faq_resources WHERE faq_id=?",id);}
+  if(sourceContent==null||id==null)for(int i=0;i<links.size();i++){var link=links.get(i);jdbc.update("INSERT INTO faq_resources(faq_id,kind,target_id,url,label,sort_order) VALUES (?,?,?,?,?,?)",entryId,link.kind(),"EXTERNAL".equals(link.kind())?null:link.targetId(),"EXTERNAL".equals(link.kind())?link.url():null,link.label().trim(),i);}
   if(request.sourceQuestionId()!=null)jdbc.update("INSERT INTO faq_sources(question_id,answer_id,faq_id,processed_by) VALUES (?,?,?,?)",request.sourceQuestionId(),request.sourceAnswerId(),entryId,me.id());
+  if(sourceContent!=null){
+   jdbc.update("INSERT INTO faq_answers(faq_id,question_id,answer_id,content) VALUES (?,?,?,?)",entryId,request.sourceQuestionId(),request.sourceAnswerId(),sourceContent);
+   jdbc.update("DELETE FROM faq_skipped_suggestions WHERE question_id=? AND answer_id=?",request.sourceQuestionId(),request.sourceAnswerId());
+  }
   return detail(entryId,true);
  }
  @Transactional public Entry visibility(long id,boolean published,AppUserPrincipal me){moderator(me);if(jdbc.update("UPDATE faq_entries SET published=?,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",published,me.id(),id)==0)throw new ApiException(HttpStatus.NOT_FOUND,"Không tìm thấy FAQ.");return detail(id,true);}
  private String sourceVisible(){return "b.blog_type='QA' AND b.status='PUBLISHED' AND c.status='PUBLISHED' AND c.parent_id IS NULL AND "+ActiveAuthors.of("b")+" AND "+ActiveAuthors.of("c");}
  public Page<Suggestion> suggestions(String q,boolean processed,int page,int size){
   paging(page,size);String search=query(q);
-  String from=" FROM blogs b JOIN comments c ON c.id=b.best_comment_id AND c.blog_id=b.id LEFT JOIN faq_sources fs ON fs.question_id=b.id AND fs.answer_id=c.id WHERE "+sourceVisible()+" AND (?=(fs.faq_id IS NOT NULL)) AND (?='' OR LOCATE(LOWER(?),LOWER(CONCAT(b.title,' ',c.content)))>0) ";
+  String from=" FROM blogs b JOIN comments c ON c.id=b.best_comment_id AND c.blog_id=b.id LEFT JOIN faq_sources fs ON fs.question_id=b.id AND fs.answer_id=c.id LEFT JOIN faq_skipped_suggestions sk ON sk.question_id=b.id AND sk.answer_id=c.id WHERE "+sourceVisible()+" AND sk.question_id IS NULL AND (?=(fs.faq_id IS NOT NULL)) AND (?='' OR LOCATE(LOWER(?),LOWER(CONCAT(b.title,' ',c.content)))>0) ";
   long total=Objects.requireNonNull(jdbc.queryForObject("SELECT COUNT(*)"+from,Long.class,processed,search,search));int pages=(int)Math.ceil((double)total/size),current=Math.min(page,Math.max(0,pages-1));
   var items=jdbc.query("SELECT b.id,c.id,b.title,c.content,c.like_count,c.updated_at,fs.faq_id"+from+" ORDER BY c.like_count DESC,c.updated_at DESC,c.id DESC LIMIT ? OFFSET ?",(r,n)->new Suggestion(r.getLong(1),r.getLong(2),r.getString(3),r.getString(4),r.getInt(5),r.getTimestamp(6).toInstant(),r.getObject(7,Long.class)),processed,search,search,size,(long)current*size);
   return new Page<>(items,total,current,size,pages);
+ }
+ @Transactional public void skip(Source source,AppUserPrincipal me){
+  moderator(me);
+  var valid=jdbc.query("SELECT b.id FROM blogs b JOIN comments c ON c.id=b.best_comment_id AND c.blog_id=b.id WHERE b.id=? AND c.id=? AND "+sourceVisible()+" FOR UPDATE",(r,n)->r.getLong(1),source.questionId(),source.answerId());
+  if(valid.isEmpty())throw new ApiException(HttpStatus.CONFLICT,"Đề xuất đã thay đổi. Hãy tải lại.");
+  if(jdbc.queryForObject("SELECT COUNT(*) FROM faq_sources WHERE question_id=? AND answer_id=?",Integer.class,source.questionId(),source.answerId())>0)throw new ApiException(HttpStatus.CONFLICT,"Đề xuất đã được xử lý.");
+  jdbc.update("INSERT INTO faq_skipped_suggestions(question_id,answer_id,skipped_by) VALUES (?,?,?) ON DUPLICATE KEY UPDATE skipped_by=VALUES(skipped_by)",source.questionId(),source.answerId(),me.id());
  }
  private static ApiException bad(String message){return new ApiException(HttpStatus.BAD_REQUEST,message);}
 }

@@ -138,3 +138,21 @@ button.qa-stat:focus-visible { outline: none; box-shadow: var(--focus); }
     /* four status buttons do not fit one phone line: 2 × 2 instead of a hidden scroll */
     .qapage .seg[data-group="status"] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
 }
+
+
+.faq-answer-multiple > .faq-member-answer {
+ border: 1px solid var(--line, #efdce3);
+ border-radius: 12px;
+ padding: 16px;
+ margin: 10px 0;
+ background: var(--surface, #fff);
+}
+.faq-answer-title {
+ margin: 0 0 12px;
+ padding-bottom: 10px;
+ border-bottom: 1px solid var(--line, #efdce3);
+ color: var(--brand-text, #a72352);
+ font-size: 1rem;
+ font-weight: 700;
+}
+.faq-member-answer > .link { display: inline-block; margin-top: 10px; }
