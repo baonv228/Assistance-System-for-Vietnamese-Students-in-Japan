@@ -171,6 +171,24 @@ class FaqFlowTest {
         mvc.perform(get("/api/moderator/faqs/suggestions").session(moderator).param("q",key).param("processed","true"))
                 .andExpect(jsonPath("$.data.total").value(2));
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM faq_sources WHERE faq_id=?",Integer.class,id)).isEqualTo(2);
+        var faq=service.detail(id,false);
+        assertThat(faq.answer()).isEmpty();
+        assertThat(faq.answers()).hasSize(2).allSatisfy(a->assertThat(a.content()).isEqualTo("Best answer"));
+        assertThat(faq.answers()).extracting(Answer::questionId).containsExactly(first[0],second[0]);
+        service.save(id,new Write("Edited","Moderator answer","LIVING",true,List.of(),null,null),principal(moderator));
+        assertThat(service.detail(id,false).answers()).hasSize(2);
+        assertThat(jdbc.queryForObject("SELECT content FROM comments WHERE id=?",String.class,first[1])).isEqualTo("Best answer");
+    }
+
+    @Test void skippedSuggestionsDisappearAndRequireModeratorAndCsrf() throws Exception {
+        var mod=session("MODERATOR");var member=session("USER");String key=UUID.randomUUID().toString();
+        long[] source=source(principal(member).id(),key);
+        byte[] body=json.writeValueAsBytes(new Source(source[0],source[1]));
+        mvc.perform(csrf(post("/api/moderator/faqs/suggestions/skip"),member).contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isForbidden());
+        mvc.perform(post("/api/moderator/faqs/suggestions/skip").session(mod).contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isForbidden());
+        mvc.perform(csrf(post("/api/moderator/faqs/suggestions/skip"),mod).contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk());
+        mvc.perform(get("/api/moderator/faqs/suggestions").session(mod).param("q",key)).andExpect(jsonPath("$.data.total").value(0));
+        assertThat(jdbc.queryForObject("SELECT content FROM comments WHERE id=?",String.class,source[1])).isEqualTo("Best answer");
     }
 
     @Test void staleHiddenSourcesAndInvalidLinksCannotBePublished() throws Exception {
