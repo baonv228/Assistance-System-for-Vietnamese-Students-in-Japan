@@ -580,18 +580,28 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   Members only, not on their own post, so own cards have two buttons; guests → sign in with `next` = the list; staff
   disabled), "Bình luận" / "Trả lời" (`#reply`: the post page scrolls to the box and focuses it) and "Chia sẻ" (share
   sheet on touch screens, else the link is copied; notices through `showSiteNotice`). A card still being scanned has no
-  action bar. On phones (≤ 560 px) cards run edge to edge. Each card of `GET /api/blogs` and `GET /api/questions` has
+  action bar. "Lưu" and "Báo cáo" sit in the "…" button at the top right of the card, as on Facebook (user decision
+  30/11/2026; `lib/post-menu.js`, also on the post page): "Lưu bài viết" / "Bỏ lưu bài viết" (own posts too) and
+  "Báo cáo bài viết" (not on one's own; "… câu hỏi" for questions), done in place: the report dialog (reasons read once
+  from `GET /api/blogs|questions/{id}`) is made by `reportPostDialog`; guests get sign-in links (`next` = the list),
+  staff disabled items; no "…" while the card is being scanned. The open menu is one element added to `<body>` (cards
+  clip what overflows), under its button, right edges lined up, upwards when the room below is short (phone tab bar
+  counted); ↑ ↓ Home End move, Escape / Tab close it and give the focus back to "…". On phones (≤ 560 px) cards run edge
+  to edge. Each card of `GET /api/blogs` and `GET /api/questions` has
   `media` (the post page's rule: scan PASSED and not deleted, files still scanned only on the viewer's own post, in
-  `blog_media.sort_order`; `BlogFeedRepository.mediaOf`) and `liked` (`likedBy`; false for guests and in "Bài nổi bật",
-  whose cards stay small). Photo grid `lib/post-media.js` (also on the post page, under the text): 1 photo across the
+  `blog_media.sort_order`; `BlogFeedRepository.mediaOf`), `liked` (`likedBy`) and `saved` (`savedBy`; both false for
+  guests and in "Bài nổi bật", whose cards stay small). Photo grid `lib/post-media.js` (also on the post page, under the text): 1 photo across the
   width at its own shape between 4:5 and 1.91:1, 2 side by side, 3–4 one big + the rest below, 5+ two above and three
   below with "+N"; a lone video plays in place; a tile opens a full-screen `<dialog>` viewer (arrows, ← →, swipe, Esc,
   "Xem bài viết" from a list). A post without these parts (the new page against a server not restarted since: the
   Home went blank with "Cannot read properties of undefined (reading 'map')" on 25/11) still draws, name and topic
   without links and no photos; the Home draws "Dành cho bạn" through `safely` (a drawing fault shows a short notice
   there, the rest of the Home stays) and shows only server messages, never a script error in English.
-  Tests: `FeedCardsFlowTest`, `src/test/js/feed-card.test.mjs`, `src/test/js/rich-text.test.mjs`.
+  Tests: `FeedCardsFlowTest`, `src/test/js/feed-card.test.mjs`, `src/test/js/post-menu.test.mjs`,
+  `src/test/js/rich-text.test.mjs`.
 - Post Detail (UC-10): `GET /api/blogs/{id}` (public) returns the post, media, comment tree and `viewer` flags.
+  "Lưu" and "Báo cáo" of the post are in the "…" at the top right of the post (the badge row), only while it is
+  PUBLISHED; the bar under the post keeps "Thích", "Bình luận" and the author's "Sửa" / "Xóa".
   Actions (signed-in role USER only, never on one's own content for like/report): `POST|DELETE
   /api/blogs/{id}/like|save`, `POST /api/blogs/{id}/comments` (`parentId` for replies), `POST /api/blogs/{id}/report`,
   `DELETE /api/blogs/{id}` (own post: hard delete, its points withdrawn), `POST|DELETE /api/comments/{id}/like`,

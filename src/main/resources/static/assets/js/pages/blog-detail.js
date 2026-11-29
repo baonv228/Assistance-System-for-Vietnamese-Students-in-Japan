@@ -3,6 +3,7 @@
 import { apiClient } from "../api/client.js";
 import { mountSiteHeader } from "../components/site-header.js";
 import { loadLeaflet, OSM_CREDIT, OSM_TILES } from "../lib/map.js";
+import { closePostMenu, openPostMenu, postMenuButton, postMenuItems } from "../lib/post-menu.js";
 import { bindMediaGrids, mediaGrid } from "../lib/post-media.js";
 import { richText } from "../lib/rich-text.js";
 import { avatar, esc, fullDate, googleDirectionsUrl, ic, loginUrl, osmUrl, placeChip, tagChips, timeAgo } from "../lib/ui.js";
@@ -157,6 +158,7 @@ function renderState(kind, message, action) {
 // ---------------------------------------------------------------- post
 
 function render(data) {
+    closePostMenu();                                // its "…" button is drawn again
     post = data;
     document.title = `${data.title} – Senpai ơi`;
     const question = data.type === "QA";
@@ -170,6 +172,7 @@ function render(data) {
                 ${question && data.bestCommentId ? `<span class="badge ok">${ic("check_circle")}Đã giải quyết</span>` : ""}
                 ${question && !data.bestCommentId && data.status === "PUBLISHED" ? `<span class="badge">${ic("contact_support")}Câu hỏi chờ trả lời</span>` : ""}
                 ${data.pinned ? `<span class="badge">${ic("keep")}Đã ghim</span>` : ""}
+                ${menuItems(data).length ? postMenuButton(WORD, { act: "post-menu" }) : ""}
             </div>
             <h1>${esc(data.title)}</h1>
             <div class="row byline">
@@ -299,6 +302,33 @@ async function mountPlaceMap(places) {
     placeMap.key = key;
 }
 
+/**
+ * The "…" at the top right of the post, as on Facebook (lib/post-menu.js): "Lưu bài viết" / "Bỏ lưu bài viết" (one's
+ * own post too) and "Báo cáo bài viết" (not on one's own), once the post is published.
+ */
+function menuItems(data) {
+    const v = data.viewer;
+    return postMenuItems({ word: WORD, signedIn: Boolean(user), own: v.author, saved: v.saved,
+        published: data.status === "PUBLISHED", canInteract: v.canInteract });
+}
+
+let saving = false;
+
+/** "Lưu" / "Bỏ lưu" from the "…" menu; the menu reads `viewer.saved` again when it next opens. */
+async function toggleSave() {
+    if (saving) return;
+    saving = true;
+    try {
+        const state = await guarded(() => API.save(blogId, !post.viewer.saved));
+        if (state) {
+            post.viewer.saved = state.saved;
+            toast(state.saved ? `Đã lưu ${WORD}. Xem lại ở Tôi → Đã lưu.` : `Đã bỏ lưu ${WORD}.`);
+        }
+    } finally {
+        saving = false;
+    }
+}
+
 function postActions(data) {
     const v = data.viewer;
     const published = data.status === "PUBLISHED";
@@ -310,8 +340,6 @@ function postActions(data) {
         parts.push(actionButton({ act: "like-post", pressed: v.liked, icon: "favorite", label: `Thích · ${data.likeCount}`,
             disabled: v.signedIn && !v.canInteract }));
     }
-    parts.push(actionButton({ act: "save-post", pressed: v.saved, icon: v.saved ? "bookmark_added" : "bookmark",
-        label: v.saved ? "Đã lưu" : "Lưu", disabled: v.signedIn && !v.canInteract }));
     if (published) {
         parts.push(`<button class="btn sm" type="button" data-act="focus-comment">${ic("chat_bubble")}Bình luận</button>`);
     }
@@ -321,8 +349,6 @@ function postActions(data) {
             parts.push(`<a class="btn sm" href="${ROUTES.edit(data.id)}">${ic("edit")}Sửa</a>`);
         }
         parts.push(`<button class="btn sm dan" type="button" data-act="delete-post">${ic("delete")}Xóa</button>`);
-    } else if (published) {
-        parts.push(actionButton({ act: "report-post", icon: "flag", label: "Báo cáo", disabled: v.signedIn && !v.canInteract }));
     }
     return parts.join("");
 }
@@ -554,21 +580,12 @@ content.addEventListener("click", async (event) => {
             }
             break;
         }
-        case "save-post": {
-            const on = button.getAttribute("aria-pressed") !== "true";
-            const state = await busy(button, () => guarded(() => API.save(blogId, on)));
-            if (state) {
-                post.viewer.saved = state.saved;
-                if (button.isConnected) {
-                    button.outerHTML = actionButton({ act: "save-post", pressed: state.saved,
-                        icon: state.saved ? "bookmark_added" : "bookmark", label: state.saved ? "Đã lưu" : "Lưu" });
-                } else {
-                    render(post);
-                }
-                toast(state.saved ? `Đã lưu ${WORD}. Xem lại ở Tôi → Đã lưu.` : `Đã bỏ lưu ${WORD}.`);
-            }
+        case "post-menu":
+            openPostMenu(button, menuItems(post), WORD, (act) => {
+                if (act === "save") toggleSave();
+                else if (act === "report") openReport({ kind: "blog", id: blogId });
+            });
             break;
-        }
         case "focus-comment":
             showComments(true);
             break;
@@ -580,9 +597,6 @@ content.addEventListener("click", async (event) => {
                     setTimeout(() => location.replace(ROUTES.list), 900);
                 }
             }
-            break;
-        case "report-post":
-            openReport({ kind: "blog", id: blogId });
             break;
         case "like-comment": {
             const on = button.getAttribute("aria-pressed") !== "true";
