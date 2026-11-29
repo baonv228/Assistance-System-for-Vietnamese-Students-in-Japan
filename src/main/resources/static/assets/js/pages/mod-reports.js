@@ -135,7 +135,7 @@ function renderDetail() {
         <div class="row"><h3>${esc(d.label)}</h3>
             <span class="badge ${d.hidden ? "crit" : ""}">${d.hidden ? "Đang ẩn" : "Đang hiển thị"}</span></div>
         <dl class="mod-facts">
-            <dt>Tác giả</dt><dd><a class="link" href="/users/${d.authorId}">${esc(d.authorName)}</a>
+            <dt>Tác giả</dt><dd><b>${esc(d.authorName)}</b>
                 ${d.authorStatus === "ACTIVE" ? "" : `<span class="badge crit">${d.authorStatus === "LOCKED" ? "Đã khóa" : "Đã xóa"}</span>`}</dd>
             <dt>Đăng lúc</dt><dd>${esc(fullDate(d.contentCreatedAt))}</dd>
             <dt>Báo cáo đầu</dt><dd>${esc(fullDate(d.firstReportedAt))}</dd>

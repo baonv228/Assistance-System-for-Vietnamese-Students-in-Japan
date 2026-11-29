@@ -621,7 +621,6 @@ function viewHtml() {
             ${active ? `<button class="btn dan" type="button" data-act="remove">${ic("visibility_off")}Gỡ khỏi bản đồ</button>` : ""}
             ${p.status === "REMOVED" ? `<button class="btn pri" type="button" data-act="restore">${ic("undo")}Khôi phục</button>` : ""}
             ${active ? `<a class="btn" href="/moderator/merge?a=${p.id}">${ic("merge")}Gộp với địa điểm khác</a>` : ""}
-            ${active ? `<a class="btn ghost" href="/map?place=${p.id}" target="_blank" rel="noopener">${ic("open_in_new")}Xem như người dùng</a>` : ""}
         </div>
         <h4>Lịch sử</h4>
         ${p.history.length ? `<ol class="mod-history">${p.history.map((h) => `<li><span>${esc(h.text)}</span>
