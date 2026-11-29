@@ -352,15 +352,22 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   4.0, from デジタル庁 アドレス・ベース・レジストリ). Users and places keep `area_id`; the seven old sample areas moved to
   their Tokyo ward. Public GETs: `/api/areas` (prefectures + `devLocation`), `/api/areas/prefectures/{code}`,
   `/api/areas/search?q=` (romaji, kanji, kana; "-" = space; 12, names starting with it first), `/api/areas/nearest?lat=
-  &lng=` (nearest representative point; outside Japan 400 `NOT_IN_JAPAN`; may give the neighbour near a border, the user
-  confirms), `/api/areas/{id}`. Picker `components/area-picker.js` (Tôi and the Home prompt): prefecture + area selects,
+  &lng=` (the area the point lies in, see below; outside Japan 400 `NOT_IN_JAPAN`; the user confirms),
+  `/api/areas/{id}`. Picker `components/area-picker.js` (Tôi and the Home prompt): prefecture + area selects,
   quick search, "Chọn trên bản đồ" (click, or "Vị trí của tôi" through the browser's permission prompt /
   `app.map.dev-location`); only the area id is saved, the point never is. Label by stage: PRE "Khu vực bạn sắp đến",
   HOME "Khu vực bạn từng sống", else "Khu vực bạn đang sống". Not required: "Dành cho bạn" on the Home keeps a gentle
   prompt ("Mong bạn cho Senpai ơi biết khu vực…") open until area and stage are set or "Để sau" (then "Điều chỉnh"
-  opens it; the picker loads only once it is shown). New places in Japan get the area nearest to
-  their position (`AreaService.assignPlace`: OSM places, pins; Moderator create/update through `areaIdAt`, only when the
-  place is moved); places in Vietnam have none.
+  opens it; the picker loads only once it is shown). The area of a point = `AreaService.areaIdAt`: the municipality it
+  lies in, from the reverse geocoder of 国土地理院 (GSI `LonLatToAddress`, free, no key, only the point is sent;
+  `GsiMunicipalities`: `muniCd` 5 digits = `areas.code` without its check digit, wards of designated cities included;
+  answers kept a day per point, 2 minutes' rest after a failure, every request counted in `api_usage`
+  `GSI_REVERSE_GEOCODE`), else (no answer, the sea, a code without an area, `app.areas.gsi.enabled=false` as in every
+  test) the area whose representative point is nearest, which is often the neighbour near a border (Toneri,
+  Adachi-ku → Soka-shi, Saitama, which kept a post linked there out of "Gần khu vực của bạn" until 11/30, when the 18
+  places it had misplaced on the shared database were corrected). It asks a service, so it runs before the
+  transaction: OSM places (`PlaceService.resolve` → `NewOsmPlace.areaId`), pins (`PinService.create`), Moderator
+  create/update (`PlaceAdminService.areaOf`, used only when the place is moved). Places in Vietnam have none.
 - Points (UC-U10): the Tôi card shows the total, the rank badge, progress, ranks with perks and the point rules;
   "Lịch sử điểm" = `GET /api/me/points?page=` (`feature/user/PointHistoryService`, 20 a page, newest first: delta, reason
   label, the content's title and a link only while it can still be seen; plain SQL over `point_transactions`). The

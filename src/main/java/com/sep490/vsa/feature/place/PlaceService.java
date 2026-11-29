@@ -1,6 +1,7 @@
 package com.sep490.vsa.feature.place;
 
 import com.sep490.vsa.common.text.VietnameseText;
+import com.sep490.vsa.feature.area.AreaService;
 import com.sep490.vsa.feature.place.ExternalPlaces.Hit;
 import com.sep490.vsa.feature.place.ExternalPlaces.Where;
 import com.sep490.vsa.feature.place.PlaceDtos.PlaceOption;
@@ -119,10 +120,13 @@ public class PlaceService {
     private record Memo<T>(T value, long until) {
     }
 
-    public PlaceService(PlaceRepository repository, ExternalPlaces external, Clock clock) {
+    private final AreaService areas;
+
+    public PlaceService(PlaceRepository repository, ExternalPlaces external, Clock clock, AreaService areas) {
         this.repository = repository;
         this.external = external;
         this.clock = clock;
+        this.areas = areas;
     }
 
     // ---------------------------------------------------------------- search
@@ -596,8 +600,8 @@ public class PlaceService {
 
     /**
      * Looks up the map places a post wants to link. Known ones map to their ASVSJ place; unknown ones are read from
-     * the map (one Nominatim request for all of them). Runs outside the database transaction because it waits for
-     * the map service.
+     * the map (one Nominatim request for all of them), and each new one in Japan gets its area (GSI, one request a
+     * place). Runs outside the database transaction because it waits for these services.
      */
     public PlacePicks resolve(long userId, List<String> externalIds) {
         if (externalIds == null || externalIds.isEmpty()) {
@@ -678,7 +682,7 @@ public class PlaceService {
             fresh.add(new NewOsmPlace(h.id(), cut(h.nameVi() == null ? h.name() : h.nameVi(), NAME_MAX),
                     cut(h.nameJa(), NAME_MAX), cut(h.nameEn(), NAME_MAX),
                     category == null ? PlaceRepository.OTHER_CATEGORY : category.id(),
-                    cut(h.address(), ADDRESS_MAX), h.lat(), h.lng()));
+                    cut(h.address(), ADDRESS_MAX), h.lat(), h.lng(), areas.areaIdAt(h.lat(), h.lng())));
         }
         return new PlacePicks(knownIds, fresh, null);
     }

@@ -196,9 +196,12 @@ public class PlaceRepository {
 
     // ---------------------------------------------------------------- saving an OpenStreetMap place
 
-    /** An OpenStreetMap place to add to ASVSJ when the post that links it is saved. */
+    /**
+     * An OpenStreetMap place to add to ASVSJ when the post that links it is saved; {@code areaId} = its area, worked
+     * out before the transaction ({@link AreaService#areaIdAt}; null in Vietnam).
+     */
     public record NewOsmPlace(String osmId, String nameVi, String nameJa, String nameEn, String categoryId,
-                              String address, double lat, double lng) {
+                              String address, double lat, double lng, Long areaId) {
     }
 
     /**
@@ -214,8 +217,8 @@ public class PlaceRepository {
             jdbc.update(connection -> {
                 PreparedStatement ps = connection.prepareStatement("""
                         INSERT INTO places (osm_id, name_vi, name_ja, name_en, category_id, address, lat, lng,
-                                            source, status, created_by)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'OSM', 'ACTIVE', ?)""", Statement.RETURN_GENERATED_KEYS);
+                                            area_id, source, status, created_by)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'OSM', 'ACTIVE', ?)""", Statement.RETURN_GENERATED_KEYS);
                 ps.setString(1, place.osmId());
                 ps.setString(2, place.nameVi());
                 ps.setString(3, place.nameJa());
@@ -224,7 +227,8 @@ public class PlaceRepository {
                 ps.setString(6, place.address());
                 ps.setBigDecimal(7, BigDecimal.valueOf(place.lat()).setScale(6, RoundingMode.HALF_UP));
                 ps.setBigDecimal(8, BigDecimal.valueOf(place.lng()).setScale(6, RoundingMode.HALF_UP));
-                ps.setLong(9, createdBy);
+                ps.setObject(9, place.areaId(), java.sql.Types.BIGINT);
+                ps.setLong(10, createdBy);
                 return ps;
             }, key);
         } catch (DuplicateKeyException e) {
@@ -236,7 +240,6 @@ public class PlaceRepository {
             return new Saved(existing, false);
         }
         long id = key.getKey().longValue();
-        AreaService.assignPlace(jdbc, id);
         jdbc.update("""
                 INSERT INTO place_history (place_id, action, actor_id, detail)
                 VALUES (?, 'CREATED', ?, JSON_OBJECT('source', 'OSM', 'via', 'BLOG'))""", id, createdBy);

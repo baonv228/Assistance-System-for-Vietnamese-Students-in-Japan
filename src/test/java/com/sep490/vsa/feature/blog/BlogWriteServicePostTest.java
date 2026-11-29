@@ -324,7 +324,7 @@ class BlogWriteServicePostTest {
 
     private static NewOsmPlace osmPlace(String osmId) {
         return new NewOsmPlace(osmId, "Công viên Ueno", "上野公園", "Ueno Park", "park", "Taito, Tokyo", 35.7156,
-                139.7745);
+                139.7745, null);
     }
 
     private static String msg36(String keyword) {

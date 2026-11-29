@@ -31,7 +31,9 @@ import com.sep490.vsa.feature.place.PlaceService.PlacePicks;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -67,10 +69,13 @@ public class PlaceAdminService {
     private final Clock clock;
     private final AreaService areas;
 
+    private final TransactionTemplate tx;
+
     public PlaceAdminService(PlaceModerationRepository repository, PinModerationService pins, PlaceService places,
                              NotificationService notifications, ActivityLogService activityLog, ObjectMapper json,
-                             Clock clock, AreaService areas) {
+                             Clock clock, AreaService areas, PlatformTransactionManager transactionManager) {
         this.areas = areas;
+        this.tx = new TransactionTemplate(transactionManager);
         this.repository = repository;
         this.pins = pins;
         this.places = places;
@@ -149,9 +154,13 @@ public class PlaceAdminService {
      * "Thêm vào Senpai ơi" (with an OpenStreetMap id) or "Thêm địa điểm" (pinned by hand): ACTIVE at once, no
      * approval and no first review. A similar name within 200 m stops the save until "Vẫn lưu".
      */
-    @Transactional
     public PlaceSaved create(long moderatorId, PlaceForm form) {
-        PlaceValues v = check(form);
+        Long area = areaOf(form);
+        return tx.execute(s -> create(moderatorId, form, area));
+    }
+
+    private PlaceSaved create(long moderatorId, PlaceForm form, Long area) {
+        PlaceValues v = check(form, area);
         String osmId = form.osmId() == null || form.osmId().isBlank() ? null : form.osmId().strip();
         if (osmId != null) {
             if (!OsmPlaces.OSM_ID.matcher(osmId).matches()) {
@@ -188,13 +197,17 @@ public class PlaceAdminService {
      * "Lưu thay đổi": each changed field goes to the history as "Danh mục: Quán ăn → Siêu thị". Reviews and saves
      * stay. A new name or position is checked for duplicates like a new place.
      */
-    @Transactional
     public PlaceSaved update(long moderatorId, long id, PlaceForm form) {
+        Long area = areaOf(form);
+        return tx.execute(s -> update(moderatorId, id, form, area));
+    }
+
+    private PlaceSaved update(long moderatorId, long id, PlaceForm form, Long area) {
         PlaceState p = repository.place(id, true).orElseThrow(() -> notFound(PinModerationService.GONE));
         if (!"ACTIVE".equals(p.status()) && !"REMOVED".equals(p.status())) {
             throw ApiException.conflict("Chỉ sửa được địa điểm đang hoạt động hoặc đã gỡ.");
         }
-        PlaceValues checked = check(form);
+        PlaceValues checked = check(form, area);
         PlaceExtra x = repository.extra(id).orElseThrow();
         int moved = p.lat() == null ? 0
                 : (int) Math.round(PlaceService.metres(p.lat(), p.lng(), checked.lat(), checked.lng()));
@@ -291,8 +304,23 @@ public class PlaceAdminService {
 
     // ---------------------------------------------------------------- checks
 
-    /** UC-M07 AF3: "Hãy nhập tên hiển thị.", "Hãy chọn danh mục.", "Hãy bấm lên bản đồ để đặt vị trí.". */
-    PlaceValues check(PlaceForm form) {
+    /**
+     * The area of the form's position (the municipality it lies in, GSI; none outside Japan), asked before the
+     * transaction; null while the position is missing or impossible ({@link #check} then refuses the form).
+     */
+    private Long areaOf(PlaceForm form) {
+        return form == null || !validPosition(form.lat(), form.lng()) ? null : areas.areaIdAt(form.lat(), form.lng());
+    }
+
+    private static boolean validPosition(Double lat, Double lng) {
+        return lat != null && lng != null && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+    }
+
+    /**
+     * UC-M07 AF3: "Hãy nhập tên hiển thị.", "Hãy chọn danh mục.", "Hãy bấm lên bản đồ để đặt vị trí.". {@code area}
+     * = {@link #areaOf} the form.
+     */
+    PlaceValues check(PlaceForm form, Long area) {
         if (form == null) {
             throw ApiException.badRequest("Thiếu thông tin địa điểm.");
         }
@@ -307,15 +335,14 @@ public class PlaceAdminService {
         if (form.categoryId() == null || repository.category(form.categoryId()).isEmpty()) {
             errors.put("categoryId", "Hãy chọn danh mục.");
         }
-        if (form.lat() == null || form.lng() == null || Math.abs(form.lat()) > 90 || Math.abs(form.lng()) > 180) {
+        if (!validPosition(form.lat(), form.lng())) {
             errors.put("position", "Hãy bấm lên bản đồ để đặt vị trí.");
         }
         if (!errors.isEmpty()) {
             throw ApiException.invalid(errors.values().iterator().next(), errors);
         }
-        // The area follows the position (nearest area point in Japan, none elsewhere); it is not picked by hand
-        return new PlaceValues(nameVi, nameJa, nameEn, address, form.categoryId(),
-                areas.areaIdAt(form.lat(), form.lng()), form.lat(), form.lng());
+        // The area follows the position (the municipality it lies in, none outside Japan); it is not picked by hand
+        return new PlaceValues(nameVi, nameJa, nameEn, address, form.categoryId(), area, form.lat(), form.lng());
     }
 
     private List<NearbyPlace> similar(PlaceValues v, long exceptId) {
