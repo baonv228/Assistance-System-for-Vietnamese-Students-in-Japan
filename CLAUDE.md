@@ -187,6 +187,23 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   `/academic`, ADMIN `/admin` (sample dashboards). SecurityConfig enforces it: guests go to
   login, a wrong role is redirected to its own home; `/api/moderator|academic|admin/**` need the role,
   `/api/me/**` needs login.
+- Every role keeps to its own screens (user decision 27/11/2026; `common/security/PageAccess`, used by SecurityConfig;
+  each list holds the clean address and its `/pages/…html` file, since forwards are checked again): Admin only
+  `/admin/**`, Moderator only `/moderator/**`, Biên tập viên only `/academic/**`, each with its own "Tài khoản"
+  (`/admin/account`, `/moderator/account`, `/academic/account`: `pages/<role>/account.html` + `pages/staff-account.js`:
+  name, email, role, sign-in methods, "Đổi/Tạo mật khẩu" (`components/password-card.js`, shared with Tôi), "Đăng xuất",
+  "Xóa tài khoản"). Members only (`MEMBER_ONLY`): `/profile`, `/saved`, `/for-you`, `/notifications`, `/messages/**`,
+  `/tag-request`, `/blog/new`, `/qa/ask`, `/blog|qa/{id}/edit`, `/events/{id}/review` (a guest signs in and comes back
+  with `next`). The rest of the site (Home, Map, Blog, Hỏi-Đáp, Sự kiện, Cẩm nang, Nhật ngữ, Tìm kiếm, `/reviews`,
+  `/users/{id}`, `/coming-soon`…) is for guests and Members (`GUEST_OR_MEMBER`); a staff account there goes to its own
+  home (and `mountSiteHeader` does the same in the browser). Open to everyone (`SHARED`): sign-in, sign-up, password
+  and legal pages, static files, `/media` (checked per file). Staff pages never link to the member site (no "Trang người
+  dùng", the logo opens the role's home; Moderator pages show an author's or event's name without a link). APIs of
+  Member features (`MEMBER_API`: `/api/me/home|for-you|saved|points|interests|feed-preferences|guides|coins|quests|
+  tag-requests|chats/**`, `PUT /api/me/profile`) need role USER; a role refused by an API rule gets 403 MSG18 as an
+  `ApiResponse` (`success:false`, final for client.js), while a CSRF rejection keeps Spring's own body (the page fetches
+  a new token and sends once more). `/api/me/profile` (GET), `/api/me/password`, `/api/me/notifications`, `/api/me/live`
+  and `DELETE /api/me` stay open to every signed-in role. Test: `PageAccessFlowTest` (every role × every page).
 - Admin account management (`feature/admin/AdminUserService`, `/api/admin/users/{id}/role|status`): an Admin never
   changes their own role or status; status takes only ACTIVE or LOCKED (DELETED comes only from the user's own "Xóa tài
   khoản"); a DELETED account's role and status cannot be changed (the page hides those buttons).
@@ -226,7 +243,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
     "Thêm" menu, lowest priority first (Nhật ngữ, Cẩm nang, Sự kiện…; `fitNav`, again on resize and once fonts load), and
     "Thêm" is marked when the page shown is in it. Phones (≤ 860 px) get 5 equal tabs: Trang chủ, Bản đồ, Blog,
     Hỏi-Đáp, "Thêm"; "Thêm" opens a bottom sheet (`<dialog id="more-sheet">`) with "Tôi" (or sign in / sign up), the
-    other features, then "Đã lưu", "Tin nhắn", "Thông báo" (staff: their own page). A new feature gets its `TABS` row.
+    other features, then "Đã lưu", "Tin nhắn", "Thông báo". A new feature gets its `TABS` row.
   - Layout rules learnt from the review: a grid that holds content (`.page`, `.desk-main`, `.desk`, the Map tools) uses
     `minmax(0, 1fr)` columns, so a wide table scrolls inside its own wrapper instead of widening the whole page; check a
     new or changed page at 320, 375, 768, 1024 and 1440 px: no sideways scroll of the page itself. `addSkipLink` (site-header.js, also
@@ -853,8 +870,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
     này" → `/academic/phrases?edit=&case=`, "Không sai, bỏ qua" → KEEP. False reports are not counted yet (the
     Moderator queue will add that rule).
 - Header: the nav is compact between 861 and 1320 px, icons hide below 1100 px, and the logo's name hides between 861
-  and 960 px and below 361 px, so the header never scrolls sideways. A staff account's link to its own pages
-  (`.desk-link`) shows only its icon below 1500 px.
+  and 960 px and below 361 px, so the header never scrolls sideways.
 
 ## Nhiệm vụ hằng ngày and xu (feature/quest, feature/coin; V25)
 - Contract with the mobile app (JSON names fixed, the app codes against them): `WEB_DAILY_QUESTS_PROMPT.md` of the

@@ -740,10 +740,6 @@ button.card:hover, a.card:hover { border-color: var(--brand); }
 .staff-account .greet .note { margin: 6px 0 0; overflow-wrap: anywhere; }
 
 /* ---------------- responsive ---------------- */
-/* staff accounts: the link to their own pages keeps only its icon (and title) until the header has room */
-@media (max-width: 1500px) {
-    .site-account .desk-link .who { display: none; }
-}
 @media (max-width: 1320px) and (min-width: 861px) {
     .site-top { gap: 12px; padding: 10px 16px; }
     .site-nav { gap: 0; }
