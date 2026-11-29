@@ -348,6 +348,8 @@ export const apiClient = {
     // Lễ hội và sự kiện. events: [EventCard] soonest first; event: { event, tip, album, albumCount, reviews, viewer,
     // reportReasons }
     events: (q) => request(`/events?${toQuery({ q })}`),
+    // eventPage: { tab (UPCOMING | PAST), q, tabs [{code, count}], items [EventCard], page (0-based), size, totalItems, totalPages }
+    eventPage: ({ q, tab, page } = {}) => request(`/events/page?${toQuery({ q, tab, page })}`),
     eventPins: (days) => request(`/events/pins?${toQuery({ days })}`),
     event: (id) => request(`/events/${id}`),
     // "Viết review": { event, limits, quota, canPostLinks, review (own review of this year, to edit) }
