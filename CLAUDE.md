@@ -102,6 +102,9 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   survives closing the browser (`server.servlet.session.timeout` / `cookie.max-age`, env `SESSION_TIMEOUT`, "cần chốt").
 - Login and sign-up forms are `method="post"` and their scripts attach the submit handlers before any `await`
   (`currentUser().catch(() => null)`), so an early Enter never puts the email or password in the URL.
+- `/login` and `/register` show only the Google button (user decision 30/11/2026): the Facebook button stays in
+  `login.html` and `register.html` with `hidden` (remove it to show the button again; `.social-row` gives each shown
+  button an equal column). The server's Facebook sign-in and the mobile app keep Facebook.
 - The left panel of the sign-in pages is sakura pink `#F08DAE` (`--sakura`, text in the plum inks `--sakura-ink*` of
   tokens.css, theme colour too). `/login` shows five Japan photos as slides (`components/auth-slides.js`, user decision
   11/21): Fuji and cherry blossoms, mazesoba, Tokyo Tower, Fushimi Inari, Nagaoka fireworks, each with a feature line
