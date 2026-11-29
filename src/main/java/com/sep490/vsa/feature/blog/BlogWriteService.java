@@ -70,6 +70,8 @@ import java.util.Set;
 public class BlogWriteService {
 
     static final String NO_PERMISSION = "Bạn không có quyền thực hiện thao tác này.";         // MSG18
+    /** A chosen topic was hidden or deleted by a Moderator (ModeratorTopicService) since the page was opened. */
+    static final String TOPICS_GONE = "Có chủ đề không còn trong danh sách. Hãy chọn lại chủ đề.";
     /** Days are counted in Japan time, where the users live. */
     static final ZoneId JAPAN = ZoneId.of("Asia/Tokyo");
 
@@ -151,7 +153,7 @@ public class BlogWriteService {
         Map<String, String> errors = new LinkedHashMap<>(BlogWriteRules.check(d, imageCount, videoCount));
         if (!errors.containsKey("topicIds") && !d.topicIds().isEmpty()
                 && repository.countActiveTopics(d.topicIds()) != d.topicIds().size()) {
-            errors.put("topicIds", "Có chủ đề không còn trong danh sách. Hãy chọn lại chủ đề.");
+            errors.put("topicIds", TOPICS_GONE);
         }
         if (!errors.containsKey("placeIds") && !d.placeIds().isEmpty()
                 && repository.countActivePlaces(d.placeIds()) != d.placeIds().size()) {
@@ -185,6 +187,17 @@ public class BlogWriteService {
         return new Checked(files, picks);
     }
 
+    /**
+     * Inside the save: the chosen topics are still offered, and stay so until the post is saved (read FOR SHARE). A
+     * Moderator's hide or delete at that moment waits for the post, or the author gets the step 1 message instead of
+     * the link failing on the foreign key.
+     */
+    private void checkTopicsStillOffered(List<Long> topicIds) {
+        if (repository.lockActiveTopics(topicIds) != topicIds.size()) {
+            throw ApiException.invalid(TOPICS_GONE, Map.of("topicIds", TOPICS_GONE));
+        }
+    }
+
     private static List<MultipartFile> nonEmpty(List<MultipartFile> files) {
         return files == null ? List.of() : files.stream().filter(f -> f != null && !f.isEmpty()).toList();
     }
@@ -208,8 +221,10 @@ public class BlogWriteService {
         filter.checkKeywords(d.content());
         filter.checkQrKeywords(MediaService.qrCodesOfPhotos(files));
 
-        // 5. Save. New map places are added first; then every place must still be on the map (a Moderator may
+        // 5. Save. The topics are read again and kept FOR SHARE (a Moderator may have hidden or deleted one since
+        // step 1). New map places are added first; then every place must still be on the map (a Moderator may
         // have removed one since step 1)
+        checkTopicsStillOffered(d.topicIds());
         Set<Long> placeSet = new LinkedHashSet<>(d.placeIds());
         placeSet.addAll(places.save(picks, authorId));
         List<Long> placeIds = List.copyOf(placeSet);
@@ -309,7 +324,8 @@ public class BlogWriteService {
         filter.checkKeywords(d.content());
         filter.checkQrKeywords(MediaService.qrCodesOfPhotos(checked.files()));
 
-        // 5. Save
+        // 5. Save; the topics first, before the post's links are touched (see checkTopicsStillOffered)
+        checkTopicsStillOffered(d.topicIds());
         Set<Long> placeSet = new LinkedHashSet<>(d.placeIds());
         placeSet.addAll(places.save(checked.picks(), authorId));
         List<Long> placeIds = List.copyOf(placeSet);
