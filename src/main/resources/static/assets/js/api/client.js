@@ -80,6 +80,7 @@ export const apiClient = {
     faqRelated: (q, limit = 3) => request(`/faqs/related?${toQuery({ q, limit })}`),
     moderatorFaqs: (params = {}) => request(`/moderator/faqs?${toQuery(params)}`),
     moderatorFaqTopics: () => request("/moderator/faqs/topics"),
+    skipFaqSuggestion: body => post("/moderator/faqs/suggestions/skip", body),
     faqSuggestions: (params = {}) => request(`/moderator/faqs/suggestions?${toQuery(params)}`),
     moderatorFaq: (id) => request(`/moderator/faqs/${id}`),
     saveFaq: (id, body) => id ? request(`/moderator/faqs/${id}`, { method: "PUT", body: JSON.stringify(body) }) : post("/moderator/faqs", body),
