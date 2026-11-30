@@ -185,7 +185,7 @@ class FeedPreferencesFlowTest {
     }
 
     @Test
-    void guestsSignInAndStaffSaveAreaAndStageOnly() throws Exception {
+    void guestsSignInAndStaffSaveNothing() throws Exception {
         mvc.perform(put("/api/me/feed-preferences").cookie(new Cookie("XSRF-TOKEN", CSRF)).header("X-XSRF-TOKEN", CSRF)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"stage\":\"PRE\"}"))
                 .andExpect(status().isUnauthorized());
@@ -195,15 +195,15 @@ class FeedPreferencesFlowTest {
                 .andExpect(status().isForbidden());
         assertThat(row(member)).containsEntry("stage", null);
 
-        // Staff have no "Chủ đề quan tâm" (MSG18), and then nothing is saved; area and stage alone are, as on Tôi
+        // Staff have no member feed (user decision 27/11/2026, PageAccess): MSG18 with or without topics, nothing saved
         long moderator = user("MODERATOR", "ACTIVE");
         putPreferences(moderator, "MODERATOR", areaA, "ARR", List.of(topic("Nhà ở"))).andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.message").value("Bạn không có quyền thực hiện thao tác này."));
+        putPreferences(moderator, "MODERATOR", areaA, "ARR", null).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.message").value("Bạn không có quyền thực hiện thao tác này."));
         assertThat(row(moderator)).containsEntry("area_id", null).containsEntry("stage", null);
         assertThat(chosenIds(moderator)).isEmpty();
-        putPreferences(moderator, "MODERATOR", areaA, "ARR", null).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.topicIds").isEmpty());
-        assertThat(row(moderator)).containsEntry("area_id", areaA).containsEntry("stage", "ARR");
 
         // A deleted account (its session ends at the next request in the app; the service refuses it too)
         long deleted = user("USER", "DELETED");

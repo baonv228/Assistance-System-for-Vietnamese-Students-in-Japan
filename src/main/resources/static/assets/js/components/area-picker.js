@@ -1,6 +1,6 @@
 // Living-area picker of "Tôi" and the member Home (V10): prefecture → municipality / ward, a quick search by name
 // (romaji, kanji or kana), or "Chọn trên bản đồ" (a click, or "Vị trí của tôi" after the browser asks permission;
-// the server suggests the nearest area and the user confirms). Only the area id is saved; the point never is.
+// the server suggests the area the point lies in and the user confirms). Only the area id is saved; the point never is.
 // Usage: const picker = await mountAreaPicker(box, { id: "me", areaId, stage }); picker.value() → id or null;
 //        picker.setStage("PRE") changes the label.
 import { apiClient } from "../api/client.js";

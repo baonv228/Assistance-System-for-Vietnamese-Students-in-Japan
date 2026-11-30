@@ -28,7 +28,12 @@
         <input id="q" name="q" type="search" maxlength="100" autocomplete="off"
                placeholder="Tìm sự kiện hoặc nơi tổ chức">
     </form>
-    <div id="list" aria-live="polite"><p class="note">Đang tải…</p></div>
+    <div class="events-bar" id="bar">
+        <div class="seg" id="tabs" role="group" aria-label="Nhóm sự kiện" hidden></div>
+        <p class="note events-summary" id="summary" tabindex="-1" aria-live="polite" hidden></p>
+    </div>
+    <div class="events-list" id="list"><p class="note">Đang tải…</p></div>
+    <nav class="pager" id="pager" aria-label="Phân trang" hidden></nav>
 </main>
 <script type="module" src="/assets/js/pages/events.js"></script>
 </body>

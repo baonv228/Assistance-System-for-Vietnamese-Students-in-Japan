@@ -20,7 +20,7 @@ export const DESKS = {
             ["guide", "menu_book", "Cẩm nang", "UC-M08", "/moderator/guides"],
             ["faq-suggestions", "tips_and_updates", "Đề xuất FAQ", "Câu trả lời tiêu biểu", "/moderator/faq-suggestions"],
             ["faq", "quiz", "Quản lý FAQ", "Tạo, chỉnh sửa, ẩn/hiện", "/moderator/faqs"],
-            ["topics", "sell", "Chủ đề blog", "UC-M09"],
+            ["topics", "sell", "Chủ đề blog", "UC-M09", "/moderator/topics"],
             ["places", "location_on", "Địa điểm", "UC-M10 – UC-M13", "/moderator/places"],
             ["merge", "merge", "Gộp trùng lặp", "UC-M14", "/moderator/merge"]
         ]
@@ -52,8 +52,10 @@ export const DESKS = {
 /**
  * Checks the role (the server already did; this sends a wrong role to its own home), draws the shell and returns
  * { user, main } where main is the element for the page's content; null when the page is being left.
+ * Staff keep to their own pages (common/security/PageAccess): no link to the member site, and the account button opens
+ * the role's own "Tài khoản" ({home}/account), not the Member page "Tôi".
  *
- * @param active the module key of this page, or "overview"
+ * @param active the module key of this page, "overview" or "account"
  */
 export async function mountStaffDesk(role, active = "overview") {
     const desk = DESKS[role];
@@ -71,12 +73,12 @@ export async function mountStaffDesk(role, active = "overview") {
         : `<a href="#" data-soon title="Đang phát triển">${ic(icon)}${esc(name)}</a>`;
     document.body.innerHTML = `
         <header class="site-top staff-top">
-            <a class="logo" href="/" aria-label="Senpai ơi">${LOGO_SVG}<span class="logo-txt">Senpai ơi</span></a>
+            <a class="logo" href="${desk.home}" aria-label="Senpai ơi – ${esc(desk.title)}">${LOGO_SVG}<span class="logo-txt">Senpai ơi</span></a>
             <span class="badge br">${esc(user.roleLabel)}</span>
             <span class="grow"></span>
             <div class="site-account">
-                <a class="btn sm" href="/">${ic("home")}<span class="who">Trang người dùng</span></a>
-                <a class="btn sm" href="/profile">${ic("account_circle")}<span class="who">${esc(user.displayName)}</span></a>
+                <a class="btn sm ${active === "account" ? "on" : ""}" href="${desk.home}/account" title="Tài khoản"
+                    ${active === "account" ? 'aria-current="page"' : ""}>${ic("account_circle")}<span class="who">${esc(user.displayName)}</span></a>
                 <button class="btn sm" type="button" data-logout title="Đăng xuất">${ic("logout")}<span class="sr-only">Đăng xuất</span></button>
             </div>
         </header>

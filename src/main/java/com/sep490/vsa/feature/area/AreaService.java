@@ -18,8 +18,8 @@ import java.util.Optional;
 
 /**
  * Living areas (V10): the 47 prefectures and their 1,892 municipalities / wards of designated cities, from the Geolonia
- * address data (CC BY 4.0). Users store only an area id; a point picked on the map is used once to suggest the
- * nearest area and is never stored.
+ * address data (CC BY 4.0). Users store only an area id; a point picked on the map is used once to suggest the area
+ * it lies in and is never stored.
  */
 @Service
 public class AreaService {
@@ -38,10 +38,13 @@ public class AreaService {
 
     private final JdbcTemplate jdbc;
     private final DevLocation devLocation;
+    private final Municipalities municipalities;
 
-    public AreaService(JdbcTemplate jdbc, @Value("${app.map.dev-location:}") String devLocation) {
+    public AreaService(JdbcTemplate jdbc, @Value("${app.map.dev-location:}") String devLocation,
+                       Municipalities municipalities) {
         this.jdbc = jdbc;
         this.devLocation = MapService.parseDevLocation(devLocation);
+        this.municipalities = municipalities;
     }
 
     public Picker picker() {
@@ -79,39 +82,43 @@ public class AreaService {
     }
 
     /**
-     * The area whose representative point is nearest (a suggestion the user confirms; may be the neighbour near a
-     * border). Points outside Japan answer 400.
+     * "Chọn trên bản đồ": the area the point lies in (a suggestion the user confirms; see {@link #areaIdAt}). Points
+     * outside Japan answer 400.
      */
     public AreaOption nearest(double lat, double lng) {
         if (!inJapan(lat, lng)) {
             throw ApiException.badRequest(NOT_IN_JAPAN);
         }
-        return jdbc.query(COLUMNS + """
-                WHERE a.is_active AND a.lat IS NOT NULL
-                ORDER BY POW(a.lat - ?, 2) + POW((a.lng - ?) * COS(RADIANS(?)), 2), a.id LIMIT 1""",
-                AREA, lat, lng, lat).stream().findFirst()
+        return Optional.ofNullable(areaIdAt(lat, lng)).flatMap(this::find)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, NOT_IN_JAPAN));
     }
 
-    /** The area of a place at this position, or null outside Japan (places in Vietnam have none). */
+    /**
+     * The area of a place at this position, or null outside Japan (places in Vietnam have none): the municipality the
+     * point lies in (GSI, {@link Municipalities}), else the area whose representative point (the city hall or ward
+     * office) is nearest. The nearest point alone is often the neighbour near a border (Toneri, Adachi-ku, is nearer
+     * to Soka city hall in Saitama), so it is only the fallback for when the municipality cannot be told (the service
+     * down or slow, a point in the sea). Asks an outside service: call it outside any database transaction.
+     */
     public Long areaIdAt(double lat, double lng) {
-        return inJapan(lat, lng) ? jdbc.query("""
-                SELECT id FROM areas WHERE is_active AND lat IS NOT NULL
-                ORDER BY POW(lat - ?, 2) + POW((lng - ?) * COS(RADIANS(?)), 2), id LIMIT 1""",
-                (rs, i) -> rs.getLong(1), lat, lng, lat).stream().findFirst().orElse(null) : null;
+        if (!inJapan(lat, lng)) {
+            return null;
+        }
+        return municipalities.codeAt(lat, lng).flatMap(this::areaOfMunicipality)
+                .orElseGet(() -> nearestId(lat, lng));
     }
 
-    /**
-     * Gives a new place in Japan the area nearest to its position (OSM places, community pins), in the caller's
-     * transaction. Same rule as V10 for the places that existed then.
-     */
-    public static void assignPlace(JdbcTemplate jdbc, long placeId) {
-        jdbc.update("""
-                UPDATE places p
-                SET p.area_id = (SELECT a.id FROM areas a WHERE a.is_active AND a.lat IS NOT NULL
-                                 ORDER BY POW(a.lat - p.lat, 2) + POW((a.lng - p.lng) * COS(RADIANS(p.lat)), 2), a.id
-                                 LIMIT 1)
-                WHERE p.id = ? AND p.lat BETWEEN 20 AND 46 AND p.lng BETWEEN 122 AND 154""", placeId);
+    /** The area of an official 5-digit municipality code ({@code areas.code} adds a check digit). */
+    private Optional<Long> areaOfMunicipality(String code) {
+        return jdbc.query("SELECT id FROM areas WHERE is_active AND code LIKE ? ORDER BY id LIMIT 1",
+                (rs, i) -> rs.getLong(1), code + "_").stream().findFirst();
+    }
+
+    private Long nearestId(double lat, double lng) {
+        return jdbc.query("""
+                SELECT id FROM areas WHERE is_active AND lat IS NOT NULL
+                ORDER BY POW(lat - ?, 2) + POW((lng - ?) * COS(RADIANS(?)), 2), id LIMIT 1""",
+                (rs, i) -> rs.getLong(1), lat, lng, lat).stream().findFirst().orElse(null);
     }
 
     /** A box around Japan: enough to tell Japan from Vietnam, the only other country places come from. */

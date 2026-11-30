@@ -400,12 +400,13 @@ class InterestServiceTest {
         }
 
         @Test
-        @DisplayName("UTC-123 Chỉ chủ đề đang bật và không phải \"Khác\" được tính là còn để chọn")
+        @DisplayName("UTC-123 Chỉ chủ đề đang bật và không phải \"Khác\" được tính là còn để chọn (khóa FOR SHARE)")
         void utc123_offeredCheckSql() {
             service.update(MEMBER_ID, List.of(3L));
 
-            assertThat(offeredCheck().flat())
-                    .isEqualTo("SELECT COUNT(*) FROM blog_topics WHERE id IN (:ids) AND is_active AND NOT is_other");
+            // FOR SHARE: a Moderator who hides or deletes one of them at that moment waits for this save
+            assertThat(offeredCheck().flat()).isEqualTo(
+                    "SELECT COUNT(*) FROM blog_topics WHERE id IN (:ids) AND is_active AND NOT is_other FOR SHARE");
         }
 
         @Test

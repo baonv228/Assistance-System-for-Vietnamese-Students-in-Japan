@@ -28,3 +28,22 @@
 .desk-main.faq-page { width:100%; max-width:none; min-width:0; box-sizing:border-box; margin:0; }
 dialog.faq-page { width:min(800px,90vw); max-height:85vh; overflow:auto; border:1px solid var(--line); border-radius:14px; color:var(--ink); background:var(--surface); }
 dialog::backdrop { background:#17233e66; }
+
+
+
+.faq-answer-multiple > .faq-member-answer {
+ border: 1px solid var(--line, #efdce3);
+ border-radius: 12px;
+ padding: 16px;
+ margin: 10px 0;
+ background: var(--surface, #fff);
+}
+.faq-answer-title {
+ margin: 0 0 12px;
+ padding-bottom: 10px;
+ border-bottom: 1px solid var(--line, #efdce3);
+ color: var(--brand-text, #a72352);
+ font-size: 1rem;
+ font-weight: 700;
+}
+.faq-member-answer > .link { display: inline-block; margin-top: 10px; }

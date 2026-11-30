@@ -29,6 +29,25 @@ public final class EventDtos {
                             long daysUntil, int reviewYear, boolean canReview, Double avgRating, long reviewCount) {
     }
 
+    /**
+     * One page of the list ({@code GET /api/events/page}).
+     *
+     * @param tab        the group shown: UPCOMING (đang và sắp diễn ra, soonest first) or PAST (đã diễn ra, latest
+     *                   end first); without a valid choice UPCOMING when it holds an event that matches, else PAST
+     * @param q          the keyword searched (stripped, at most 100 characters), or null
+     * @param tabs       both groups with the number of events matching {@code q}
+     * @param page       0-based; a page past the end answers the last page
+     * @param totalItems events of {@code tab} matching {@code q}
+     * @param totalPages at least 1
+     */
+    public record EventPage(String tab, String q, List<TabCount> tabs, List<EventCard> items, int page, int size,
+                            long totalItems, int totalPages) {
+    }
+
+    /** @param code UPCOMING or PAST */
+    public record TabCount(String code, long count) {
+    }
+
     /** A photo of the album ("Album từ review"): every photo of the published reviews, newest year first. */
     public record AlbumPhoto(String url, String authorName, int year, Integer width, Integer height) {
     }
