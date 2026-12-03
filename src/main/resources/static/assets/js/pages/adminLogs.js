@@ -19,7 +19,7 @@ async function main() {
     mainEl.innerHTML = `
         <div class="admin-page-header">
             <div>
-                <h2>Nhật ký hoạt động kiểm toán</h2>
+                <h2>Nhật ký hoạt động quản trị</h2>
                 <p>Theo dõi chi tiết các thao tác quản trị viên và hệ thống thực hiện trên toàn hệ thống (Ai làm gì, lúc nào).</p>
             </div>
         </div>
@@ -41,7 +41,7 @@ async function main() {
         </div>
 
         <div class="admin-card-table" id="logsTableContainer">
-            <p class="note" style="padding: 24px;">Đang tải nhật ký kiểm toán…</p>
+            <p class="note" style="padding: 24px;">Đang tải nhật ký hoạt động…</p>
         </div>
     `;
 

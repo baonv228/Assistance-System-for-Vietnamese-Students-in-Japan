@@ -17,6 +17,9 @@ let timer = null;
 const reviewHref = (e) => (user ? `/events/${e.id}/review` : loginUrl(`/events/${e.id}/review`));
 
 function card(e) {
+    const range = eventRange(e);
+    const placeDetails = [e.locationName, e.costNote].filter(Boolean).join(" · ");
+    const details = [range, placeDetails].filter(Boolean).join(" · ");
     const rating = e.reviewCount
         ? `<span class="stars" aria-label="${e.avgRating} trên 5 sao">${stars(Math.round(e.avgRating))}</span>
            <span class="note">${e.avgRating.toFixed(1)} · ${e.reviewCount} review</span>`
@@ -25,8 +28,11 @@ function card(e) {
     const canWrite = e.canReview && (!user || user.role === "USER");
     return `<article class="card festcard">
         <div class="festcover">${coverHtml(e)}<span class="badge ${eventStateClass(e)}">${esc(eventStateLabel(e))}</span></div>
-        <h3><a href="/events/${e.id}">${esc(e.title)}</a></h3>
-        <div class="note">${ic("event")}${esc(eventRange(e))} · ${ic("location_on")}${esc(e.locationName)} · ${esc(e.costNote || "")}</div>
+        <h3><a href="/events/${e.id}" title="${esc(e.title)}">${esc(e.title)}</a></h3>
+        <div class="note fest-meta" title="${esc(details)}">
+            <span>${ic("event")}<span>${esc(range)}</span></span>
+            <span>${ic("location_on")}<span>${esc(placeDetails)}</span></span>
+        </div>
         <div class="row">${rating}</div>
         <div class="row actions-row">
             <a class="btn sm" href="/events/${e.id}">${ic(e.lat != null ? "map" : "info")}Xem chi tiết</a>
@@ -69,6 +75,7 @@ async function load() {
 }
 
 input.addEventListener("input", () => {
+    ticket++;
     clearTimeout(timer);
     timer = setTimeout(load, SEARCH_DELAY);
 });

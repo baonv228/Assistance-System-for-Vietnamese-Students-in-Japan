@@ -20,6 +20,7 @@ const state = { period: "last7days", from: "", to: "" };
 let lastOverview = null;
 let mainEl = null;
 let userName = "";
+let ticket = 0;
 
 async function main() {
     const user = await initAdminPage("dashboard");
@@ -31,10 +32,14 @@ async function main() {
 
 /** Tải số liệu theo khoảng đang chọn và vẽ lại; lỗi tải thì hiện thông báo kèm nút thử lại. */
 async function load() {
+    const mine = ++ticket;
     try {
-        lastOverview = await adminClient.getOverview(state);
+        const overview = await adminClient.getOverview(state);
+        if (mine !== ticket) return;
+        lastOverview = overview;
         render(lastOverview);
     } catch (err) {
+        if (mine !== ticket) return;
         // Khoảng ngày sai: giữ dữ liệu đang hiển thị, chỉ báo lỗi dưới bộ chọn
         if (err.status === 400 && lastOverview) {
             showDateError(err.message);
@@ -117,10 +122,14 @@ function bindPeriod() {
     document.querySelectorAll("[data-preset]").forEach((btn) => btn.addEventListener("click", () => {
         state.period = btn.dataset.preset;
         if (state.period === "custom") {
+            ticket++;
             // Chỉ mở ô nhập ngày; dữ liệu được tải khi bấm "Áp dụng"
             document.getElementById("customRange").hidden = false;
-            document.querySelectorAll("[data-preset]").forEach((b) =>
-                b.classList.toggle("on", b.dataset.preset === "custom"));
+            document.querySelectorAll("[data-preset]").forEach((b) => {
+                const selected = b.dataset.preset === "custom";
+                b.classList.toggle("on", selected);
+                b.setAttribute("aria-pressed", String(selected));
+            });
             return;
         }
         load();

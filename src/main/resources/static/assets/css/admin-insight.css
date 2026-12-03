@@ -68,7 +68,7 @@
 .admin-quota-warn { color: var(--crit); font-size: 12.5px; font-weight: 600; margin-top: 4px; display: flex; align-items: center; gap: 4px; }
 
 /* Cấu hình hiện tại (chỉ đọc) và nhân sự */
-.admin-kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px 24px; margin: 0; }
+.admin-kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 8px 24px; margin: 0; }
 .admin-kv div { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px dashed var(--line); font-size: 14px; }
 .admin-kv dt { color: var(--muted); }
 .admin-kv dd { margin: 0; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
@@ -95,7 +95,7 @@
 
 /* Trang chi tiết tài khoản */
 .admin-detail-head { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
-.admin-detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; align-items: start; }
+.admin-detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px; align-items: start; }
 .admin-dl { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 8px 12px; margin: 0; font-size: 14px; }
 .admin-dl dt { color: var(--muted); }
 .admin-dl dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
@@ -109,7 +109,7 @@
 .admin-log-list li:last-child { border-bottom: none; padding-bottom: 0; }
 
 /* Thẻ tham số cấu hình */
-.admin-param-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+.admin-param-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 16px; }
 .admin-param { display: grid; gap: 6px; align-content: start; }
 .admin-param label { font-weight: 600; font-size: 14px; }
 .admin-input:disabled { opacity: .6; cursor: not-allowed; background: var(--surface-2); }
