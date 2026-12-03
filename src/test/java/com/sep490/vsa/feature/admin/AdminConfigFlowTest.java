@@ -78,6 +78,13 @@ class AdminConfigFlowTest {
     /** The settings the system reads and their allowed values (the agreed table). */
     private static final Map<String, int[]> APPLIED = new LinkedHashMap<>();
 
+    /** Settings consumed by the application but owned by a different role or surface. */
+    private static final Map<String, int[]> READ_ONLY = Map.of(
+            "reset_token_minutes", new int[] {5, 1440},
+            "pin_auto_approve", new int[] {0, 1},
+            "pin_auto_min_points", new int[] {0, 100000},
+            "pin_auto_per_day", new int[] {1, 50});
+
     static {
         APPLIED.put("report_hide_threshold", new int[]{1, 100});
         APPLIED.put("closed_report_threshold", new int[]{1, 100});
@@ -102,8 +109,8 @@ class AdminConfigFlowTest {
         APPLIED.put("removed_keep_days", new int[]{1, 365});
     }
 
-    private static final Set<String> NOT_APPLIED = Set.of("verify_token_hours", "reset_token_minutes",
-            "duplicate_warn_radius_m", "merge_suggest_radius_m");
+    private static final Set<String> NOT_APPLIED = Set.of("verify_token_hours", "duplicate_warn_radius_m",
+            "merge_suggest_radius_m");
 
     @Autowired
     private MockMvc mvc;
@@ -169,9 +176,16 @@ class AdminConfigFlowTest {
         });
         for (String key : NOT_APPLIED) {
             assertThat(byKey.get(key).get("wired")).as(key).isEqualTo(false);
+            assertThat(byKey.get(key).get("editable")).as(key).isEqualTo(false);
             assertThat(byKey.get(key).get("min")).as(key).isNull();
             assertThat(byKey.get(key).get("max")).as(key).isNull();
         }
+        READ_ONLY.forEach((key, range) -> {
+            assertThat(byKey.get(key).get("wired")).as(key).isEqualTo(true);
+            assertThat(byKey.get(key).get("editable")).as(key).isEqualTo(false);
+            assertThat(byKey.get(key).get("min")).as(key).isEqualTo(range[0]);
+            assertThat(byKey.get(key).get("max")).as(key).isEqualTo(range[1]);
+        });
         // The four sign-up settings have their own labels now, not the raw key under "Khác"
         assertThat(byKey.get("email_code_minutes").get("label")).isEqualTo("Thời hạn mã xác thực email (phút)");
         assertThat(byKey.get("register_ticket_minutes").get("label")).isEqualTo("Thời hạn hoàn tất đăng ký (phút)");
@@ -245,6 +259,32 @@ class AdminConfigFlowTest {
     }
 
     @Test
+    void activeSettingsOwnedElsewhereAreVisibleButCannotBeChangedByAdmin() throws Exception {
+        long adminId = user("ADMIN", "ACTIVE");
+        MockHttpSession admin = signIn(adminId);
+        String body = mvc.perform(get("/api/admin/settings").session(admin)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        Map<String, Map<String, Object>> byKey = JsonPath.<List<Map<String, Object>>>read(body, "$.data").stream()
+                .collect(Collectors.toMap(item -> (String) item.get("settingKey"), item -> item));
+
+        for (String key : READ_ONLY.keySet()) {
+            Map<String, Object> before = jdbc.queryForMap(
+                    "SELECT setting_value, updated_by, updated_at FROM system_settings WHERE setting_key = ?", key);
+            long logsBefore = logsBy(adminId);
+            assertThat(byKey.get(key).get("wired")).as(key).isEqualTo(true);
+            assertThat(byKey.get(key).get("editable")).as(key).isEqualTo(false);
+            assertThat(byKey.get(key).get("settingValue")).as(key).isEqualTo(before.get("setting_value"));
+
+            setting(admin, key, "5").andExpect(status().isBadRequest());
+
+            assertThat(jdbc.queryForMap(
+                    "SELECT setting_value, updated_by, updated_at FROM system_settings WHERE setting_key = ?", key))
+                    .as(key + " read-only row").isEqualTo(before);
+            assertThat(logsBy(adminId)).as(key + " read-only audit").isEqualTo(logsBefore);
+        }
+    }
+
+    @Test
     void aSettingChangeIsLoggedOnceAndTheSameValueIsNotLogged() throws Exception {
         long adminId = user("ADMIN", "ACTIVE");
         MockHttpSession admin = signIn(adminId);
@@ -301,20 +341,20 @@ class AdminConfigFlowTest {
             addKeyword(admin, same).andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.message").value("Từ khóa này trùng với “vay nóng” đã có."));
         }
-        // Other accents, or none, make another keyword for the filter ("vay nong" also finds "vậy nóng"). But the
-        // column is UNIQUE under utf8mb4_0900_ai_ci, which ignores accents (not spaces or signs): MySQL cannot store
-        // these two next to "vay nóng" (error 1062), so they are refused before the INSERT, naming the keyword in the way
-        for (String sameForMySql : new String[] {"vậy nóng", "vay nong"}) {
-            addKeyword(admin, sameForMySql).andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.message").value("Từ khóa này trùng với “vay nóng” đã có."));
+        // Different Vietnamese marks remain different keywords even though content matching ignores accents.
+        addKeyword(admin, "vậy nóng").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.keyword").value("vậy nóng"));
+        addKeyword(admin, "vay nong").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.keyword").value("vay nong"));
+        assertThat(contentFilter.bannedKeyword("VAY NONG")).contains("vay nóng");
+        addKeyword(admin, "vậy-nóng").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Từ khóa này trùng với “vậy nóng” đã có."));
+        for (String sameNoAccent : new String[] {"vay-nong", "vaynong", "v a y n o n g"}) {
+            addKeyword(admin, sameNoAccent).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("Từ khóa này trùng với “vay nong” đã có."));
         }
-        // …written another way, MySQL stores them, and they are new keywords
-        addKeyword(admin, "vậy-nóng").andExpect(status().isOk());
-        addKeyword(admin, "vaynong").andExpect(status().isOk());
-        addKeyword(admin, "v a y n o n g").andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value("Từ khóa này trùng với “vaynong” đã có."));
         addKeyword(admin, "Vậy  Nóng").andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value("Từ khóa này trùng với “vậy-nóng” đã có."));
+                .andExpect(jsonPath("$.message").value("Từ khóa này trùng với “vậy nóng” đã có."));
 
         String first = "kiếm tiền " + tag;
         long id = keywordId(addKeyword(admin, "  Kiếm Tiền " + tag.toUpperCase() + "  ").andExpect(status().isOk())
@@ -346,7 +386,7 @@ class AdminConfigFlowTest {
         addKeyword(admin, fullwidth.toString()).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("Từ khóa này trùng với “" + ascii + "” đã có."));
         assertThat(jdbc.queryForList("SELECT keyword FROM banned_keywords WHERE created_by = ?", String.class, adminId))
-                .containsExactlyInAnyOrder("詐欺", "abc", "vậy-nóng", "vaynong", first, ascii);
+                .containsExactlyInAnyOrder("詐欺", "abc", "vậy nóng", "vay nong", first, ascii);
 
         // Deleted, the same words can be added again in another spelling
         mvc.perform(withCsrf(delete("/api/admin/keywords/" + id), admin)).andExpect(status().isOk());

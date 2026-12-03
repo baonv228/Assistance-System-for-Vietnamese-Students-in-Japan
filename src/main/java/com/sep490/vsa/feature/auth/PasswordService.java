@@ -2,7 +2,6 @@ package com.sep490.vsa.feature.auth;
 
 import com.sep490.vsa.common.exception.ApiException;
 import com.sep490.vsa.common.live.LiveEvents;
-import com.sep490.vsa.common.security.TokenHasher;
 import com.sep490.vsa.common.security.UserSessions;
 import com.sep490.vsa.common.settings.SystemSettings;
 import jakarta.servlet.http.HttpServletRequest;

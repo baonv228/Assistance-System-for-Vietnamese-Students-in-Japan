@@ -85,28 +85,24 @@ function renderLogsTable(container, pageResult) {
             </tr>
         `;
     } else {
-        rowsHtml = items.map(log => {
-            const hasDetail = (log.oldValue && log.oldValue !== "null") || (log.newValue && log.newValue !== "null");
-            return `
+        rowsHtml = items.map(log => `
                 <tr>
                     <td><span class="note">${esc(formatDateTime(log.createdAt))}</span></td>
                     <td>
                         <b>${esc(log.actorName)}</b>
                         <div class="note" style="font-size:12px;">${esc(log.actorEmail)}</div>
+                        <div class="note" style="font-size:12px;">Vai trò: ${esc(log.actorRole || "Chưa lưu")}</div>
                     </td>
                     <td><span class="badge ${getActionBadgeClass(log.action)}">${esc(formatAction(log.action))}</span></td>
                     <td><code>${esc(log.targetType || "-")}${log.targetId ? ` #${log.targetId}` : ""}</code></td>
                     <td>${esc(log.description || "-")}</td>
                     <td>
-                        ${hasDetail ? `
-                            <button type="button" class="btn sm" data-view-diff="${log.id}" data-log="${esc(JSON.stringify(log))}">
-                                ${ic("visibility")} Chi tiết
-                            </button>
-                        ` : '<span class="note">-</span>'}
+                        <button type="button" class="btn sm" data-view-diff="${log.id}" data-log="${esc(JSON.stringify(log))}">
+                            ${ic("visibility")} Chi tiết
+                        </button>
                     </td>
                 </tr>
-            `;
-        }).join("");
+            `).join("");
     }
 
     container.innerHTML = `
@@ -164,6 +160,10 @@ function renderLogsTable(container, pageResult) {
 }
 
 function openDiffModal(log) {
+    const actorRole = log.actorRole || "Chưa lưu";
+    const target = log.targetType
+        ? `${log.targetType}${log.targetId !== null && log.targetId !== undefined ? ` #${log.targetId}` : ""}`
+        : "-";
     const bodyHtml = `
         <div class="field">
             <label>Thời gian:</label>
@@ -171,19 +171,28 @@ function openDiffModal(log) {
         </div>
         <div class="field">
             <label>Người thực hiện:</label>
-            <div><b>${esc(log.actorName)}</b> (${esc(log.actorEmail)})</div>
+            <div><b>${esc(log.actorName || "Hệ thống")}</b> (${esc(log.actorEmail || "-")})</div>
+            <div class="note">Vai trò tại thời điểm ghi: ${esc(actorRole)}</div>
+        </div>
+        <div class="field">
+            <label>Hành động:</label>
+            <div>${esc(formatAction(log.action))} <span class="note">(${esc(log.action || "-")})</span></div>
+        </div>
+        <div class="field">
+            <label>Đối tượng:</label>
+            <div>${esc(target)}</div>
         </div>
         <div class="field">
             <label>Mô tả:</label>
-            <div style="overflow-wrap:anywhere;">${esc(log.description)}</div>
+            <div style="overflow-wrap:anywhere;">${esc(log.description || "-")}</div>
         </div>
-        ${log.oldValue ? `
+        ${hasStoredValue(log.oldValue) ? `
             <div class="field">
                 <label>Dữ liệu trước thay đổi (Old Value):</label>
                 <pre style="background:var(--surface-2); padding:10px; border-radius:8px; overflow:auto; font-size:12.5px;"><code>${esc(formatJson(log.oldValue))}</code></pre>
             </div>
         ` : ''}
-        ${log.newValue ? `
+        ${hasStoredValue(log.newValue) ? `
             <div class="field">
                 <label>Dữ liệu sau thay đổi (New Value):</label>
                 <pre style="background:var(--brand-soft); color:var(--brand-text); padding:10px; border-radius:8px; overflow:auto; font-size:12.5px;"><code>${esc(formatJson(log.newValue))}</code></pre>
@@ -198,6 +207,10 @@ function openDiffModal(log) {
         confirmClass: "pri",
         onConfirm: () => false
     });
+}
+
+function hasStoredValue(value) {
+    return value !== null && value !== undefined && value !== "" && value !== "null";
 }
 
 function formatJson(str) {

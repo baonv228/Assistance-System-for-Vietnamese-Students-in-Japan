@@ -588,10 +588,10 @@ class ContentReportServiceTest {
 
             assertThat(writes()).singleElement().asString()
                     .contains("SET status = 'RESOLVED'")
-                    .contains("decision_note = 'Tác giả đã tự xóa nội dung.'")
+                    .contains("decision_note = ?")
                     .contains("WHERE status = 'OPEN' AND target_type = ?")
                     .contains("target_id IN (?)");
-            assertThat(writeArgs("RESOLVED")).containsExactly(Timestamp.from(NOW), "BLOG", POST_ID);
+            assertThat(writeArgs("RESOLVED")).containsExactly("Tác giả đã tự xóa nội dung.", Timestamp.from(NOW), "BLOG", POST_ID);
         }
 
         @Test
@@ -600,7 +600,7 @@ class ContentReportServiceTest {
             service.closeCasesOf("COMMENT", List.of(701L, 702L, 703L));
 
             assertThat(writes()).singleElement().asString().contains("target_id IN (?,?,?)");
-            assertThat(writeArgs("RESOLVED")).containsExactly(Timestamp.from(NOW), "COMMENT", 701L, 702L, 703L);
+            assertThat(writeArgs("RESOLVED")).containsExactly("Tác giả đã tự xóa nội dung.", Timestamp.from(NOW), "COMMENT", 701L, 702L, 703L);
         }
     }
 }

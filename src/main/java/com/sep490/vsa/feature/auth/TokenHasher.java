@@ -1,4 +1,4 @@
-package com.sep490.vsa.common.security;
+package com.sep490.vsa.feature.auth;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;

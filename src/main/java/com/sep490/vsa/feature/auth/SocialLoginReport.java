@@ -1,6 +1,5 @@
 package com.sep490.vsa.feature.auth;
 
-import com.sep490.vsa.common.security.SocialRedirectUri;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;

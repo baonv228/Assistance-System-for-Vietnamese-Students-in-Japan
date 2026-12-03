@@ -10,7 +10,7 @@ import java.util.Optional;
 
 /**
  * The app's half of its Google/Facebook sign-in: the one-time code from {@code senpaioi://auth} and the PKCE verifier
- * are traded for the account ({@link SocialAppCodes}, {@code common/security/AppSocialLogin}). Only now, with the
+ * are traded for the account ({@link SocialAppCodes}, {@link AppSocialLogin}). Only now, with the
  * verifier proven, is the account looked up or linked, exactly as {@link SocialLoginSuccessHandler} does for the
  * website.
  */

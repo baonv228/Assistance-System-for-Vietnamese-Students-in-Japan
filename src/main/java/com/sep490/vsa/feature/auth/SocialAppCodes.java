@@ -16,7 +16,7 @@ import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * One-time codes of the app's Google/Facebook sign-in ({@code common/security/AppSocialLogin}): when the provider has
+ * One-time codes of the app's Google/Facebook sign-in ({@link AppSocialLogin}): when the provider has
  * confirmed the person, the browser hands the app a code through {@code senpaioi://auth?code=…}; the code stands for
  * the provider's profile and the app's PKCE challenge until the app trades it in
  * ({@link SocialAppLoginService#exchange}). Nothing is written to the database before that, so the codes live in

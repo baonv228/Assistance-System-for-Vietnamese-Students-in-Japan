@@ -119,7 +119,7 @@ function logsHtml(items) {
     if (!items || items.length === 0) return `<p class="note">Chưa có hoạt động nào được ghi.</p>`;
     return `<ul class="admin-log-list">${items.map((log) => `
         <li><span><span class="badge ${actionBadgeClass(log.action)}">${esc(actionLabel(log.action))}</span>
-            <span class="note">${esc(formatDateTime(log.createdAt))} · ${esc(log.actorName)}</span></span>
+            <span class="note">${esc(formatDateTime(log.createdAt))} · ${esc(log.actorName)} · ${esc(log.actorRole || "Chưa lưu")}</span></span>
             <span>${esc(log.description || "-")}</span></li>`).join("")}</ul>`;
 }
 

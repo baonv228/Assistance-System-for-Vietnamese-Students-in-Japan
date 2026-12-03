@@ -119,7 +119,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   account at the email's unique key answers 409 "Email này đã được đăng ký. Hãy đăng nhập.".
 - Google/Facebook on a server (`https://senpaioi.com`, behind Cloudflare; the server uses the same Google client and
   Facebook app as development): the `redirect_uri` is `app.public-url` (env `APP_PUBLIC_URL`) +
-  `/login/oauth2/code/google|facebook` when that is a real address (`common/security/SocialRedirectUri`; localhost or
+  `/login/oauth2/code/google|facebook` when that is a real address (`feature/auth/SocialRedirectUri`; localhost or
   unset → built from the request as before), and must be registered exactly so at Google ("Authorized redirect URIs")
   and Facebook ("Valid OAuth Redirect URIs"); real users also need the Google app "In production" and the Facebook app
   "Live" (privacy policy `/terms?doc=privacy`, data deletion instructions `/data-deletion`, a static page). At start
@@ -133,7 +133,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
 - Google/Facebook in the mobile app (contract: `design/SOCIAL_LOGIN.md` of the app repo; no change at Google/Facebook):
   the app opens `/oauth2/authorization/{id}?app_challenge=<PKCE S256 challenge, 43 chars base64url>` in a Chrome
   Custom Tab, the website's flow with the same redirect_uri (a malformed challenge → 404, never the website's flow).
-  `common/security/AppSocialLogin` keeps the challenge in the saved authorization request; on the callback the browser
+  `feature/auth/AppSocialLogin` keeps the challenge in the saved authorization request; on the callback the browser
   keeps the sign-in it had (a member signed in to the website there stays so), gets no pending sign-up, nothing is read
   or written in the database, and goes to `app.mobile.social-callback` (default `senpaioi://auth`, never from the
   request) `?code=` or `?error=social_no_email|social_cancelled|social`. Codes (`SocialAppCodes`): 32 random bytes, in
@@ -1238,8 +1238,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
 - The JDBC URL sets `forceConnectionTimeZoneToSession=true` so MySQL `DEFAULT CURRENT_TIMESTAMP` values are UTC
   like the ones the app writes (before, on a UTC+7 PC new accounts looked 7 hours younger). Add the same flag
   to `DB_URL` on the server.
-- The `scholarship` starter feature still maps to a table that does not exist in the schema (`scholarship`);
-  `GET /api/scholarships` answers 404 "Tính năng này sắp ra mắt." without touching the database, and its page shows
+- `GET /api/scholarships` answers 404 "Tính năng này sắp ra mắt." without touching the database, and its page shows
   it as text. Scholarships are not part of the agreed scope. (The guide feature, "Cẩm nang", is live: V7, V8, V11–V13,
   `/guides`, `/guides/{id}`, `/moderator/guides`.)
 - Keep Vietnamese UI text as in the prototype. Code, identifiers and commit messages in English.

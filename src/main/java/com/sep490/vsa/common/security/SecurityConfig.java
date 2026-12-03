@@ -1,5 +1,7 @@
 package com.sep490.vsa.common.security;
 
+import com.sep490.vsa.feature.auth.AppSocialLogin;
+import com.sep490.vsa.feature.auth.SocialRedirectUri;
 import jakarta.servlet.DispatcherType;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;

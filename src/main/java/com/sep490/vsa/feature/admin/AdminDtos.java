@@ -83,8 +83,8 @@ public final class AdminDtos {
 
     /**
      * Thông tin một tham số cấu hình hệ thống.
-     * {@code wired}: hệ thống đang dùng tham số này (sửa được, giá trị nguyên từ {@code min} đến {@code max});
-     * false = "Chưa áp dụng", chỉ xem, min và max là null.
+     * {@code wired}: hệ thống đang dùng tham số này; {@code editable}: Admin được phép sửa. Tham số đang dùng có
+     * khoảng giá trị từ {@code min} đến {@code max}, kể cả khi chỉ xem. Tham số chưa áp dụng chỉ xem và không có khoảng.
      */
     public record SystemSettingItem(
             String settingKey,
@@ -94,6 +94,7 @@ public final class AdminDtos {
             String description,
             Instant updatedAt,
             boolean wired,
+            boolean editable,
             Integer min,
             Integer max
     ) {}
@@ -130,6 +131,7 @@ public final class AdminDtos {
             Long actorId,
             String actorName,
             String actorEmail,
+            String actorRole,
             String action,
             String targetType,
             Long targetId,

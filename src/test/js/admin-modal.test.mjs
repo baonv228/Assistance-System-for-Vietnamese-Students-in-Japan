@@ -1,9 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { installModalDocument } from "./helpers/admin-dom.mjs";
-import { showModal } from "../../main/resources/static/assets/js/components/admin-layout.js";
+import { formatDateTime, showModal } from "../../main/resources/static/assets/js/components/admin-layout.js";
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+test("Admin timestamps include seconds for exact Activity Log times", () => {
+    assert.match(formatDateTime("2025-01-02T03:04:05Z"), /\d{2}:\d{2}:\d{2}/);
+});
 
 test("Admin modal submits once while pending and cannot be dismissed before it finishes", async (t) => {
     installModalDocument(t);

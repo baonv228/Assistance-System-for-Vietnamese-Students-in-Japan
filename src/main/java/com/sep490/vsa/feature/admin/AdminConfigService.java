@@ -28,9 +28,8 @@ import java.util.regex.Pattern;
  * Hỗ trợ quản trị viên điều chỉnh các tham số vận hành (ngưỡng báo cáo, giới hạn đăng tin, thời gian khóa)
  * và quản lý danh sách từ khóa đen để bộ lọc tự động kiểm duyệt nội dung.
  * <p>
- * Chỉ các cấu hình đã áp dụng (hệ thống thật sự đọc chúng) mới sửa được, và giá trị phải là số nguyên trong khoảng cho
- * phép của từng cấu hình (bảng {@link #SETTING_METADATA}). Các cấu hình khác được giữ cho chức năng làm sau: trang chỉ
- * hiện chúng với nhãn "Chưa áp dụng".
+ * Cấu hình đang được hệ thống đọc có thể sửa bởi Admin hoặc chỉ xem tùy quyền sở hữu; cấu hình chưa áp dụng chỉ hiện
+ * nhãn "Chưa áp dụng". Giá trị được kiểm tra theo khoảng của từng cấu hình (bảng {@link #SETTING_METADATA}).
  */
 @Service
 public class AdminConfigService {
@@ -58,17 +57,22 @@ public class AdminConfigService {
     private static final Map<String, SettingMeta> SETTING_METADATA = new LinkedHashMap<>();
 
     /**
-     * Mô tả một tham số cấu hình. {@code wired}: hệ thống đang đọc tham số này, nên Admin sửa được và giá trị phải là
-     * số nguyên từ {@code min} đến {@code max}. Tham số chưa áp dụng chỉ được hiển thị, không sửa được.
+     * Mô tả một tham số cấu hình. {@code wired}: hệ thống đang đọc tham số này; {@code editable}: Admin được phép sửa.
+     * Tham số đang dùng có khoảng giá trị, kể cả khi chỉ xem; tham số chưa áp dụng không có khoảng.
      */
-    private record SettingMeta(String label, String group, String description, boolean wired, int min, int max) {
+    private record SettingMeta(String label, String group, String description, boolean wired, boolean editable,
+                               int min, int max) {
 
         static SettingMeta applied(String label, String group, String description, int min, int max) {
-            return new SettingMeta(label, group, description, true, min, max);
+            return new SettingMeta(label, group, description, true, true, min, max);
+        }
+
+        static SettingMeta appliedReadOnly(String label, String group, String description, int min, int max) {
+            return new SettingMeta(label, group, description, true, false, min, max);
         }
 
         static SettingMeta notApplied(String label, String group, String description) {
-            return new SettingMeta(label, group, description, false, 0, 0);
+            return new SettingMeta(label, group, description, false, false, 0, 0);
         }
     }
 
@@ -107,15 +111,15 @@ public class AdminConfigService {
                 "Giới hạn số lượng yêu cầu tạo địa điểm mới một tài khoản mới có thể gửi trong một ngày",
                 1, 50));
         // Set by the Moderators on their overview ("Duyệt ghim tự động"); same ranges as PinSettingsService
-        SETTING_METADATA.put("pin_auto_approve", SettingMeta.applied(
+        SETTING_METADATA.put("pin_auto_approve", SettingMeta.appliedReadOnly(
                 "Tự động duyệt ghim mới", "Ghim địa điểm (Moderator)",
                 "1 = ghim của thành viên đủ điểm lên bản đồ ngay, 0 = mọi ghim chờ Moderator duyệt",
                 0, 1));
-        SETTING_METADATA.put("pin_auto_min_points", SettingMeta.applied(
+        SETTING_METADATA.put("pin_auto_min_points", SettingMeta.appliedReadOnly(
                 "Điểm tối thiểu để ghim được tự duyệt", "Ghim địa điểm (Moderator)",
                 "Thành viên có từ số điểm này trở lên thì ghim mới lên bản đồ ngay, không chờ duyệt",
                 0, 100000));
-        SETTING_METADATA.put("pin_auto_per_day", SettingMeta.applied(
+        SETTING_METADATA.put("pin_auto_per_day", SettingMeta.appliedReadOnly(
                 "Số ghim tự duyệt tối đa/ngày", "Ghim địa điểm (Moderator)",
                 "Mỗi thành viên được tự duyệt tối đa bấy nhiêu ghim một ngày; ghim sau đó chờ Moderator duyệt",
                 1, 50));
@@ -160,9 +164,9 @@ public class AdminConfigService {
         SETTING_METADATA.put("verify_token_hours", SettingMeta.notApplied(
                 "Thời hạn link xác thực email (giờ)", "Quản trị & Bảo mật",
                 "Thời gian hết hạn của liên kết xác thực tài khoản qua email"));
-        SETTING_METADATA.put("reset_token_minutes", SettingMeta.notApplied(
+        SETTING_METADATA.put("reset_token_minutes", SettingMeta.appliedReadOnly(
                 "Thời hạn link đổi mật khẩu (phút)", "Quản trị & Bảo mật",
-                "Thời gian hết hạn của liên kết đặt lại mật khẩu gửi qua email"));
+                "Thời gian hết hạn của liên kết đặt lại mật khẩu gửi qua email", 5, 1440));
         SETTING_METADATA.put("log_keep_days", SettingMeta.applied(
                 "Lưu trữ nhật ký (ngày)", "Quản trị & Bảo mật",
                 "Nhật ký hoạt động cũ hơn số ngày này được tự động xóa lúc 3:30 mỗi ngày (giờ Nhật)",
@@ -232,6 +236,7 @@ public class AdminConfigService {
             String group = meta != null ? meta.group() : "Khác";
             String description = meta != null ? meta.description() : "";
             boolean wired = meta != null && meta.wired();
+            boolean editable = meta != null && meta.editable();
 
             results.add(new SystemSettingItem(
                     key,
@@ -241,6 +246,7 @@ public class AdminConfigService {
                     description,
                     setting.getUpdatedAt(),
                     wired,
+                    editable,
                     wired ? meta.min() : null,
                     wired ? meta.max() : null
             ));
@@ -297,6 +303,9 @@ public class AdminConfigService {
         if (meta == null || !meta.wired()) {
             throw ApiException.badRequest(NOT_APPLIED);
         }
+        if (!meta.editable()) {
+            throw ApiException.badRequest("Cài đặt này đang được quản lý ở chức năng khác; Admin chỉ được xem.");
+        }
         String text = raw == null ? "" : raw.trim();
         if (text.isEmpty()) {
             throw ApiException.badRequest("Giá trị cấu hình không được để trống.");
@@ -344,8 +353,8 @@ public class AdminConfigService {
      * chữ Hán/Hiragana/Katakana (một chữ "a" sẽ chặn gần hết bài viết, còn "!!!" không bao giờ khớp). Từ khóa không
      * được trùng một từ khóa đã có khi viết thường và bỏ khoảng trắng, ký hiệu nhưng giữ dấu ("vay-nóng" trùng
      * "vay nóng"; "vậy nóng" và "vay nong" là từ khác), như bộ lọc phân biệt chúng.
-     * Riêng cột keyword là UNIQUE theo collation utf8mb4_0900_ai_ci (không phân biệt dấu): MySQL vẫn không lưu được
-     * "vậy nóng" khi đã có "vay nóng", nên trường hợp đó cũng được báo là trùng.
+     * Cột keyword là UNIQUE theo utf8mb4_0900_as_ci (không phân biệt hoa/thường, có phân biệt dấu); kiểm tra trong Java
+     * bổ sung quy tắc bỏ khoảng trắng/ký hiệu trước khi lưu.
      */
     @Transactional
     public BannedKeywordItem addBannedKeyword(String rawKeyword, AppUserPrincipal me) {
@@ -478,7 +487,7 @@ public class AdminConfigService {
 
     /**
      * 400 khi từ khóa trùng một từ khóa khác (trừ dòng {@code ignoreId} đang được sửa): trùng khi bỏ khoảng trắng và
-     * ký hiệu nhưng giữ dấu, hoặc trùng theo collation của cột (không phân biệt dấu, chữ toàn chiều rộng…). Báo trước,
+     * ký hiệu nhưng giữ dấu, hoặc trùng theo collation của cột (không phân biệt hoa/thường, có phân biệt dấu). Báo trước,
      * nêu đúng từ khóa đã có, thay vì để câu INSERT/UPDATE bị cơ sở dữ liệu từ chối.
      */
     private void assertKeywordNotDuplicate(String cleanKeyword, Long ignoreId) {

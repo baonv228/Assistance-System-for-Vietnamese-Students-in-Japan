@@ -143,7 +143,7 @@ public class AuthController {
         return ApiResponse.ok("Đăng ký thành công.", CurrentUserResponse.of(user));
     }
 
-    // ----- Google/Facebook sign-in of the mobile app (common/security/AppSocialLogin) -----
+    // ----- Google/Facebook sign-in of the mobile app (AppSocialLogin) -----
 
     /**
      * The app trades the one-time code it got through senpaioi://auth, with its PKCE verifier, for this session (the

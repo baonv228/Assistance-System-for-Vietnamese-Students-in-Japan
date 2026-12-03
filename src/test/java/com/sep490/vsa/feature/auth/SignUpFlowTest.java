@@ -4,7 +4,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
 import com.sep490.vsa.common.exception.ApiException;
 import com.sep490.vsa.common.mail.EmailSender;
-import com.sep490.vsa.common.security.TokenHasher;
 import com.sep490.vsa.feature.media.MediaStorage;
 import com.sep490.vsa.feature.user.UserRepository;
 import jakarta.servlet.http.Cookie;

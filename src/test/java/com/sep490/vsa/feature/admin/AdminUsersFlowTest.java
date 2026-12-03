@@ -82,9 +82,13 @@ class AdminUsersFlowTest {
     /** Moderators of other tests locked by the parallel test, unlocked again afterwards. */
     private final List<Long> lockedModerators = new ArrayList<>();
     private String maxModeratorsBefore;
+    private MockHttpSession sessionToCleanUp;
 
     @AfterEach
     void cleanUp() {
+        if (sessionToCleanUp != null && !sessionToCleanUp.isInvalid()) {
+            sessionToCleanUp.invalidate();
+        }
         for (int from = 0; from < lockedModerators.size(); from += 500) {
             List<Long> part = lockedModerators.subList(from, Math.min(lockedModerators.size(), from + 500));
             jdbc.update("UPDATE users SET status = 'ACTIVE' WHERE id IN (" + String.join(",",
@@ -302,21 +306,36 @@ class AdminUsersFlowTest {
         changeRole(admin, target, "ACADEMIC_MANAGER").andExpect(status().isOk());
         changeStatus(admin, target, "LOCKED").andExpect(status().isOk());
 
-        Map<String, Object> roleLog = jdbc.queryForMap("SELECT actor_id, target_type, target_id, old_value, new_value "
+        Map<String, Object> roleLog = jdbc.queryForMap("SELECT actor_id, actor_role, target_type, target_id, old_value, new_value "
                 + "FROM activity_logs WHERE action = 'USER_ROLE_CHANGE' AND target_id = ? ORDER BY id DESC LIMIT 1", target);
         assertThat(((Number) roleLog.get("actor_id")).longValue()).isEqualTo(adminId);
+        assertThat(roleLog.get("actor_role")).isEqualTo("ADMIN");
         assertThat(roleLog.get("target_type")).isEqualTo("USER");
         assertThat(((Number) roleLog.get("target_id")).longValue()).isEqualTo(target);
         assertThat(json.readTree(roleLog.get("old_value").toString()).path("role").asText()).isEqualTo("USER");
         assertThat(json.readTree(roleLog.get("new_value").toString()).path("role").asText()).isEqualTo("ACADEMIC_MANAGER");
 
-        Map<String, Object> statusLog = jdbc.queryForMap("SELECT actor_id, target_type, target_id, old_value, new_value "
+        Map<String, Object> statusLog = jdbc.queryForMap("SELECT actor_id, actor_role, target_type, target_id, old_value, new_value "
                 + "FROM activity_logs WHERE action = 'USER_STATUS_CHANGE' AND target_id = ? ORDER BY id DESC LIMIT 1", target);
         assertThat(((Number) statusLog.get("actor_id")).longValue()).isEqualTo(adminId);
+        assertThat(statusLog.get("actor_role")).isEqualTo("ADMIN");
         assertThat(statusLog.get("target_type")).isEqualTo("USER");
         assertThat(((Number) statusLog.get("target_id")).longValue()).isEqualTo(target);
         assertThat(json.readTree(statusLog.get("old_value").toString()).path("status").asText()).isEqualTo("ACTIVE");
         assertThat(json.readTree(statusLog.get("new_value").toString()).path("status").asText()).isEqualTo("LOCKED");
+    }
+
+    @Test
+    void lockingAnAccountInvalidatesItsRegisteredSessionBeforeTheAdminRequestReturns() throws Exception {
+        long adminId = user("ADMIN", "ACTIVE");
+        long targetId = user("USER", "ACTIVE");
+        MockHttpSession admin = signIn(adminId);
+        sessionToCleanUp = signIn(targetId);
+
+        changeStatus(admin, targetId, "LOCKED").andExpect(status().isOk());
+
+        assertThat(statusOf(targetId)).isEqualTo("LOCKED");
+        assertThat(sessionToCleanUp.isInvalid()).isTrue();
     }
 
     @Test

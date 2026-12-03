@@ -3,6 +3,7 @@ package com.sep490.vsa.feature.admin;
 import com.sep490.vsa.common.exception.ApiException;
 import com.sep490.vsa.common.live.LiveEvents;
 import com.sep490.vsa.common.security.AppUserPrincipal;
+import com.sep490.vsa.common.security.UserSessions;
 import com.sep490.vsa.common.settings.SystemSettings;
 import com.sep490.vsa.feature.admin.AdminDtos.PageResult;
 import com.sep490.vsa.feature.admin.AdminDtos.TagChip;
@@ -16,6 +17,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -64,14 +67,17 @@ public class AdminUserService {
     private final AuthorStatusSync authorStatusSync;
     private final SystemSettings settings;
     private final LiveEvents live;
+    private final UserSessions sessions;
 
     public AdminUserService(JdbcTemplate jdbc, ActivityLogService logService,
-                            AuthorStatusSync authorStatusSync, SystemSettings settings, LiveEvents live) {
+                            AuthorStatusSync authorStatusSync, SystemSettings settings, LiveEvents live,
+                            UserSessions sessions) {
         this.jdbc = jdbc;
         this.logService = logService;
         this.authorStatusSync = authorStatusSync;
         this.settings = settings;
         this.live = live;
+        this.sessions = sessions;
     }
 
     /**
@@ -316,7 +322,7 @@ public class AdminUserService {
      * - Không khóa một Admin khác đang hoạt động ({@link #ADMIN_PROTECTED}); mở khóa Admin đã bị khóa thì được.
      * - Mở khóa một Moderator không được làm số Moderator đang hoạt động vượt quá max_moderators.
      * - {@code expectedStatus} (nếu có) là trạng thái trang đang hiển thị; khác trạng thái hiện tại thì trả 409.
-     * Tài khoản bị khóa bị đăng xuất ngay ở yêu cầu kế tiếp (SessionUserRefreshFilter).
+     * Tài khoản bị khóa bị đăng xuất ngay sau khi giao dịch khóa được commit; filter vẫn kiểm tra trạng thái ở yêu cầu kế tiếp.
      * Bài viết, câu hỏi, bình luận và câu trả lời của tài khoản bị khóa được ẩn ({@link ActiveAuthors}) và hiện lại khi
      * mở khóa; số bình luận của các bài người đó đã bình luận được đếm lại trong cùng giao dịch, và "Bài nổi bật" được
      * tính lại sau khi lưu ({@link AuthorStatusSync}).
@@ -367,7 +373,13 @@ public class AdminUserService {
         }
         authorStatusSync.afterStatusChange(targetUserId);
         if (newStatus == UserStatus.LOCKED) {
-            live.close(targetUserId);                   // its open pages get no more live updates (after the commit)
+            live.close(targetUserId); // its open pages get no more live updates (after the commit)
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    sessions.endOthers(targetUserId, null);
+                }
+            });
         }
 
         String cleanReason = reason != null && !reason.isBlank()

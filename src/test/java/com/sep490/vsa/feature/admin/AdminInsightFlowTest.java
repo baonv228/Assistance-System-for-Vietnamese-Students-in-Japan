@@ -1,5 +1,7 @@
 package com.sep490.vsa.feature.admin;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
 import com.sep490.vsa.feature.moderation.GeminiMediaReader;
 import com.sep490.vsa.feature.place.OsmPlaces;
@@ -69,6 +71,8 @@ class AdminInsightFlowTest {
     private JdbcTemplate jdbc;
     @Autowired
     private DataSource dataSource;
+    @Autowired
+    private ObjectMapper json;
 
     // ---------------------------------------------------------------- overview
 
@@ -361,7 +365,7 @@ class AdminInsightFlowTest {
     void testDatabaseUsesCurrentFlywaySchemaForAdminTables() {
         String version = jdbc.queryForObject("SELECT version FROM flyway_schema_history "
                 + "WHERE success = TRUE ORDER BY installed_rank DESC LIMIT 1", String.class);
-        assertThat(version).isEqualTo("24");
+        assertThat(version).isEqualTo("27");
 
         for (String table : new String[] {"users", "user_tags", "tag_types", "ranks", "reviews", "blogs",
                 "report_cases", "moderation_scans", "media", "api_usage", "system_settings",
@@ -376,8 +380,11 @@ class AdminInsightFlowTest {
                 .isEqualTo(4L);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.columns "
                 + "WHERE table_schema = DATABASE() AND table_name = 'activity_logs' "
-                + "AND column_name IN ('actor_id','action','target_type','target_id','old_value','new_value','description','created_at')",
-                Long.class)).isEqualTo(8L);
+                + "AND column_name IN ('actor_id','actor_role','action','target_type','target_id','old_value','new_value','description','created_at')",
+                Long.class)).isEqualTo(9L);
+        assertThat(jdbc.queryForObject("SELECT collation_name FROM information_schema.columns "
+                + "WHERE table_schema = DATABASE() AND table_name = 'banned_keywords' AND column_name = 'keyword'",
+                String.class)).isEqualTo("utf8mb4_0900_as_ci");
     }
 
     @Test
@@ -387,14 +394,20 @@ class AdminInsightFlowTest {
             Flyway fresh = Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema)
                     .locations("classpath:db/migration").outOfOrder(true).load();
             fresh.migrate();
-            assertThat(fresh.info().current().getVersion().getVersion()).isEqualTo("24");
+            assertThat(fresh.info().current().getVersion().getVersion()).isEqualTo("27");
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM `" + schema
                     + "`.flyway_schema_history WHERE success = TRUE AND version IS NOT NULL",
-                    Long.class)).isEqualTo(24L);
+                    Long.class)).isEqualTo(27L);
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.tables "
                     + "WHERE table_schema = ? AND table_name IN ('users','system_settings','activity_logs',"
                     + "'banned_keywords','reviews','report_cases','api_usage','media')", Long.class, schema))
                     .isEqualTo(8L);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.columns "
+                    + "WHERE table_schema = ? AND table_name = 'activity_logs' AND column_name = 'actor_role'",
+                    Long.class, schema)).isEqualTo(1L);
+            assertThat(jdbc.queryForObject("SELECT collation_name FROM information_schema.columns "
+                    + "WHERE table_schema = ? AND table_name = 'banned_keywords' AND column_name = 'keyword'",
+                    String.class, schema)).isEqualTo("utf8mb4_0900_as_ci");
             assertThat(jdbc.queryForObject("SELECT setting_value FROM `" + schema
                     + "`.system_settings WHERE setting_key='mute_days'", String.class)).isEqualTo("7");
         } finally {
@@ -589,6 +602,63 @@ class AdminInsightFlowTest {
         mvc.perform(get("/api/admin/logs").param("action", "missing-" + action).session(admin))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(0))
                 .andExpect(jsonPath("$.data.items").isEmpty());
+    }
+
+    @Test
+    void newActivityLogsSnapshotActorRoleEvenIfTheirRoleLaterChanges() throws Exception {
+        long actorId = user("ADMIN", "ACTIVE", 30);
+        long readerId = user("ADMIN", "ACTIVE", 30);
+        long targetId = user("USER", "ACTIVE", 10);
+        MockHttpSession actor = signIn(actorId);
+        MockHttpSession reader = signIn(readerId);
+
+        mvc.perform(withCsrf(put("/api/admin/users/" + targetId + "/status"), actor)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"LOCKED\",\"reason\":\"role snapshot\"}"))
+                .andExpect(status().isOk());
+        jdbc.update("UPDATE users SET role = 'USER' WHERE id = ?", actorId);
+
+        String logs = mvc.perform(get("/api/admin/logs").param("action", "USER_STATUS_CHANGE")
+                        .param("size", "100").session(reader))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        JsonNode actorLog = findTargetLog(json.readTree(logs).path("data").path("items"), targetId);
+        assertThat(actorLog.path("actorRole").asText()).isEqualTo("ADMIN");
+
+        mvc.perform(get("/api/admin/accounts/" + targetId).session(reader))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.safety.recentActivity[0].actorRole").value("ADMIN"));
+        assertThat(jdbc.queryForObject("SELECT role FROM users WHERE id = ?", String.class, actorId)).isEqualTo("USER");
+    }
+
+    @Test
+    void legacyActivityRowsKeepUnknownRoleAndRemainAvailableWithoutValueDiffs() throws Exception {
+        long actorId = user("ADMIN", "ACTIVE", 30);
+        MockHttpSession reader = signIn(user("ADMIN", "ACTIVE", 30));
+        String action = "LEGACY_LOG_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        jdbc.update("INSERT INTO activity_logs (actor_id, action, target_type, target_id, description) "
+                        + "VALUES (?, ?, 'USER', ?, 'legacy row without stored role or value diff')",
+                actorId, action, actorId);
+        jdbc.update("UPDATE users SET role = 'MODERATOR' WHERE id = ?", actorId);
+
+        String body = mvc.perform(get("/api/admin/logs").param("action", action).session(reader))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(1))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        JsonNode item = json.readTree(body).path("data").path("items").get(0);
+
+        assertThat(item.has("actorRole")).isTrue();
+        assertThat(item.path("actorRole").isNull()).isTrue();
+        assertThat(item.path("oldValue").isNull()).isTrue();
+        assertThat(item.path("newValue").isNull()).isTrue();
+        assertThat(item.path("description").asText()).isEqualTo("legacy row without stored role or value diff");
+    }
+
+    private static JsonNode findTargetLog(JsonNode items, long targetId) {
+        for (JsonNode item : items) {
+            if (item.path("targetId").asLong() == targetId) {
+                return item;
+            }
+        }
+        throw new AssertionError("No activity log for target " + targetId);
     }
 
     // ---------------------------------------------------------------- safety limits

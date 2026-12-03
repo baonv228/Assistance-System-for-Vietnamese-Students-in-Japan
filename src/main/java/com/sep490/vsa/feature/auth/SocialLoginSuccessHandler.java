@@ -1,6 +1,5 @@
 package com.sep490.vsa.feature.auth;
 
-import com.sep490.vsa.common.security.AppSocialLogin;
 import com.sep490.vsa.feature.user.User;
 import com.sep490.vsa.feature.user.UserStatus;
 import jakarta.servlet.http.HttpServletRequest;

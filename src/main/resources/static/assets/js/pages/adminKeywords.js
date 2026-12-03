@@ -33,8 +33,9 @@ function render() {
                 </div>
                 <button type="submit" class="btn pri" id="kwAdd" style="margin-top:24px;">${ic("add")} Thêm</button>
             </form>
-            <p class="note" style="margin:0;">Chữ hoa/thường và dấu tiếng Việt không ảnh hưởng khi lọc. Chỉ nội dung gửi sau khi
-                lưu mới bị chặn; bài đã đăng không bị quét lại.</p>
+            <p class="note" style="margin:0;">Trùng từ khóa bỏ qua chữ hoa/thường, khoảng trắng và ký hiệu nhưng vẫn phân biệt dấu tiếng Việt.
+                Khi lọc nội dung, từ khóa thiếu dấu có thể khớp từ có dấu tương ứng (ví dụ “vay nong” khớp “vay nóng”); các từ có dấu khác nhau vẫn được phân biệt.
+                Từ khóa mới áp dụng cho nội dung gửi sau khi lưu và nội dung đang chờ quét media; nội dung đã xuất bản không bị quét lại.</p>
             ${
                 keywords.length === 0
                     ? `<p class="note">Chưa có từ khóa cấm nào.</p>`
