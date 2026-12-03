@@ -1,5 +1,7 @@
 package com.sep490.vsa.common.security;
 
+import com.sep490.vsa.feature.auth.AppSocialLogin;
+import com.sep490.vsa.feature.auth.SocialRedirectUri;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sep490.vsa.common.dto.ApiResponse;
 import jakarta.servlet.DispatcherType;

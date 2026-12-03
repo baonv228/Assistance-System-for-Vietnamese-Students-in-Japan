@@ -101,6 +101,7 @@ class AdminMutationRollbackFlowTest {
     private long postId;
     private long keywordId;
     private MockHttpSession admin;
+    private MockHttpSession lockedTargetSession;
 
     enum Operation {
         ROLE("USER_ROLE_CHANGE"), LOCK("USER_STATUS_CHANGE"), UNLOCK("USER_STATUS_CHANGE"),
@@ -153,6 +154,9 @@ class AdminMutationRollbackFlowTest {
     @AfterEach
     void restoreCommittedLocalFixtures() {
         reset(audit);
+        if (lockedTargetSession != null && !lockedTargetSession.isInvalid()) {
+            lockedTargetSession.invalidate();
+        }
         if (settingsBefore != null) {
             for (Map<String, Object> setting : settingsBefore) {
                 jdbc.update("UPDATE system_settings SET setting_value = ?, updated_by = ?, updated_at = ? WHERE setting_key = ?",
@@ -181,16 +185,17 @@ class AdminMutationRollbackFlowTest {
             jdbc.update("UPDATE users SET status = 'LOCKED' WHERE id = ?", targetId);
             jdbc.update("UPDATE blogs SET comment_count = 0 WHERE id = ?", postId);
         }
+        if (operation == Operation.LOCK) {
+            lockedTargetSession = signIn(targetId);
+            live.open(targetId);
+            assertThat(openStreams()).isEqualTo(1);
+        }
         var usersBefore = userRows();
         var settingsBeforeRequest = settingRows();
         var keywordsBefore = keywordRows();
         var postBefore = postRow();
         long auditBefore = auditCount();
         assertThat(filter.bannedKeyword("Example " + marker + "old")).contains(marker + "old");
-        if (operation == Operation.LOCK) {
-            live.open(targetId);
-            assertThat(openStreams()).isEqualTo(1);
-        }
         AtomicBoolean auditInserted = new AtomicBoolean();
         doAnswer(invocation -> {
             // Verify the write happened inside the transaction before inducing its failure.
@@ -222,6 +227,7 @@ class AdminMutationRollbackFlowTest {
         assertThat(filter.bannedKeyword("Example " + marker + "old")).contains(marker + "old");
         assertThat(filter.bannedKeyword("Example " + marker + "new")).isEmpty();
         if (operation == Operation.LOCK) {
+            assertThat(lockedTargetSession.isInvalid()).as("a rolled-back account lock must keep sessions open").isFalse();
             assertThat(openStreams()).as("a rolled-back account lock must not close the live session").isEqualTo(1);
         }
     }
@@ -277,7 +283,7 @@ class AdminMutationRollbackFlowTest {
             assertThat(json.readTree(data.asText()).path("message").asText()).isEqualTo(payload);
             var fields = new HashSet<String>();
             item.fieldNames().forEachRemaining(fields::add);
-            assertThat(fields).containsExactlyInAnyOrder("id", "actorId", "actorName", "actorEmail", "action",
+            assertThat(fields).containsExactlyInAnyOrder("id", "actorId", "actorName", "actorEmail", "actorRole", "action",
                     "targetType", "targetId", "oldValue", "newValue", "description", "createdAt");
         }
         assertThat(response).doesNotContain(HASH, "passwordHash", "password_hash", "XSRF-TOKEN", "JSESSIONID");
@@ -359,6 +365,15 @@ class AdminMutationRollbackFlowTest {
                         + "VALUES (?, ?, ?, 'Rollback Test', ?, 'ACTIVE', TRUE, ?)", email, HASH, Timestamp.from(Instant.now()), role,
                 Timestamp.from(Instant.now().minus(Duration.ofDays(30))));
         return jdbc.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
+    }
+
+    private MockHttpSession signIn(long userId) throws Exception {
+        String email = jdbc.queryForObject("SELECT email FROM users WHERE id = ?", String.class, userId);
+        return (MockHttpSession) mvc.perform(post("/api/auth/login")
+                        .cookie(new Cookie("XSRF-TOKEN", CSRF)).header("X-XSRF-TOKEN", CSRF)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("email", email, "password", PASSWORD))))
+                .andExpect(status().isOk()).andReturn().getRequest().getSession(false);
     }
 
     private List<Map<String, Object>> userRows() {

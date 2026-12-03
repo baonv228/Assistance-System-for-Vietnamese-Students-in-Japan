@@ -1,6 +1,7 @@
-package com.sep490.vsa.common.security;
+package com.sep490.vsa.feature.auth;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sep490.vsa.common.security.AppUserPrincipal;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;

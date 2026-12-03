@@ -195,7 +195,7 @@ class AdminPureRulesTest {
     void allWiredSettingsHaveValidDocumentedRanges() {
         for (String key : new String[] {"report_hide_threshold", "false_report_max", "mute_days",
                 "closed_report_threshold", "new_account_days", "posts_per_day", "pins_per_day",
-                "pin_auto_approve", "pin_auto_min_points", "pin_auto_per_day", "videos_per_day",
+                "videos_per_day",
                 "max_moderators", "password_min_length", "lock_attempts", "lock_minutes",
                 "email_code_minutes", "email_code_attempts", "email_code_resend_seconds",
                 "register_ticket_minutes", "log_keep_days", "proof_keep_days", "removed_keep_days",
@@ -241,8 +241,7 @@ class AdminPureRulesTest {
     void appliedSettingValidationAcceptsInclusiveBoundsAndRejectsMalformedValues() {
         for (String key : new String[] {"report_hide_threshold", "false_report_max", "mute_days",
                 "closed_report_threshold", "new_account_days", "posts_per_day", "pins_per_day",
-                "pin_auto_approve", "pin_auto_min_points", "pin_auto_per_day", "videos_per_day",
-                "max_moderators", "password_min_length", "lock_attempts", "lock_minutes",
+                "videos_per_day", "max_moderators", "password_min_length", "lock_attempts", "lock_minutes",
                 "email_code_minutes", "email_code_attempts", "email_code_resend_seconds",
                 "register_ticket_minutes", "log_keep_days", "proof_keep_days", "removed_keep_days",
                 "featured_top_n", "featured_min_score"}) {
@@ -255,6 +254,15 @@ class AdminPureRulesTest {
                     .isInstanceOf(ApiException.class);
             assertThatThrownBy(() -> AdminConfigService.checkedValue(key, Integer.toString(range[1] + 1)))
                     .isInstanceOf(ApiException.class);
+        }
+        for (String key : new String[] {"reset_token_minutes", "pin_auto_approve", "pin_auto_min_points",
+                "pin_auto_per_day"}) {
+            int[] range = AdminConfigService.rangeOf(key);
+            assertThat(range).as(key).isNotNull();
+            assertThatThrownBy(() -> AdminConfigService.checkedValue(key, Integer.toString(range[0])))
+                    .as(key + " is read-only to Admin")
+                    .isInstanceOf(ApiException.class)
+                    .hasMessage("Cài đặt này đang được quản lý ở chức năng khác; Admin chỉ được xem.");
         }
         for (String invalid : new String[] {null, "", " ", "1.5", "-1", "١", "no"}) {
             assertThatThrownBy(() -> AdminConfigService.checkedValue("posts_per_day", invalid))

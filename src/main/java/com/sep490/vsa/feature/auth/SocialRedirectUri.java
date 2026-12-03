@@ -1,4 +1,4 @@
-package com.sep490.vsa.common.security;
+package com.sep490.vsa.feature.auth;
 
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.oauth2.client.web.DefaultOAuth2AuthorizationRequestResolver;

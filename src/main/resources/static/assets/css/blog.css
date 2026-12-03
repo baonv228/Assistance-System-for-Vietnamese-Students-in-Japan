@@ -94,7 +94,7 @@
 /* ---------------- featured ---------------- */
 .featured { display: grid; gap: 10px; }
 .featured h3 .ic { color: var(--brand); }
-.featured-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.featured-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 12px; }
 .post.featured-post { border-color: var(--lantern); background: linear-gradient(180deg, var(--lantern-soft), var(--surface) 70%); }
 
 /* ---------------- layout ---------------- */

@@ -25,6 +25,10 @@ public class ActivityLog {
     @Column(name = "actor_id")
     private Long actorId;
 
+    /** Vai trò của người thực hiện tại thời điểm ghi log; null với log cũ hoặc thao tác hệ thống. */
+    @Column(name = "actor_role", length = 30)
+    private String actorRole;
+
     /** Tên hành động (ví dụ: USER_ROLE_CHANGE, USER_STATUS_CHANGE, SETTING_UPDATE...) */
     @Column(name = "action", length = 50, nullable = false)
     private String action;
@@ -56,9 +60,10 @@ public class ActivityLog {
     public ActivityLog() {
     }
 
-    public ActivityLog(Long actorId, String action, String targetType, Long targetId,
+    public ActivityLog(Long actorId, String actorRole, String action, String targetType, Long targetId,
                        String oldValue, String newValue, String description) {
         this.actorId = actorId;
+        this.actorRole = actorRole;
         this.action = action;
         this.targetType = targetType;
         this.targetId = targetId;
@@ -82,6 +87,14 @@ public class ActivityLog {
 
     public void setActorId(Long actorId) {
         this.actorId = actorId;
+    }
+
+    public String getActorRole() {
+        return actorRole;
+    }
+
+    public void setActorRole(String actorRole) {
+        this.actorRole = actorRole;
     }
 
     public String getAction() {

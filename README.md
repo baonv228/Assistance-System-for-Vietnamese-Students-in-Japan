@@ -65,35 +65,6 @@ Cùng lúc đó app nạp dữ liệu mẫu từ prototype (địa điểm, revi
 
 Thiết kế từng bảng: `docs/database/database-design.md`.
 
-### Kiểm thử và báo cáo Admin
-
-Chạy backend trên MySQL thử nghiệm local và JavaScript với Node ≥ 20:
-
-```powershell
-$runDate = Get-Date -Format yyyy-MM-dd
-$runStamp = $runDate -replace '-', ''
-$fullSuiteLog = "target/full-verification-$runStamp.log"
-New-Item -ItemType Directory -Force target | Out-Null
-mvn '-Dspring.datasource.hikari.maximum-pool-size=4' `
-    '-Dspring.datasource.hikari.minimum-idle=1' `
-    '-Dspring.test.context.cache.maxSize=4' test | Tee-Object -FilePath $fullSuiteLog
-node --test src/test/js/
-```
-
-Kế hoạch, danh sách case và hai file Excel nằm trong [docs/testing](docs/testing).
-[Báo cáo lần chạy 21/11/2026](docs/testing/admin-test-run-report-2026-11-21.md) ghi môi trường, kết quả và cách chạy browser trên localhost.
-Script cập nhật/kiểm tra Excel nằm trong `scripts/testing/`, không cần cài Excel:
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/testing/Update-AdminTestWorkbooks.ps1 -RunDate $runDate -FullSuiteLog $fullSuiteLog -CheckEvidenceOnly
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/testing/Update-AdminTestWorkbooks.ps1 -RunDate $runDate -FullSuiteLog $fullSuiteLog
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/testing/Test-AdminTestWorkbooks.ps1 -RunDate $runDate -FullSuiteLog $fullSuiteLog
-```
-
-Các script đọc Surefire XML, log Maven và browser report/screenshots của lần chạy đã hoàn tất trong `target/`.
-Dùng `-RunDate`, `-FullSuiteLog` và `-BrowserEvidence` khi đổi lần chạy hoặc vị trí bằng chứng.
-Case thiếu bằng chứng hoặc test bị skip sẽ không được đánh dấu Passed; log Maven phải khớp tổng số trong XML.
-
 ## 1. Cấu trúc Backend
 
 Mã nguồn Java nằm trong `src/main/java/com/sep490/vsa/`.
@@ -104,7 +75,7 @@ Chứa code được nhiều chức năng sử dụng.
 - `config/`: cấu hình ứng dụng. Hiện có `CorsConfig.java`, cấu hình những frontend origin được phép gọi API.
 - `dto/`: dữ liệu dùng chung khi trao đổi API. Hiện có `ApiResponse.java`, định nghĩa định dạng response chung nếu các API sử dụng nó.
 - `exception/`: xử lý lỗi chung. Hiện có `ApiExceptionHandler.java`, tập trung chuyển exception thành HTTP response.
-- `seed/`: tạo dữ liệu ban đầu hoặc dữ liệu mẫu. Hiện có `DataSeeder.java`.
+- `seed/`: tạo dữ liệu ban đầu hoặc dữ liệu mẫu. Hiện có `DevDataSeeder.java`.
 
 Chỉ đặt code dùng chung tại `common/`. Code phục vụ riêng một chức năng phải đặt trong feature tương ứng.
 
@@ -114,10 +85,8 @@ Mỗi thư mục con là một chức năng của website.
 - `auth/`: đăng ký, đăng nhập, đăng xuất và xác thực tài khoản. Chứa Controller, Service, DTO hoặc các class cần cho luồng xác thực.
 - `user/`: thông tin tài khoản và hồ sơ người dùng. Chứa `User.java` (mô hình dữ liệu người dùng) và `UserRepository.java` (truy cập dữ liệu người dùng), cùng các class khác khi được phát triển.
 - `guide/`: chức năng xem, tìm kiếm và quản lý nội dung hướng dẫn. Chứa các class xử lý API, nghiệp vụ, truy cập dữ liệu và DTO của hướng dẫn.
-  - `Guide.java`: mô hình dữ liệu hướng dẫn, thường là Entity nếu được ánh xạ với database bằng JPA.
   - `GuideController.java`: nhận request HTTP liên quan đến hướng dẫn và trả response.
   - `GuideService.java`: xử lý nghiệp vụ guide.
-  - `GuideRepository.java`: truy cập dữ liệu guide.
   - `GuideResponse.java`: định nghĩa dữ liệu hướng dẫn trả về qua API.
 
 ### `VietnameseStudentAssistanceApplication.java`
@@ -132,24 +101,22 @@ Frontend nằm trong `src/main/resources/static/`. Spring Boot có thể phục 
 - `components/`: các phần giao diện dùng lại, ví dụ navbar hoặc footer. Với HTML thuần, cần có cơ chế nạp các file component; chúng không tự được ghép vào trang.
 - `pages/`: các trang HTML theo chức năng, ví dụ trang đăng nhập, hướng dẫn, học bổng và hồ sơ người dùng.
 
-Khi dự án có thêm CSS và JavaScript, nên tạo:
+Trong `assets/`:
 - `css/`: định dạng giao diện.
 - `js/api/`: các hàm gọi REST API.
+- `js/components/` và `js/lib/`: thành phần và tiện ích dùng lại.
 - `js/pages/`: xử lý sự kiện và hiển thị dữ liệu cho từng trang.
 
 ## 3. Luồng hoạt động của code
 
-Ví dụ người dùng mở danh sách học bổng:
+Ví dụ người dùng mở danh sách cẩm nang:
 
 1. Người dùng mở trang HTML trong `static/pages/`.
-2. JavaScript của trang gọi API, ví dụ `GET /api/scholarships`.
-3. `ScholarshipController` nhận request.
-4. Controller gọi `ScholarshipService`.
-5. Service xử lý nghiệp vụ và gọi `ScholarshipRepository` để lấy dữ liệu.
-6. Repository truy vấn database và trả dữ liệu về Service.
-7. Service trả kết quả cho Controller.
-8. Controller trả JSON (có thể dùng `ScholarshipResponse` và/hoặc `ApiResponse`, tùy code thực tế).
-9. JavaScript nhận JSON và hiển thị danh sách lên trang HTML.
+2. JavaScript của trang gọi API, ví dụ `GET /api/guides/browse`.
+3. `GuideController` nhận request và gọi `GuideService`.
+4. Service xử lý nghiệp vụ và truy vấn database bằng `JdbcTemplate`.
+5. Controller trả kết quả JSON qua `ApiResponse`.
+6. JavaScript nhận JSON và hiển thị danh sách lên trang HTML.
 
 ## 4. Quy tắc để cả nhóm làm thống nhất
 

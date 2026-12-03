@@ -56,6 +56,9 @@ function writeAddress(push) {
 const reviewHref = (e) => (user ? `/events/${e.id}/review` : loginUrl(`/events/${e.id}/review`));
 
 function card(e) {
+    const range = eventRange(e);
+    const placeDetails = [e.locationName, e.costNote].filter(Boolean).join(" · ");
+    const details = [range, placeDetails].filter(Boolean).join(" · ");
     const rating = e.reviewCount
         ? `<span class="stars" aria-label="${e.avgRating} trên 5 sao">${stars(Math.round(e.avgRating))}</span>
            <span class="note">${e.avgRating.toFixed(1)} · ${e.reviewCount} review</span>`

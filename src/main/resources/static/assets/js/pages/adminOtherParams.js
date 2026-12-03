@@ -1,5 +1,5 @@
 // Thẻ "Tham số hệ thống khác": các cài đặt ngoài hai thẻ chống spam (đăng nhập, mã xác thực, bài nổi bật…).
-// Mỗi tham số sửa riêng bằng hộp thoại; tham số chưa được hệ thống đọc chỉ xem, ghi "Chưa áp dụng".
+// Quyền sửa theo editable; wired chỉ cho biết tham số đang được hệ thống dùng hay chưa.
 import { formatDateTime, showModal, toast } from "../components/admin-layout.js";
 import { adminClient } from "../api/admin-client.js";
 import { esc, ic } from "../lib/ui.js";
@@ -50,9 +50,11 @@ function groupHtml(name, items) {
                             · cập nhật ${esc(formatDateTime(item.updatedAt))}</div></td>
                         <td><span class="badge br"><b>${esc(item.settingValue)}</b></span></td>
                         <td><span class="note">${esc(item.description || "-")}</span></td>
-                        <td>${item.wired
+                        <td>${item.editable
                             ? `<button type="button" class="btn sm" data-edit-setting="${esc(item.settingKey)}">${ic("edit")} Sửa</button>`
-                            : `<span class="badge" title="Hệ thống chưa dùng tham số này">Chưa áp dụng</span>`}</td>
+                            : item.wired
+                                ? `<span class="badge br" title="Đang có hiệu lực nhưng Admin không được sửa">Đang áp dụng · chỉ xem</span>`
+                                : `<span class="badge" title="Hệ thống chưa dùng tham số này">Chưa áp dụng</span>`}</td>
                     </tr>`).join("")}
                 </tbody>
             </table>

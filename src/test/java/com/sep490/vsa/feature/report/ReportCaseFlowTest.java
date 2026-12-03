@@ -209,10 +209,12 @@ class ReportCaseFlowTest {
         Instant before = Instant.now().truncatedTo(ChronoUnit.SECONDS);
 
         act(kase, "dismiss", "").andExpect(status().isOk());
+        // The MySQL DATETIME column stores whole seconds and can round up.
+        Instant after = Instant.now().truncatedTo(ChronoUnit.SECONDS).plusSeconds(1);
 
         Instant mutedUntil = jdbc.queryForObject("SELECT report_muted_until FROM users WHERE id = ?",
                 Timestamp.class, reporter).toInstant();
-        assertThat(mutedUntil).isBetween(before.plus(Duration.ofDays(3)), Instant.now().plus(Duration.ofDays(3)));
+        assertThat(mutedUntil).isBetween(before.plus(Duration.ofDays(3)), after.plus(Duration.ofDays(3)));
         assertThat(jdbc.queryForObject("SELECT false_report_count FROM users WHERE id = ?", Integer.class, reporter))
                 .isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND type = 'REPORT_MUTED'",

@@ -101,7 +101,7 @@ class EventPageFlowTest {
         List<Long> all = new ArrayList<>(firstIds);
         all.addAll(secondIds);
         List<Long> expected = new ArrayList<>(List.of(now));
-        expected.addAll(coming.stream().sorted(Comparator.comparing(this::startOf).thenComparing(id -> id)).toList());
+        expected.addAll(coming.stream().sorted(Comparator.comparing(this::startOf).thenComparing(Comparator.naturalOrder())).toList());
         assertThat(all).isEqualTo(expected);
         List<String> starts = new ArrayList<>(JsonPath.<List<String>>read(first, "$.data.items[*].startDate"));
         starts.addAll(JsonPath.read(second, "$.data.items[*].startDate"));

@@ -64,6 +64,41 @@ export const shortDay = (isoDate) => isoDate.slice(8, 10) + "/" + isoDate.slice(
 /** "yyyy-MM-dd" → "dd/mm/yyyy". */
 export const fullDay = (isoDate) => isoDate.split("-").reverse().join("/");
 
+const DATE_RANGE_ERROR = "Khoảng ngày không hợp lệ. Ngày bắt đầu phải trước ngày kết thúc và cả 2 đều không được ở tương lai.";
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Ngày ISO lịch thật → mốc UTC. Trả null nếu rỗng, sai định dạng hoặc không tồn tại. */
+function dateOnlyTime(value) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || "");
+    if (!match) return null;
+
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+    if (year < 1 || month < 1 || month > 12 || day < 1 || day > 31) return null;
+
+    const date = new Date(0);
+    date.setUTCHours(0, 0, 0, 0);
+    date.setUTCFullYear(year, month - 1, day);
+    if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
+        return null;
+    }
+    return date.getTime();
+}
+
+/** Kiểm tra ngày ISO của bộ lọc Dashboard trước khi gọi API. Hai đầu mút đều được tính. */
+export function validateCustomRange(from, to, today) {
+    const start = dateOnlyTime(from);
+    const end = dateOnlyTime(to);
+    const current = dateOnlyTime(today);
+    if (start === null || end === null || current === null ||
+        start > end || start > current || end > current ||
+        (end - start) / DAY_MS + 1 > 366) {
+        return DATE_RANGE_ERROR;
+    }
+    return null;
+}
+
 /** Chữ cái đầu của tên, cho ảnh đại diện khi chưa có ảnh. */
 export const initialOf = (name) => (name || "U").trim().charAt(0).toUpperCase() || "U";
 

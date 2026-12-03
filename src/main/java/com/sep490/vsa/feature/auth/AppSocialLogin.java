@@ -1,4 +1,4 @@
-package com.sep490.vsa.common.security;
+package com.sep490.vsa.feature.auth;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;

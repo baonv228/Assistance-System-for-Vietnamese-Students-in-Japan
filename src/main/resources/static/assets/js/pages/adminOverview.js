@@ -4,7 +4,7 @@
 import { initAdminPage } from "../components/admin-layout.js";
 import { adminClient } from "../api/admin-client.js";
 import { esc, ic } from "../lib/ui.js";
-import { fullDay, shortDay } from "../lib/admin-ui.js";
+import { fullDay, shortDay, validateCustomRange } from "../lib/admin-ui.js";
 
 const PRESETS = [
     { key: "today", label: "Hôm nay" },
@@ -13,7 +13,6 @@ const PRESETS = [
     { key: "custom", label: "Tùy chọn" }
 ];
 
-const DATE_ERROR = "Khoảng ngày không hợp lệ. Ngày bắt đầu phải trước ngày kết thúc và cả 2 đều không được ở tương lai.";
 const NO_DATA = "Không có dữ liệu trong khoảng thời gian đã chọn.";
 
 // Khoảng đang chọn; "custom" giữ hai ngày người dùng nhập
@@ -21,6 +20,7 @@ const state = { period: "last7days", from: "", to: "" };
 let lastOverview = null;
 let mainEl = null;
 let userName = "";
+let ticket = 0;
 
 async function main() {
     const user = await initAdminPage("dashboard");
@@ -32,10 +32,14 @@ async function main() {
 
 /** Tải số liệu theo khoảng đang chọn và vẽ lại; lỗi tải thì hiện thông báo kèm nút thử lại. */
 async function load() {
+    const mine = ++ticket;
     try {
-        lastOverview = await adminClient.getOverview(state);
+        const overview = await adminClient.getOverview(state);
+        if (mine !== ticket) return;
+        lastOverview = overview;
         render(lastOverview);
     } catch (err) {
+        if (mine !== ticket) return;
         // Khoảng ngày sai: giữ dữ liệu đang hiển thị, chỉ báo lỗi dưới bộ chọn
         if (err.status === 400 && lastOverview) {
             showDateError(err.message);
@@ -118,49 +122,33 @@ function bindPeriod() {
     document.querySelectorAll("[data-preset]").forEach((btn) => btn.addEventListener("click", () => {
         state.period = btn.dataset.preset;
         if (state.period === "custom") {
+            ticket++;
             // Chỉ mở ô nhập ngày; dữ liệu được tải khi bấm "Áp dụng"
             document.getElementById("customRange").hidden = false;
-            document.querySelectorAll("[data-preset]").forEach((b) =>
-                b.classList.toggle("on", b.dataset.preset === "custom"));
+            document.querySelectorAll("[data-preset]").forEach((b) => {
+                const selected = b.dataset.preset === "custom";
+                b.classList.toggle("on", selected);
+                b.setAttribute("aria-pressed", String(selected));
+            });
             return;
         }
         load();
     }));
     document.getElementById("applyRange")?.addEventListener("click", () => {
-    state.from = document.getElementById("rangeFrom").value;
-    state.to = document.getElementById("rangeTo").value;
-
-    // 1. Kiểm tra rỗng
-    if (!state.from || !state.to) {
-        showDateError(DATE_ERROR);
-        return;
-    }
-
-    // 2. Chuyển đổi sang đối tượng Date để tính toán logic
-    const fromDate = parseDateString(state.from);
-    const toDate = parseDateString(state.to);
-
-    // 3. Lấy mốc ngày hiện tại (đặt giờ về 00:00:00 để so sánh công bằng theo ngày)
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
-    // 4. Cập nhật điều kiện: Từ ngày > Đến ngày HOẶC một trong hai ngày lớn hơn hôm nay
-    if (fromDate > toDate || fromDate > today) {
-        showDateError(DATE_ERROR);
-        return;
-    }
-
-    load();
+        state.from = document.getElementById("rangeFrom").value;
+        state.to = document.getElementById("rangeTo").value;
+        const today = new Intl.DateTimeFormat("en-CA", {
+            timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit"
+        }).format(new Date());
+        const error = validateCustomRange(state.from, state.to, today);
+        if (error) {
+            showDateError(error);
+            return;
+        }
+        load();
     });
 }
 
-function parseDateString(dateString) {
-    // Tách chuỗi "10/11/2026" thành mảng ["10", "11", "2026"]
-    const [day, month, year] = dateString.split("/");
-    
-    // Ghép lại thành chuẩn ISO "2026-11-10" và trả về đối tượng Date
-    return new Date(`${year}-${month}-${day}`);
-}
 
 /** Báo lỗi khoảng ngày dưới bộ chọn, đánh dấu hai ô ngày; dữ liệu cũ vẫn nằm trên màn hình. */
 function showDateError(message) {

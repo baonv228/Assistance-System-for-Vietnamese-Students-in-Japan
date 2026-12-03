@@ -219,7 +219,7 @@ class AdminScenarioCoverageFlowTest {
     }
 
     @Test
-    void allPinAutoSettingsExposeMetadataAndEnforceTheirFullRangesWithoutSpuriousWrites() throws Exception {
+    void allPinAutoSettingsExposeActiveReadOnlyMetadataAndRejectAdminWrites() throws Exception {
         long adminId = user("ADMIN");
         MockHttpSession admin = signIn(adminId);
         Map<String, int[]> ranges = Map.of("pin_auto_approve", new int[] {0, 1},
@@ -238,44 +238,21 @@ class AdminScenarioCoverageFlowTest {
             }
             assertThat(meta).as(key).isNotNull();
             assertThat(meta.path("wired").asBoolean()).isTrue();
+            assertThat(meta.path("editable").asBoolean()).isFalse();
             assertThat(meta.path("min").asInt()).isEqualTo(min);
             assertThat(meta.path("max").asInt()).isEqualTo(max);
             assertThat(meta.path("label").asText()).isNotBlank().isNotEqualTo(key);
             assertThat(meta.path("group").asText()).isNotBlank();
             assertThat(meta.path("description").asText()).isNotBlank();
 
-            for (int value : Arrays.stream(new int[] {min, min + (max - min) / 2, max}).distinct().toArray()) {
-                String old = jdbc.queryForObject("SELECT setting_value FROM system_settings WHERE setting_key = ?",
-                        String.class, key);
-                long before = count("activity_logs");
-                response(csrf(put("/api/admin/settings/" + key), admin).contentType(MediaType.APPLICATION_JSON)
-                        .content(json.writeValueAsString(Map.of("settingValue", Integer.toString(value)))));
-                Map<String, Object> row = settingRow(key);
-                assertThat(row.get("setting_value")).isEqualTo(Integer.toString(value));
-                boolean changed = !old.equals(Integer.toString(value));
-                assertThat(count("activity_logs")).as(key + " audit count").isEqualTo(before + (changed ? 1 : 0));
-                if (changed) {
-                    assertThat(((Number) row.get("updated_by")).longValue()).isEqualTo(adminId);
-                    assertThat(row.get("updated_at")).isNotNull();
-                    Map<String, Object> audit = jdbc.queryForMap("SELECT * FROM activity_logs WHERE actor_id = ? "
-                            + "AND action = 'SETTING_UPDATE' ORDER BY id DESC LIMIT 1", adminId);
-                    assertThat(json.readTree(audit.get("old_value").toString()).path(key).asText()).isEqualTo(old);
-                    assertThat(json.readTree(audit.get("new_value").toString()).path(key).asText())
-                            .isEqualTo(Integer.toString(value));
-                }
-            }
-            Map<String, Object> beforeInvalid = settingRow(key);
+            Map<String, Object> before = settingRow(key);
+            assertThat(meta.path("settingValue").asText()).isEqualTo(before.get("setting_value"));
             long logs = count("activity_logs");
-            for (String invalid : List.of(Integer.toString(min - 1), Integer.toString(max + 1), "1.5", "", "abc")) {
-                mvc.perform(csrf(put("/api/admin/settings/" + key), admin).contentType(MediaType.APPLICATION_JSON)
-                        .content(json.writeValueAsString(Map.of("settingValue", invalid)))).andExpect(status().isBadRequest());
-                assertThat(settingRow(key)).as(key + " rejected metadata").isEqualTo(beforeInvalid);
-                assertThat(count("activity_logs")).isEqualTo(logs);
-            }
-            response(csrf(put("/api/admin/settings/" + key), admin).contentType(MediaType.APPLICATION_JSON)
-                    .content(json.writeValueAsString(Map.of("settingValue", Integer.toString(max)))));
-            assertThat(settingRow(key)).as(key + " no-op metadata").isEqualTo(beforeInvalid);
-            assertThat(count("activity_logs")).isEqualTo(logs);
+            mvc.perform(csrf(put("/api/admin/settings/" + key), admin).contentType(MediaType.APPLICATION_JSON)
+                    .content(json.writeValueAsString(Map.of("settingValue", Integer.toString(min)))))
+                    .andExpect(status().isBadRequest());
+            assertThat(settingRow(key)).as(key + " is read-only to Admin").isEqualTo(before);
+            assertThat(count("activity_logs")).as(key + " refused audit").isEqualTo(logs);
         }
     }
 

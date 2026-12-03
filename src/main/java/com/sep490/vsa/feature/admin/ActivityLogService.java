@@ -2,6 +2,7 @@ package com.sep490.vsa.feature.admin;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sep490.vsa.common.security.AppUserPrincipal;
 import com.sep490.vsa.common.settings.SystemSettings;
 import com.sep490.vsa.feature.admin.AdminDtos.ActivityLogItem;
 import com.sep490.vsa.feature.admin.AdminDtos.PageResult;
@@ -9,6 +10,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
@@ -76,7 +79,7 @@ public class ActivityLogService {
     @Transactional
     public void recordLog(Long actorId, String action, String targetType, Long targetId,
                           Map<String, ?> oldValue, Map<String, ?> newValue, String description) {
-        ActivityLog log = new ActivityLog(actorId, action, targetType, targetId,
+        ActivityLog log = new ActivityLog(actorId, authenticatedActorRole(actorId), action, targetType, targetId,
                 jsonValue(oldValue, objectMapper), jsonValue(newValue, objectMapper), cut(description, DESCRIPTION_MAX));
         logRepository.save(log);
     }
@@ -87,7 +90,7 @@ public class ActivityLogService {
     @Transactional(readOnly = true)
     public List<ActivityLogItem> getRecentLogs(int limit) {
         String sql = """
-            SELECT l.id, l.actor_id, u.display_name, u.email, l.action, l.target_type,
+            SELECT l.id, l.actor_id, l.actor_role, u.display_name, u.email, l.action, l.target_type,
                    l.target_id, l.old_value, l.new_value, l.description, l.created_at
             FROM activity_logs l
             LEFT JOIN users u ON u.id = l.actor_id
@@ -104,7 +107,7 @@ public class ActivityLogService {
     @Transactional(readOnly = true)
     public List<ActivityLogItem> getRecentLogsForUser(long userId, int limit) {
         String sql = """
-            SELECT l.id, l.actor_id, u.display_name, u.email, l.action, l.target_type,
+            SELECT l.id, l.actor_id, l.actor_role, u.display_name, u.email, l.action, l.target_type,
                    l.target_id, l.old_value, l.new_value, l.description, l.created_at
             FROM activity_logs l
             LEFT JOIN users u ON u.id = l.actor_id
@@ -122,6 +125,7 @@ public class ActivityLogService {
                 rs.getObject("actor_id") != null ? rs.getLong("actor_id") : null,
                 rs.getString("display_name") != null ? rs.getString("display_name") : "Hệ thống",
                 rs.getString("email") != null ? rs.getString("email") : "-",
+                rs.getString("actor_role"),
                 rs.getString("action"),
                 rs.getString("target_type"),
                 rs.getObject("target_id") != null ? rs.getLong("target_id") : null,
@@ -154,7 +158,7 @@ public class ActivityLogService {
         long total = totalObj != null ? totalObj : 0;
 
         String selectSql = """
-            SELECT l.id, l.actor_id, u.display_name, u.email, l.action, l.target_type,
+            SELECT l.id, l.actor_id, l.actor_role, u.display_name, u.email, l.action, l.target_type,
                    l.target_id, l.old_value, l.new_value, l.description, l.created_at
             FROM activity_logs l
             LEFT JOIN users u ON u.id = l.actor_id
@@ -211,5 +215,18 @@ public class ActivityLogService {
 
     private static Instant toInstant(Timestamp ts) {
         return ts != null ? ts.toInstant() : null;
+    }
+
+    /** The audit row keeps only the role in the current authenticated principal, never a later account role. */
+    private static String authenticatedActorRole(Long actorId) {
+        if (actorId == null) {
+            return null;
+        }
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication != null && authentication.getPrincipal() instanceof AppUserPrincipal actor
+                && actorId.equals(actor.id())) {
+            return actor.role();
+        }
+        return null;
     }
 }
