@@ -62,10 +62,12 @@ public class PinService {
     private final TransactionTemplate tx;
     private final Clock clock;
     private final PointService points;
+    private final AreaService areas;
 
     public PinService(ReviewRepository repository, ReviewService reviews, MediaService media, ContentFilter filter,
                       SystemSettings settings, PlatformTransactionManager transactionManager, Clock clock,
-                      PointService points) {
+                      PointService points, AreaService areas) {
+        this.areas = areas;
         this.points = points;
         this.repository = repository;
         this.reviews = reviews;
@@ -164,11 +166,12 @@ public class PinService {
         List<Prepared> files = reviews.prepare(imageFiles, null, imageFiles.size(), 0, errors);
         ReviewService.throwIf(errors);
         String shown = nameVi != null ? nameVi : nameEn != null ? nameEn : nameJa;
-        return tx.execute(s -> save(account, r, shown, nameJa, nameEn, address, content, files));
+        Long areaId = areas.areaIdAt(r.lat(), r.lng());     // asks GSI: before the transaction
+        return tx.execute(s -> save(account, r, shown, nameJa, nameEn, address, content, files, areaId));
     }
 
     private PinSaved save(Account account, PinRequest r, String nameVi, String nameJa, String nameEn, String address,
-                          String content, List<Prepared> files) {
+                          String content, List<Prepared> files, Long areaId) {
         long userId = account.id();
         Stream.of(nameVi, nameJa, nameEn, address).filter(Objects::nonNull).forEach(filter::checkKeywords);
         filter.checkLinks(content, userId);
@@ -190,7 +193,7 @@ public class PinService {
         }
 
         long placeId = repository.insertPin(userId, nameVi, nameJa, nameEn, r.categoryId(), address, r.lat(), r.lng(),
-                now);
+                areaId, now);
         boolean withMedia = !files.isEmpty();
         long reviewId = repository.insert(userId, placeId, r.rating(), content, withMedia ? "PROCESSING" : "PUBLISHED",
                 now);

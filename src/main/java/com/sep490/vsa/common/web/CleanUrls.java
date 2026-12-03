@@ -65,15 +65,19 @@ public final class CleanUrls {
         PAGES.put("/moderator/merge", "/pages/moderator/merge.html");
         PAGES.put("/moderator/tags", "/pages/moderator/tags.html");
         PAGES.put("/moderator/reports", "/pages/moderator/reports.html");
+        PAGES.put("/moderator/topics", "/pages/moderator/topics.html");
+        PAGES.put("/moderator/account", "/pages/moderator/account.html");
         PAGES.put("/tag-request", "/pages/tag-request.html");
         PAGES.put("/academic", "/pages/academic/index.html");
         PAGES.put("/academic/phrases", "/pages/academic/phrases.html");
         PAGES.put("/academic/topics", "/pages/academic/topics.html");
         PAGES.put("/academic/phrase-reports", "/pages/academic/phrase-reports.html");
+        PAGES.put("/academic/account", "/pages/academic/account.html");
         PAGES.put("/admin", "/pages/admin/index.html");
         PAGES.put("/admin/users", "/pages/admin/users.html");
         PAGES.put("/admin/system-config", "/pages/admin/system-config.html");
         PAGES.put("/admin/activity-log", "/pages/admin/activity-log.html");
+        PAGES.put("/admin/account", "/pages/admin/account.html");
     }
 
     private static final Map<String, String> DETAIL_PAGES = Map.of(

@@ -18,7 +18,9 @@ let currentUserData = null;
 
 /**
  * Khởi tạo giao diện trang quản trị, kiểm tra quyền ADMIN và dựng khung Header + Sidebar.
- * @param {string} activeKey Key của trang đang kích hoạt (dashboard | users | config | logs)
+ * Admin chỉ dùng các trang /admin (common/security/PageAccess): không có liên kết sang trang người dùng; nút tên tài
+ * khoản mở "Tài khoản" của Admin (/admin/account).
+ * @param {string} activeKey Key của trang đang kích hoạt (dashboard | users | config | logs | account)
  * @returns {Promise<Object>} Thông tin tài khoản người dùng đang đăng nhập
  */
 export async function initAdminPage(activeKey) {
@@ -39,8 +41,8 @@ export async function initAdminPage(activeKey) {
             <span class="badge br">${esc(user.roleLabel || "Quản trị viên")}</span>
             <span class="grow"></span>
             <div class="site-account">
-                <a class="btn sm" href="/">${ic("home")}<span class="who">Trang người dùng</span></a>
-                <a class="btn sm" href="/profile">${ic("account_circle")}<span class="who">${esc(user.displayName)}</span></a>
+                <a class="btn sm ${activeKey === "account" ? "on" : ""}" href="/admin/account" title="Tài khoản"
+                    ${activeKey === "account" ? 'aria-current="page"' : ""}>${ic("account_circle")}<span class="who">${esc(user.displayName)}</span></a>
                 <button class="btn sm" type="button" id="adminLogoutBtn" title="Đăng xuất">${ic("logout")}<span class="sr-only">Đăng xuất</span></button>
             </div>
         </header>

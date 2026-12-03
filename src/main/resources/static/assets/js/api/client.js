@@ -80,10 +80,21 @@ export const apiClient = {
     faqRelated: (q, limit = 3) => request(`/faqs/related?${toQuery({ q, limit })}`),
     moderatorFaqs: (params = {}) => request(`/moderator/faqs?${toQuery(params)}`),
     moderatorFaqTopics: () => request("/moderator/faqs/topics"),
+    skipFaqSuggestion: body => post("/moderator/faqs/suggestions/skip", body),
     faqSuggestions: (params = {}) => request(`/moderator/faqs/suggestions?${toQuery(params)}`),
     moderatorFaq: (id) => request(`/moderator/faqs/${id}`),
     saveFaq: (id, body) => id ? request(`/moderator/faqs/${id}`, { method: "PUT", body: JSON.stringify(body) }) : post("/moderator/faqs", body),
     faqVisibility: (id, published) => request(`/moderator/faqs/${id}/visibility`, { method: "PUT", body: JSON.stringify({ published }) }),
+    // UC-M09 "Chủ đề blog" (Moderator): modTopics → { topics, nameMax, topicsPerPost }; create / rename / visibility →
+    // { id, name, active, changed }; delete → { id, name, posts, questions, members }; order takes every topic id but
+    // "Khác", first to last (409 when the list changed meanwhile); other posts → { items, page, size, total }
+    modTopics: () => request("/moderator/blog-topics"),
+    modCreateTopic: (name) => post("/moderator/blog-topics", { name }),
+    modRenameTopic: (id, name) => request(`/moderator/blog-topics/${id}`, { method: "PUT", body: JSON.stringify({ name }) }),
+    modTopicVisibility: (id, active) => request(`/moderator/blog-topics/${id}/visibility`, { method: "PUT", body: JSON.stringify({ active }) }),
+    modTopicOrder: (topicIds) => request("/moderator/blog-topics/order", { method: "PUT", body: JSON.stringify({ topicIds }) }),
+    modDeleteTopic: (id) => request(`/moderator/blog-topics/${id}`, { method: "DELETE" }),
+    modOtherTopicPosts: (page = 0) => request(`/moderator/blog-topics/other-posts?${toQuery({ page })}`),
     getGuides: (params = {}) => request(`/guides?${toQuery(params)}`),
     guideTopics: () => request("/guides/topics"),
     guideSubjects: () => request("/guides/subjects"),
@@ -338,6 +349,8 @@ export const apiClient = {
     // Lễ hội và sự kiện. events: [EventCard] soonest first; event: { event, tip, album, albumCount, reviews, viewer,
     // reportReasons }
     events: (q) => request(`/events?${toQuery({ q })}`),
+    // eventPage: { tab (UPCOMING | PAST), q, tabs [{code, count}], items [EventCard], page (0-based), size, totalItems, totalPages }
+    eventPage: ({ q, tab, page } = {}) => request(`/events/page?${toQuery({ q, tab, page })}`),
     eventPins: (days) => request(`/events/pins?${toQuery({ days })}`),
     event: (id) => request(`/events/${id}`),
     // "Viết review": { event, limits, quota, canPostLinks, review (own review of this year, to edit) }

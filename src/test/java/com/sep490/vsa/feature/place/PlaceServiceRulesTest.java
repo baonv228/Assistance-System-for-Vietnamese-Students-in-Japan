@@ -1,5 +1,6 @@
 package com.sep490.vsa.feature.place;
 
+import com.sep490.vsa.feature.area.AreaService;
 import com.sep490.vsa.feature.place.ExternalPlaces.Hit;
 import com.sep490.vsa.feature.place.PlaceDtos.PlaceOption;
 import com.sep490.vsa.feature.place.PlaceDtos.PlaceSearch;
@@ -138,7 +139,8 @@ class PlaceServiceRulesTest {
         ExternalPlaces map = map();
         when(map.search(anyString())).thenReturn(List.of(n3, w2));
 
-        PlaceSearch found = new PlaceService(repository, map, Clock.systemUTC()).search(1L, "Cafe Hoa");
+        PlaceSearch found = new PlaceService(repository, map, Clock.systemUTC(), mock(AreaService.class))
+                .search(1L, "Cafe Hoa");
         assertThat(found.items()).extracting(PlaceOption::id).containsExactly(7L);    // P, and no new place
         // Both copies were compared with the ASVSJ places, not only the one kept
         verify(repository).activeNear(argThat(points -> points.size() == 2), anyDouble());
@@ -149,7 +151,7 @@ class PlaceServiceRulesTest {
         PlaceRepository repository = repository();
         ExternalPlaces map = map();
         when(map.search(anyString())).thenReturn(List.of());
-        PlaceService service = new PlaceService(repository, map, Clock.systemUTC());
+        PlaceService service = new PlaceService(repository, map, Clock.systemUTC(), mock(AreaService.class));
 
         for (String text : List.of("パン", "バン", "ハン", " パン ", "phở", "pho", "PHO", "Phở  Hà   Nội", "phở hà nội")) {
             service.search(1L, text);

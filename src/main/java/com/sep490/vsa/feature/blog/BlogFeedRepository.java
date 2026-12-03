@@ -28,8 +28,8 @@ import java.util.Set;
  * also reads users, tags, topics and places; it never writes the blog tables.
  * <p>
  * The feed, its statistics and "Bài nổi bật" cover posts only ({@code blog_type = 'POST'}); questions live in the
- * same table but are listed by feature/qa. {@link #topicsOf}, {@link #placesOf}, {@link #mediaOf}, {@link #likedBy}
- * and {@link #tagsOf} work for both and are reused by feature/qa.
+ * same table but are listed by feature/qa. {@link #topicsOf}, {@link #placesOf}, {@link #mediaOf}, {@link #likedBy},
+ * {@link #savedBy} and {@link #tagsOf} work for both and are reused by feature/qa.
  */
 @Repository
 public class BlogFeedRepository {
@@ -235,6 +235,15 @@ public class BlogFeedRepository {
             return Set.of();
         }
         return new HashSet<>(jdbc.query("SELECT blog_id FROM blog_likes WHERE user_id = :userId AND blog_id IN (:ids)",
+                Map.of("userId", userId, "ids", blogIds), (rs, i) -> rs.getLong(1)));
+    }
+
+    /** Which of these posts (or questions) the user saved ("Đã lưu"); empty for a guest. */
+    public Set<Long> savedBy(Long userId, Collection<Long> blogIds) {
+        if (userId == null || blogIds.isEmpty()) {
+            return Set.of();
+        }
+        return new HashSet<>(jdbc.query("SELECT blog_id FROM saved_blogs WHERE user_id = :userId AND blog_id IN (:ids)",
                 Map.of("userId", userId, "ids", blogIds), (rs, i) -> rs.getLong(1)));
     }
 

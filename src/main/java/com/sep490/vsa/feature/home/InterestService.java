@@ -95,8 +95,11 @@ public class InterestService {
         }
         MapSqlParameterSource params = new MapSqlParameterSource("userId", userId).addValue("ids", wanted);
         if (!wanted.isEmpty()) {
+            // FOR SHARE (primary key order) before any row of the Member is touched: a Moderator who hides or deletes
+            // one of these topics at that moment (ModeratorTopicService locks every topic row first) waits for this
+            // save, or this save sees the change, instead of the two waiting for each other
             Integer offered = named.queryForObject("""
-                    SELECT COUNT(*) FROM blog_topics WHERE id IN (:ids) AND is_active AND NOT is_other""",
+                    SELECT COUNT(*) FROM blog_topics WHERE id IN (:ids) AND is_active AND NOT is_other FOR SHARE""",
                     params, Integer.class);
             if (offered == null || offered != wanted.size()) {
                 throw ApiException.badRequest(NOT_OFFERED);

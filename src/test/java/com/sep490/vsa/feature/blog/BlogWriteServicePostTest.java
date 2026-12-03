@@ -185,6 +185,8 @@ class BlogWriteServicePostTest {
         when(settings.getInt(anyString(), anyInt())).thenAnswer(inv -> inv.getArgument(1));
         when(repository.activeTopics()).thenReturn(TOPICS);
         when(repository.countActiveTopics(anyList())).thenAnswer(inv -> ((List<?>) inv.getArgument(0)).size());
+        // The topics are read again FOR SHARE inside the save (a Moderator may hide or delete one meanwhile)
+        when(repository.lockActiveTopics(anyList())).thenAnswer(inv -> ((List<?>) inv.getArgument(0)).size());
         when(repository.countActivePlaces(anyList())).thenAnswer(inv -> ((List<?>) inv.getArgument(0)).size());
         when(repository.usage(anyLong(), any())).thenReturn(new Usage(0, 0, 0));
         when(repository.lockUsage(anyLong(), any())).thenReturn(new Usage(0, 0, 0));
@@ -322,7 +324,7 @@ class BlogWriteServicePostTest {
 
     private static NewOsmPlace osmPlace(String osmId) {
         return new NewOsmPlace(osmId, "Công viên Ueno", "上野公園", "Ueno Park", "park", "Taito, Tokyo", 35.7156,
-                139.7745);
+                139.7745, null);
     }
 
     private static String msg36(String keyword) {

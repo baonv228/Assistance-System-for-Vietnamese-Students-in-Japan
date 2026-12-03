@@ -2,6 +2,8 @@ package com.sep490.vsa.common.security;
 
 import com.sep490.vsa.feature.auth.AppSocialLogin;
 import com.sep490.vsa.feature.auth.SocialRedirectUri;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sep490.vsa.common.dto.ApiResponse;
 import jakarta.servlet.DispatcherType;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
@@ -9,6 +11,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -24,13 +27,13 @@ import org.springframework.security.web.context.HttpSessionSecurityContextReposi
 import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.csrf.CsrfException;
 import org.springframework.security.web.csrf.CsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
 import org.springframework.security.web.util.matcher.AnyRequestMatcher;
-import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 
 import java.net.URLEncoder;
@@ -43,6 +46,7 @@ import java.nio.charset.StandardCharsets;
  *       users.role / users.status on every request.</li>
  *   <li>CSRF: the page reads the token from GET /api/auth/csrf and sends it in the X-XSRF-TOKEN header.</li>
  *   <li>GET /api/** is public (guests can view); other API calls need a signed-in user.</li>
+ *   <li>Pages: each role keeps to its own screens ({@link PageAccess}); a wrong role lands on its own home page.</li>
  *   <li>Google/Facebook login is switched on only when their client ids are configured. The mobile app uses the same
  *       flow in the phone's browser and gets a one-time code back instead of a browser session
  *       ({@link AppSocialLogin}).</li>
@@ -52,21 +56,16 @@ import java.nio.charset.StandardCharsets;
 public class SecurityConfig {
 
     private static final RequestMatcher API = new AntPathRequestMatcher("/api/**");
-    /** Member pages a guest is sent away from: after signing in they come back here (?next=, followed by login.js). */
-    private static final RequestMatcher MEMBER_PAGES = new OrRequestMatcher(
-            new AntPathRequestMatcher("/profile"), new AntPathRequestMatcher("/saved"),
-            new AntPathRequestMatcher("/for-you"),
-            new AntPathRequestMatcher("/notifications"), new AntPathRequestMatcher("/messages"),
-            new AntPathRequestMatcher("/messages/**"));
 
     /**
      * Not signed in on a page: to the sign-in page. From a Member page (e.g. a chat notification tapped after the
-     * session ended: /messages/12) the sign-in page gets ?next= so the member lands back on it; staff pages stay plain.
+     * session ended: /messages/12, or "Viết bài") the sign-in page gets ?next= so the member lands back on it; staff
+     * pages stay plain.
      */
     static AuthenticationEntryPoint loginThenBack() {
         LoginUrlAuthenticationEntryPoint plain = new LoginUrlAuthenticationEntryPoint("/login");
         return (request, response, exception) -> {
-            if (!"GET".equals(request.getMethod()) || !MEMBER_PAGES.matches(request)) {
+            if (!"GET".equals(request.getMethod()) || !PageAccess.MEMBER_ONLY.matches(request)) {
                 plain.commence(request, response, exception);
                 return;
             }
@@ -102,6 +101,7 @@ public class SecurityConfig {
                                                    ObjectProvider<ClientRegistrationRepository> clientRegistrations,
                                                    AuthenticationSuccessHandler socialLoginSuccessHandler,
                                                    AuthenticationFailureHandler socialLoginFailureHandler,
+                                                   ObjectMapper objectMapper,
                                                    @Value("${app.public-url}") String publicUrl) throws Exception {
         http
                 .csrf(csrf -> csrf
@@ -114,32 +114,42 @@ public class SecurityConfig {
                         // The live stream (/api/me/live) ends with an async dispatch of the request already allowed;
                         // checking it again would fail once the session ended meanwhile, on a response already sent
                         .dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
+                        // The error page of a request already checked (e.g. 404 under /admin)
+                        .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         // API
                         .requestMatchers("/api/auth/**", "/api/legal/**").permitAll()
+                        .requestMatchers(PageAccess.MEMBER_API).hasRole("USER")
                         .requestMatchers("/api/me/**").authenticated()
                         .requestMatchers("/api/moderator/**").hasRole("MODERATOR")
                         .requestMatchers("/api/academic/**").hasRole("ACADEMIC_MANAGER")
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/**").permitAll()
                         .requestMatchers("/api/**").authenticated()
-                        // Pages of each role: the clean address and the file it forwards to (see CleanUrls)
-                        .requestMatchers("/moderator", "/moderator/**", "/pages/moderator/**").hasRole("MODERATOR")
-                        .requestMatchers("/academic", "/academic/**", "/pages/academic/**").hasRole("ACADEMIC_MANAGER")
-                        .requestMatchers("/admin", "/admin/**", "/pages/admin/**").hasRole("ADMIN")
-                        .requestMatchers("/profile", "/pages/profile.html", "/saved", "/pages/saved.html",
-                                "/for-you", "/pages/for-you.html",
-                                "/notifications", "/pages/notifications.html",
-                                "/messages", "/messages/**", "/pages/messages.html").authenticated()
-                        .anyRequest().permitAll())
+                        // Pages: each role keeps to its own screens (see PageAccess); the clean address and the file
+                        // it forwards to (see CleanUrls)
+                        .requestMatchers(PageAccess.SHARED).permitAll()
+                        .requestMatchers(PageAccess.MODERATOR).hasRole("MODERATOR")
+                        .requestMatchers(PageAccess.ACADEMIC).hasRole("ACADEMIC_MANAGER")
+                        .requestMatchers(PageAccess.ADMIN).hasRole("ADMIN")
+                        .requestMatchers(PageAccess.MEMBER_ONLY).hasRole("USER")
+                        .anyRequest().access(PageAccess.GUEST_OR_MEMBER))
                 .exceptionHandling(e -> e
                         // Not signed in: API gets 401, pages go to the login page
                         .defaultAuthenticationEntryPointFor(
                                 new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED), API)
                         .defaultAuthenticationEntryPointFor(loginThenBack(), AnyRequestMatcher.INSTANCE)
-                        // Signed in with the wrong role: API gets 403, pages go to the user's own home page
+                        // Signed in with the wrong role: API gets 403 MSG18, pages go to the user's own home page
                         .accessDeniedHandler((request, response, denied) -> {
-                            if (API.matches(request)) {
+                            if (API.matches(request) && denied instanceof CsrfException) {
+                                // Spring's own body (no "success"): client.js fetches a fresh token and sends once more
                                 response.sendError(HttpStatus.FORBIDDEN.value());
+                            } else if (API.matches(request)) {
+                                // An ApiResponse like the services' MSG18: final, the page shows the message
+                                response.setStatus(HttpStatus.FORBIDDEN.value());
+                                response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+                                response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+                                objectMapper.writeValue(response.getWriter(),
+                                        ApiResponse.fail(PageAccess.NO_PERMISSION, null));
                             } else if (SecurityContextHolder.getContext().getAuthentication() != null
                                     && SecurityContextHolder.getContext().getAuthentication().getPrincipal()
                                     instanceof AppUserPrincipal me) {

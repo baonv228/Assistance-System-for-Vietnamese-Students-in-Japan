@@ -103,7 +103,7 @@ function renderTable() {
     box.innerHTML = `<div class="mod-table-wrap"><table class="mod-table">
         <thead><tr><th>Sự kiện</th><th>Thời gian</th><th>Nơi tổ chức</th><th>Review</th><th>Trạng thái</th><th></th></tr></thead>
         <tbody>${events.map(({ event: e }) => `<tr data-id="${e.id}">
-            <td><a class="link" href="/events/${e.id}" target="_blank" rel="noopener"><b>${esc(e.title)}</b></a></td>
+            <td><b>${esc(e.title)}</b></td>
             <td>${esc(eventRange(e))}</td>
             <td>${esc(e.locationName)}${e.lat == null ? ` <span class="badge">Không gắn bản đồ</span>` : ""}</td>
             <td>${e.reviewCount}</td>

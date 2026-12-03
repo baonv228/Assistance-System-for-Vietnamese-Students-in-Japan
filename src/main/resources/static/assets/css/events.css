@@ -12,6 +12,25 @@
 /* ---------------- list ---------------- */
 .events-page { display: grid; gap: 14px; }
 .events-page h1 { font-size: clamp(24px, 3.4vw, 32px); font-weight: 800; }
+.events-bar { display: grid; gap: 8px; justify-items: start; scroll-margin-top: 76px; }
+.events-bar:has(> [hidden] + [hidden]) { display: none; }
+.events-bar .seg .count {
+    display: inline-block;
+    min-width: 22px;
+    margin-left: 6px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 18px;
+    text-align: center;
+}
+.events-bar .seg button[aria-pressed="true"] .count { background: var(--surface); color: var(--brand-text); }
+.events-summary:focus { outline: none; }
+.events-summary:focus-visible { outline: none; box-shadow: var(--focus); border-radius: 6px; }
+.events-list { display: grid; gap: 22px; transition: opacity .15s; }
+.events-list.dim { opacity: .5; }
 .events-section { display: grid; gap: 10px; }
 .events-section h2 { font-size: 18px; }
 .fest-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 12px; }
@@ -122,6 +141,13 @@
     cursor: pointer;
 }
 .place-picks button:hover, .place-picks button:focus-visible { background: var(--surface-2); outline: none; }
+
+/* phones: the two groups share the width instead of leaving one half empty */
+@media (max-width: 560px) {
+    .events-bar { justify-items: stretch; }
+    .events-bar .seg { display: flex; }
+    .events-bar .seg button { flex: 1 1 0; }
+}
 
 @media (max-width: 860px) {
     .mod-form .split { grid-template-columns: minmax(0, 1fr); }

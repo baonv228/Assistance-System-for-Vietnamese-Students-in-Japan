@@ -22,6 +22,10 @@ Khi chạy với profile `local` (mặc định), lần đầu khởi động ap
 | `admin@gmail.com` | Admin | `/admin` |
 | `mentor@gmail.com`, `kouhai@gmail.com` | Người dùng viết review, bài viết mẫu | Trang chủ `/` |
 
+Mỗi vai trò chỉ vào được màn hình của mình: Admin chỉ `/admin/…`, Moderator chỉ `/moderator/…`, Biên tập viên chỉ
+`/academic/…` (mỗi vai trò có trang "Tài khoản" riêng để đổi mật khẩu); trang người dùng (Trang chủ, Bản đồ, Blog, Tôi…)
+dành cho khách và Người dùng. Mở sai trang thì được đưa về trang chủ của vai trò mình (`common/security/PageAccess`).
+
 "Tin nhắn" mã hóa đầu cuối sau khi lời mời được chấp nhận: lần đầu mở Tin nhắn, mỗi tài khoản đặt một "mật khẩu khôi
 phục" (chỉ lưu trên trình duyệt, server không biết). Khi thử trên máy dev, `user@gmail.com` và `mentor@gmail.com` đã dùng
 `senpai-test-2026`; mở trên trình duyệt hoặc máy khác thì nhập lại mật khẩu này. Mã hóa, ghi âm và thông báo đẩy cần

@@ -96,6 +96,20 @@ public class BlogWriteRepository {
     }
 
     /**
+     * {@link #countActiveTopics} inside the save, read FOR SHARE (primary key order) until the post is saved: a
+     * Moderator who hides or deletes a topic at that moment (ModeratorTopicService locks every topic row first) waits
+     * for the post and then moves its link to "Khác", or the post sees the change, instead of its link failing on the
+     * foreign key. Call it before the post's links are touched.
+     */
+    public int lockActiveTopics(List<Long> ids) {
+        if (ids.isEmpty()) {
+            return 0;
+        }
+        return named.queryForList("SELECT id FROM blog_topics WHERE is_active AND id IN (:ids) ORDER BY id FOR SHARE",
+                Map.of("ids", ids), Long.class).size();
+    }
+
+    /**
      * Only places that are on the map (approved, not removed or merged) can be linked. The search is PlaceService.
      * <p>
      * A locking read ({@code FOR SHARE}), so it sees the rows as committed now, like

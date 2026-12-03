@@ -102,6 +102,9 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   survives closing the browser (`server.servlet.session.timeout` / `cookie.max-age`, env `SESSION_TIMEOUT`, "cần chốt").
 - Login and sign-up forms are `method="post"` and their scripts attach the submit handlers before any `await`
   (`currentUser().catch(() => null)`), so an early Enter never puts the email or password in the URL.
+- `/login` and `/register` show only the Google button (user decision 30/11/2026): the Facebook button stays in
+  `login.html` and `register.html` with `hidden` (remove it to show the button again; `.social-row` gives each shown
+  button an equal column). The server's Facebook sign-in and the mobile app keep Facebook.
 - The left panel of the sign-in pages is sakura pink `#F08DAE` (`--sakura`, text in the plum inks `--sakura-ink*` of
   tokens.css, theme colour too). `/login` shows five Japan photos as slides (`components/auth-slides.js`, user decision
   11/21): Fuji and cherry blossoms, mazesoba, Tokyo Tower, Fushimi Inari, Nagaoka fireworks, each with a feature line
@@ -180,13 +183,30 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
 - Page addresses have no ".html" (`common/web/CleanUrls`): `/login`, `/register`, `/forgot-password`, `/reset-password`, `/terms`, `/data-deletion`, `/profile`, `/saved`, `/notifications`, `/reviews`, `/for-you`,
   `/search`, `/messages`, `/messages/{id}`, `/users/{id}`,
   `/blog`, `/blog/new`, `/blog/{id}`, `/blog/{id}/edit`, `/qa`, `/qa/ask`, `/qa/{id}`, `/qa/{id}/edit`, `/coming-soon`,
-  `/events`, `/events/{id}`, `/events/{id}/review`, `/moderator`, `/moderator/events`, `/moderator/pins`, `/moderator/closed`, `/moderator/places`, `/moderator/merge`, `/moderator/tags`, `/moderator/reports`, `/tag-request`, `/admin`, `/admin/users`, `/admin/system-config`, `/admin/activity-log`… forward to the files in
+  `/events`, `/events/{id}`, `/events/{id}/review`, `/moderator`, `/moderator/events`, `/moderator/pins`, `/moderator/closed`, `/moderator/places`, `/moderator/merge`, `/moderator/tags`, `/moderator/reports`, `/moderator/topics`, `/tag-request`, `/admin`, `/admin/users`, `/admin/system-config`, `/admin/activity-log`… forward to the files in
   `static/pages/`; old `/pages/*.html` links (`?id=` included) answer 301 to them. Links in pages and JS use the clean
   addresses; a new page gets its entry in `CleanUrls.PAGES`.
 - Each role lands on `Role.homePath()`: USER `/`, MODERATOR `/moderator`, ACADEMIC_MANAGER
   `/academic`, ADMIN `/admin` (sample dashboards). SecurityConfig enforces it: guests go to
   login, a wrong role is redirected to its own home; `/api/moderator|academic|admin/**` need the role,
   `/api/me/**` needs login.
+- Every role keeps to its own screens (user decision 27/11/2026; `common/security/PageAccess`, used by SecurityConfig;
+  each list holds the clean address and its `/pages/…html` file, since forwards are checked again): Admin only
+  `/admin/**`, Moderator only `/moderator/**`, Biên tập viên only `/academic/**`, each with its own "Tài khoản"
+  (`/admin/account`, `/moderator/account`, `/academic/account`: `pages/<role>/account.html` + `pages/staff-account.js`:
+  name, email, role, sign-in methods, "Đổi/Tạo mật khẩu" (`components/password-card.js`, shared with Tôi), "Đăng xuất",
+  "Xóa tài khoản"). Members only (`MEMBER_ONLY`): `/profile`, `/saved`, `/for-you`, `/notifications`, `/messages/**`,
+  `/tag-request`, `/blog/new`, `/qa/ask`, `/blog|qa/{id}/edit`, `/events/{id}/review` (a guest signs in and comes back
+  with `next`). The rest of the site (Home, Map, Blog, Hỏi-Đáp, Sự kiện, Cẩm nang, Nhật ngữ, Tìm kiếm, `/reviews`,
+  `/users/{id}`, `/coming-soon`…) is for guests and Members (`GUEST_OR_MEMBER`); a staff account there goes to its own
+  home (and `mountSiteHeader` does the same in the browser). Open to everyone (`SHARED`): sign-in, sign-up, password
+  and legal pages, static files, `/media` (checked per file). Staff pages never link to the member site (no "Trang người
+  dùng", the logo opens the role's home; Moderator pages show an author's or event's name without a link). APIs of
+  Member features (`MEMBER_API`: `/api/me/home|for-you|saved|points|interests|feed-preferences|guides|coins|quests|
+  tag-requests|chats/**`, `PUT /api/me/profile`) need role USER; a role refused by an API rule gets 403 MSG18 as an
+  `ApiResponse` (`success:false`, final for client.js), while a CSRF rejection keeps Spring's own body (the page fetches
+  a new token and sends once more). `/api/me/profile` (GET), `/api/me/password`, `/api/me/notifications`, `/api/me/live`
+  and `DELETE /api/me` stay open to every signed-in role. Test: `PageAccessFlowTest` (every role × every page).
 - Admin account management (`feature/admin/AdminUserService`, `/api/admin/users/{id}/role|status`): an Admin never
   changes their own role or status; status takes only ACTIVE or LOCKED (DELETED comes only from the user's own "Xóa tài
   khoản"); a DELETED account's role and status cannot be changed (the page hides those buttons).
@@ -226,14 +246,14 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
     "Thêm" menu, lowest priority first (Nhật ngữ, Cẩm nang, Sự kiện…; `fitNav`, again on resize and once fonts load), and
     "Thêm" is marked when the page shown is in it. Phones (≤ 860 px) get 5 equal tabs: Trang chủ, Bản đồ, Blog,
     Hỏi-Đáp, "Thêm"; "Thêm" opens a bottom sheet (`<dialog id="more-sheet">`) with "Tôi" (or sign in / sign up), the
-    other features, then "Đã lưu", "Tin nhắn", "Thông báo" (staff: their own page). A new feature gets its `TABS` row.
+    other features, then "Đã lưu", "Tin nhắn", "Thông báo". A new feature gets its `TABS` row.
   - Layout rules learnt from the review: a grid that holds content (`.page`, `.desk-main`, `.desk`, the Map tools) uses
     `minmax(0, 1fr)` columns, so a wide table scrolls inside its own wrapper instead of widening the whole page; check a
     new or changed page at 320, 375, 768, 1024 and 1440 px: no sideways scroll of the page itself. `addSkipLink` (site-header.js, also
     called by the staff shells) puts "Bỏ qua, đến nội dung chính" first in the Tab order. Every page head has the
     favicon (`/assets/img/icon.svg`) and theme colour; the public pages have a description.
   - Staff shells (`staff-desk.js`, `admin-layout.js`): header class `staff-top`, below 480 px only the flower of the
-    logo; on phones the side menu is one row that scrolls sideways and starts with the current module in view
+    logo, which opens the role's home; the name button opens the role's "Tài khoản"; on phones the side menu is one row that scrolls sideways and starts with the current module in view
     (`showCurrentModule`). Rank badges next to names are `badge rank`; the rank cards on Tôi are `.ranks .rank`.
 - Personalized feed = the member Home, which leads with it: `GET /api/me/home` returns `forYou` ("Dành cho bạn", up to
   5 published POST blogs by others; posts the user already liked, saved or commented on only fill the list; then last
@@ -247,7 +267,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   `label`, `detail` = the linked place or the matching topic; one INTEREST at most, the chosen topic before the learnt
   one, listed before STAGE when chosen), `reason` = the first label and `engaged` (already liked, saved or commented
   on), plus what the Blog's cards show (additive, read with `BlogFeedRepository`'s helpers): `author` (id, avatar,
-  tags), `topics`, `places`, `media` (passed the scan, post order) and `liked`. Feed preferences = the user's area + stage (`PUT /api/me/profile`) and "Chủ đề quan tâm" (below). The Home's
+  tags), `topics`, `places`, `media` (passed the scan, post order), `liked` and `saved`. Feed preferences = the user's area + stage (`PUT /api/me/profile`) and "Chủ đề quan tâm" (below). The Home's
   "Điều chỉnh" saves all three with one `PUT /api/me/feed-preferences` `{areaId, stage, topicIds}` (`topicIds` null =
   topics unchanged; `ProfileService.updateFeedPreferences`): one transaction, users row locked first, so they are saved
   together or not at all; its answer `{areaId, areaName, stage, topicIds}` reads nothing of "Tôi", so a table of another
@@ -335,15 +355,22 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   4.0, from デジタル庁 アドレス・ベース・レジストリ). Users and places keep `area_id`; the seven old sample areas moved to
   their Tokyo ward. Public GETs: `/api/areas` (prefectures + `devLocation`), `/api/areas/prefectures/{code}`,
   `/api/areas/search?q=` (romaji, kanji, kana; "-" = space; 12, names starting with it first), `/api/areas/nearest?lat=
-  &lng=` (nearest representative point; outside Japan 400 `NOT_IN_JAPAN`; may give the neighbour near a border, the user
-  confirms), `/api/areas/{id}`. Picker `components/area-picker.js` (Tôi and the Home prompt): prefecture + area selects,
+  &lng=` (the area the point lies in, see below; outside Japan 400 `NOT_IN_JAPAN`; the user confirms),
+  `/api/areas/{id}`. Picker `components/area-picker.js` (Tôi and the Home prompt): prefecture + area selects,
   quick search, "Chọn trên bản đồ" (click, or "Vị trí của tôi" through the browser's permission prompt /
   `app.map.dev-location`); only the area id is saved, the point never is. Label by stage: PRE "Khu vực bạn sắp đến",
   HOME "Khu vực bạn từng sống", else "Khu vực bạn đang sống". Not required: "Dành cho bạn" on the Home keeps a gentle
   prompt ("Mong bạn cho Senpai ơi biết khu vực…") open until area and stage are set or "Để sau" (then "Điều chỉnh"
-  opens it; the picker loads only once it is shown). New places in Japan get the area nearest to
-  their position (`AreaService.assignPlace`: OSM places, pins; Moderator create/update through `areaIdAt`, only when the
-  place is moved); places in Vietnam have none.
+  opens it; the picker loads only once it is shown). The area of a point = `AreaService.areaIdAt`: the municipality it
+  lies in, from the reverse geocoder of 国土地理院 (GSI `LonLatToAddress`, free, no key, only the point is sent;
+  `GsiMunicipalities`: `muniCd` 5 digits = `areas.code` without its check digit, wards of designated cities included;
+  answers kept a day per point, 2 minutes' rest after a failure, every request counted in `api_usage`
+  `GSI_REVERSE_GEOCODE`), else (no answer, the sea, a code without an area, `app.areas.gsi.enabled=false` as in every
+  test) the area whose representative point is nearest, which is often the neighbour near a border (Toneri,
+  Adachi-ku → Soka-shi, Saitama, which kept a post linked there out of "Gần khu vực của bạn" until 11/30, when the 18
+  places it had misplaced on the shared database were corrected). It asks a service, so it runs before the
+  transaction: OSM places (`PlaceService.resolve` → `NewOsmPlace.areaId`), pins (`PinService.create`), Moderator
+  create/update (`PlaceAdminService.areaOf`, used only when the place is moved). Places in Vietnam have none.
 - Points (UC-U10): the Tôi card shows the total, the rank badge, progress, ranks with perks and the point rules;
   "Lịch sử điểm" = `GET /api/me/points?page=` (`feature/user/PointHistoryService`, 20 a page, newest first: delta, reason
   label, the content's title and a link only while it can still be seen; plain SQL over `point_transactions`). The
@@ -563,18 +590,28 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   Members only, not on their own post, so own cards have two buttons; guests → sign in with `next` = the list; staff
   disabled), "Bình luận" / "Trả lời" (`#reply`: the post page scrolls to the box and focuses it) and "Chia sẻ" (share
   sheet on touch screens, else the link is copied; notices through `showSiteNotice`). A card still being scanned has no
-  action bar. On phones (≤ 560 px) cards run edge to edge. Each card of `GET /api/blogs` and `GET /api/questions` has
+  action bar. "Lưu" and "Báo cáo" sit in the "…" button at the top right of the card, as on Facebook (user decision
+  30/11/2026; `lib/post-menu.js`, also on the post page): "Lưu bài viết" / "Bỏ lưu bài viết" (own posts too) and
+  "Báo cáo bài viết" (not on one's own; "… câu hỏi" for questions), done in place: the report dialog (reasons read once
+  from `GET /api/blogs|questions/{id}`) is made by `reportPostDialog`; guests get sign-in links (`next` = the list),
+  staff disabled items; no "…" while the card is being scanned. The open menu is one element added to `<body>` (cards
+  clip what overflows), under its button, right edges lined up, upwards when the room below is short (phone tab bar
+  counted); ↑ ↓ Home End move, Escape / Tab close it and give the focus back to "…". On phones (≤ 560 px) cards run edge
+  to edge. Each card of `GET /api/blogs` and `GET /api/questions` has
   `media` (the post page's rule: scan PASSED and not deleted, files still scanned only on the viewer's own post, in
-  `blog_media.sort_order`; `BlogFeedRepository.mediaOf`) and `liked` (`likedBy`; false for guests and in "Bài nổi bật",
-  whose cards stay small). Photo grid `lib/post-media.js` (also on the post page, under the text): 1 photo across the
+  `blog_media.sort_order`; `BlogFeedRepository.mediaOf`), `liked` (`likedBy`) and `saved` (`savedBy`; both false for
+  guests and in "Bài nổi bật", whose cards stay small). Photo grid `lib/post-media.js` (also on the post page, under the text): 1 photo across the
   width at its own shape between 4:5 and 1.91:1, 2 side by side, 3–4 one big + the rest below, 5+ two above and three
   below with "+N"; a lone video plays in place; a tile opens a full-screen `<dialog>` viewer (arrows, ← →, swipe, Esc,
   "Xem bài viết" from a list). A post without these parts (the new page against a server not restarted since: the
   Home went blank with "Cannot read properties of undefined (reading 'map')" on 25/11) still draws, name and topic
   without links and no photos; the Home draws "Dành cho bạn" through `safely` (a drawing fault shows a short notice
   there, the rest of the Home stays) and shows only server messages, never a script error in English.
-  Tests: `FeedCardsFlowTest`, `src/test/js/feed-card.test.mjs`, `src/test/js/rich-text.test.mjs`.
+  Tests: `FeedCardsFlowTest`, `src/test/js/feed-card.test.mjs`, `src/test/js/post-menu.test.mjs`,
+  `src/test/js/rich-text.test.mjs`.
 - Post Detail (UC-10): `GET /api/blogs/{id}` (public) returns the post, media, comment tree and `viewer` flags.
+  "Lưu" and "Báo cáo" of the post are in the "…" at the top right of the post (the badge row), only while it is
+  PUBLISHED; the bar under the post keeps "Thích", "Bình luận" and the author's "Sửa" / "Xóa".
   Actions (signed-in role USER only, never on one's own content for like/report): `POST|DELETE
   /api/blogs/{id}/like|save`, `POST /api/blogs/{id}/comments` (`parentId` for replies), `POST /api/blogs/{id}/report`,
   `DELETE /api/blogs/{id}` (own post: hard delete, its points withdrawn), `POST|DELETE /api/comments/{id}/like`,
@@ -615,6 +652,29 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   `feature/notification/NotificationService`,
   `common/settings/SystemSettings`, `common/text/VietnameseText`. Media URLs = `app.media.public-base-url`
   (default `/media/`) + `media.storage_key`.
+- "Chủ đề blog" (UC-M09, Moderator; `ModeratorTopicController`, `ModeratorTopicService`, `ModeratorTopicRepository`,
+  `ModeratorTopicDtos`; page `/moderator/topics` = `pages/moderator/topics.html`, `mod-topics.js`, `mod-topics.css`).
+  `GET /api/moderator/blog-topics` → `{topics[{id, name, other, active, sortOrder, locked, posts, questions, linked,
+  members, usedBy}], nameMax, topicsPerPost}` in the Members' order, "Khác" last (posts / questions = published ones of
+  active accounts, linked = any status, members = active Members who chose it in "Chủ đề quan tâm"). `POST` `{name}`
+  (spaces tidied, invisible characters dropped, ≤ 60 characters with a letter or digit; "Chủ đề này đã có." when
+  `VietnameseText.squash` equals another's, "…đang ẩn…" for a hidden one; new = last before "Khác"), `PUT /{id}`
+  `{name}` (same checks, the same name changes nothing), `PUT /{id}/visibility` `{active}` (hidden = `is_active` false:
+  left out wherever Members choose, filter or read topics, links kept, "Hiện" brings it back; an author who edits such
+  a post saves it without the hidden topic, as the edit form offers active topics only), `PUT /order`
+  `{topicIds}` (every topic but "Khác", hidden ones too; any other list → 409 "Danh sách chủ đề vừa thay đổi…"),
+  `DELETE /{id}` (UC AF1: its posts and questions of any status carry "Khác" instead, once; the "Chủ đề quan tâm" rows
+  go by cascade; answers the numbers moved), `GET /other-posts?page=` (published posts and questions of active accounts
+  filed under "Khác", newest first, 10 a page, pages 0–199, a 200-character excerpt; the Moderator reads them to decide
+  on new topics). "Khác" (`is_other`) and "Cảnh báo lừa đảo" (`BlogWriteRepository.SCAM_WARNING_TOPIC`, found by name
+  for the Map's "!") cannot be renamed, hidden or deleted. `usedBy` names the features that find the topic by its name
+  ("Dành cho bạn" stages `HomeService.stageTopicNames()`, quests `app.quests.interest.blog-topics`): the rename form and
+  the delete dialog warn that they stop finding it. Activity log target BLOG_TOPIC (BLOG_TOPIC_CREATED, RENAMED, HIDDEN,
+  SHOWN, REORDERED, DELETED); a request that changes nothing logs nothing. Locks: every change locks all topic rows FOR
+  UPDATE (id order, READ COMMITTED); a post's save (`BlogWriteService` create and edit, `lockActiveTopics` before its
+  links are touched) and `InterestService.update` read their topics FOR SHARE, so a delete at that moment waits or
+  they answer "Có chủ đề không còn trong danh sách…" / 400 instead of a foreign-key 500. Tests: `ModeratorTopicFlowTest`
+  (own database `asvsj_topic_test`; delete + post + interest save at once), `ModeratorTopicServiceTest` (Mockito).
 
 ## Write Post (UC-11, feature/blog + feature/media)
 - Page `pages/blog-write.html` + `assets/js/pages/blog-write.js` (the same script serves `qa-ask.html`, see
@@ -837,8 +897,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
     này" → `/academic/phrases?edit=&case=`, "Không sai, bỏ qua" → KEEP. False reports are not counted yet (the
     Moderator queue will add that rule).
 - Header: the nav is compact between 861 and 1320 px, icons hide below 1100 px, and the logo's name hides between 861
-  and 960 px and below 361 px, so the header never scrolls sideways. A staff account's link to its own pages
-  (`.desk-link`) shows only its icon below 1500 px.
+  and 960 px and below 361 px, so the header never scrolls sideways.
 
 ## Nhiệm vụ hằng ngày and xu (feature/quest, feature/coin; V25)
 - Contract with the mobile app (JSON names fixed, the app codes against them): `WEB_DAILY_QUESTS_PROMPT.md` of the
@@ -992,11 +1051,22 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   (`deleted_at`): the event, its reviews and their photos are shown nowhere; open report cases of its reviews are
   closed ("Sự kiện đã bị xóa.", no points, no false reports, nobody notified). Create/update/delete go to the activity log
   (`EVENT_CREATED|UPDATED|DELETED`, target EVENT). The answer says whether the pin is on the map yet (30-day window).
-- Public: `GET /api/events?q=` (soonest first, accents ignored; the page groups Đang diễn ra / Trong 30 ngày tới / Sau
-  này / Đã diễn ra), `GET /api/events/pins?days=15|30` (located events happening now or starting within the window, for
+- Public: `GET /api/events?q=` (every event, soonest first, accents ignored; kept for other callers, the site search
+  uses `EventService.list`), `GET /api/events/page?q=&tab=&page=` (the list page, `EventService.page`: 12 a page
+  (`PAGE_SIZE`), `tab` UPCOMING = end date today or later, soonest start first, or PAST = ended, latest end first, any
+  case; without a valid `tab` UPCOMING when it holds a match, else PAST; `tabs` = both counts for `q`; a page past the
+  end answers the last one, negative → 0; `q` stripped and cut to 100), `GET /api/events/pins?days=15|30` (located events happening now or starting within the window, for
   the Map once it is built), `GET /api/events/{id}` (album of review photos, Moderator tip, reviews, viewer flags).
   State and days are Japan dates. Pages `/events` and `/events/{id}` (`pages/events.html`, `event-detail.html`); events
-  without a cover get a drawing from the prototype (`lib/fest-art.js`, picked by words in the title).
+  without a cover get a drawing from the prototype (`lib/fest-art.js`, picked by words in the title). `/events` (user
+  request 27/11/2026: paged, tidy): search box, then `.seg` buttons "Sắp diễn ra · n" / "Đã diễn ra · m" (equal halves
+  on phones), a summary line ("Ai đã đi vẫn viết review được." for past ones, "Đang xem 13–24." when paged), the cards
+  (Sắp diễn ra keeps the headings Đang diễn ra / Trong 30 ngày tới / Sau này for the cards of that page), then the
+  pager (`lib/pager.js`: first, last and two pages on each side, "…" never hides a single page; ≤ 560 px only ‹ Trang
+  2/5 ›; styles `.pager` in blog.css; Node test `pager.test.mjs`). Address `?q=&tab=upcoming|past&page=` (1-based;
+  `tab` only once the member picked one, a new search text goes back to the server's pick and page 1; Back/Forward
+  redraw). An empty group offers "Xem n sự kiện …" of the other; a page change scrolls to the buttons and focuses the
+  summary. Test `EventPageFlowTest`.
 - Event reviews (`EventReviewService`, `reviews` rows with `event_id` + `event_year` = year of the start date): Members
   only, once the event has started, one per user per year (409 otherwise; a review of this year removed by a Moderator
   holds the year until the purge: no write/edit button, `viewer.reviewRemoved`, 409 "Review năm … đã bị gỡ…"). Page `/events/{id}/review` writes the

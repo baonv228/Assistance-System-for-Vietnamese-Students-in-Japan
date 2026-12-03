@@ -36,7 +36,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * The Facebook-like cards of the Blog and Hỏi-Đáp lists ({@code GET /api/blogs}, {@code GET /api/questions}) carry the
  * photos and videos of each post by the rule of the post page (scan PASSED, not deleted; files still scanned only for
- * the post's own author, in the post's order) and whether the signed-in viewer likes it; so do the posts of "Dành cho
+ * the post's own author, in the post's order) and whether the signed-in viewer likes and saved it; so do the posts of "Dành cho
  * bạn" ({@code /api/me/home}, {@code /api/me/for-you}), drawn with the same cards. Runs against MySQL
  * ({@code asvsj_test}); every row is found through a word only this test uses.
  */
@@ -191,6 +191,55 @@ class FeedCardsFlowTest {
                 .isNotEqualTo(viewer));
     }
 
+    /** "Lưu bài viết" / "Bỏ lưu bài viết" in the "…" menu of every card reads {@code saved}. */
+    @Test
+    void cardsTellWhetherTheViewerSavedThem() throws Exception {
+        long post = blog("POST", "PUBLISHED");
+        long other = blog("POST", "PUBLISHED");
+        long question = blog("QA", "PUBLISHED");
+        String posts = "/api/blogs?size=30&q=" + word;
+        String questions = "/api/questions?size=30&q=" + word;
+        String forYou = "/api/me/for-you?q=" + word;
+
+        // Nothing saved yet: false for everyone, guests included
+        assertThat(card(body(get(posts)), post)).containsEntry("saved", false);
+        assertThat(card(body(get(posts).session(session(viewer, "USER"))), post)).containsEntry("saved", false);
+        assertThat(card(body(get(questions).session(session(viewer, "USER"))), question)).containsEntry("saved", false);
+        assertThat(card(body(get(forYou).session(session(viewer, "USER"))), post)).containsEntry("saved", false);
+
+        save("/api/blogs/" + post, viewer, true);
+        save("/api/questions/" + question, viewer, true);
+
+        // The member who saved them sees it on the Blog, Hỏi-Đáp and "Dành cho bạn" cards; the others stay false
+        String mine = body(get(posts).session(session(viewer, "USER")));
+        assertThat(card(mine, post)).containsEntry("saved", true);
+        assertThat(card(mine, other)).containsEntry("saved", false);
+        assertThat(card(body(get(questions).session(session(viewer, "USER"))), question)).containsEntry("saved", true);
+        String page = body(get(forYou).session(session(viewer, "USER")));
+        assertThat(card(page, post)).containsEntry("saved", true).containsEntry("engaged", true);
+        assertThat(card(page, other)).containsEntry("saved", false);
+        // ...never a guest or another account
+        assertThat(card(body(get(posts)), post)).containsEntry("saved", false);
+        assertThat(card(body(get(posts).session(session(author, "USER"))), post)).containsEntry("saved", false);
+        assertThat(card(body(get(questions)), question)).containsEntry("saved", false);
+
+        // The Home's five posts carry it too
+        String home = body(get("/api/me/home").session(session(viewer, "USER")));
+        List<Map<String, Object>> five = JsonPath.read(home, "$.data.forYou");
+        assertThat(five).isNotEmpty().allSatisfy(p -> assertThat(p).containsKey("saved"));
+
+        // An author may save their own post ("Đã lưu" in Tôi), and sees it on their card
+        save("/api/blogs/" + other, author, true);
+        assertThat(card(body(get(posts).session(session(author, "USER"))), other)).containsEntry("saved", true);
+
+        // "Bỏ lưu": false again
+        save("/api/blogs/" + post, viewer, false);
+        save("/api/questions/" + question, viewer, false);
+        assertThat(card(body(get(posts).session(session(viewer, "USER"))), post)).containsEntry("saved", false);
+        assertThat(card(body(get(questions).session(session(viewer, "USER"))), question)).containsEntry("saved", false);
+        assertThat(card(body(get(forYou).session(session(viewer, "USER"))), post)).containsEntry("saved", false);
+    }
+
     @Test
     void theBlogListLeavesQuestionsOutAndTheQuestionListLeavesPostsOut() throws Exception {
         long post = blog("POST", "PUBLISHED");
@@ -238,6 +287,13 @@ class FeedCardsFlowTest {
     private void like(String path, boolean on) throws Exception {
         MockHttpServletRequestBuilder request = on ? post(path + "/like") : delete(path + "/like");
         mvc.perform(request.session(session(viewer, "USER")).cookie(new Cookie("XSRF-TOKEN", CSRF))
+                        .header("X-XSRF-TOKEN", CSRF))
+                .andExpect(status().isOk());
+    }
+
+    private void save(String path, long userId, boolean on) throws Exception {
+        MockHttpServletRequestBuilder request = on ? post(path + "/save") : delete(path + "/save");
+        mvc.perform(request.session(session(userId, "USER")).cookie(new Cookie("XSRF-TOKEN", CSRF))
                         .header("X-XSRF-TOKEN", CSRF))
                 .andExpect(status().isOk());
     }

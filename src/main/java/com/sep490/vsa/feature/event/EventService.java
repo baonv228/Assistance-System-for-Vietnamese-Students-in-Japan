@@ -7,6 +7,7 @@ import com.sep490.vsa.feature.event.EventDtos.AlbumPhoto;
 import com.sep490.vsa.feature.event.EventDtos.Author;
 import com.sep490.vsa.feature.event.EventDtos.EventCard;
 import com.sep490.vsa.feature.event.EventDtos.EventDetail;
+import com.sep490.vsa.feature.event.EventDtos.EventPage;
 import com.sep490.vsa.feature.event.EventDtos.EventRequest;
 import com.sep490.vsa.feature.event.EventDtos.Media;
 import com.sep490.vsa.feature.event.EventDtos.ModEvent;
@@ -15,6 +16,7 @@ import com.sep490.vsa.feature.event.EventDtos.PlacePick;
 import com.sep490.vsa.feature.event.EventDtos.Reason;
 import com.sep490.vsa.feature.event.EventDtos.ReviewItem;
 import com.sep490.vsa.feature.event.EventDtos.Tag;
+import com.sep490.vsa.feature.event.EventDtos.TabCount;
 import com.sep490.vsa.feature.event.EventDtos.Viewer;
 import com.sep490.vsa.feature.event.EventRepository.EventRow;
 import com.sep490.vsa.feature.event.EventRepository.OwnRow;
@@ -60,6 +62,10 @@ public class EventService {
     static final int ALBUM_MAX = 12;
     /** The widest map window a user can pick ("30 ngày tới"). */
     static final int MAP_WINDOW_MAX = 30;
+    /** Cards a page of the list page (fills rows of 1, 2, 3 or 4 columns). */
+    static final int PAGE_SIZE = 12;
+    static final String TAB_UPCOMING = "UPCOMING";
+    static final String TAB_PAST = "PAST";
     private static final int PLACE_PICKS = 8;
 
     private final EventRepository repository;
@@ -88,13 +94,42 @@ public class EventService {
     /** Every event, soonest first; the page groups them (đang diễn ra, 30 ngày tới, sau này, đã diễn ra). */
     @Transactional(readOnly = true)
     public List<EventCard> list(String q) {
-        String keyword = EventRules.strip(q);
-        if (keyword != null && keyword.length() > 100) {
-            keyword = keyword.substring(0, 100);
-        }
+        String keyword = keyword(q);
         Map<Long, double[]> stats = repository.reviewStats();
         LocalDate today = today();
         return repository.events(keyword).stream().map(e -> card(e, stats.get(e.id()), today)).toList();
+    }
+
+    /**
+     * One page of the list page: the events still on or coming (tab UPCOMING, soonest first) or those over (PAST,
+     * latest end first), {@link #PAGE_SIZE} a page. {@code tab} is UPCOMING or PAST in any case; anything else picks
+     * UPCOMING when an event there matches {@code q}, else PAST. A page out of range answers the nearest one.
+     */
+    @Transactional(readOnly = true)
+    public EventPage page(String q, String tab, int page) {
+        String keyword = keyword(q);
+        LocalDate today = today();
+        long[] counts = repository.countByTab(keyword, today);
+        String shown = TAB_PAST.equalsIgnoreCase(tab) ? TAB_PAST
+                : TAB_UPCOMING.equalsIgnoreCase(tab) ? TAB_UPCOMING
+                : counts[0] > 0 || counts[1] == 0 ? TAB_UPCOMING : TAB_PAST;
+        boolean past = TAB_PAST.equals(shown);
+        long total = past ? counts[1] : counts[0];
+        int totalPages = (int) Math.max(1, (total + PAGE_SIZE - 1) / PAGE_SIZE);
+        int current = Math.max(0, Math.min(page, totalPages - 1));
+        List<EventRow> rows = total == 0 ? List.of()
+                : repository.eventPage(keyword, today, past, current * PAGE_SIZE, PAGE_SIZE);
+        Map<Long, double[]> stats = repository.reviewStats(rows.stream().map(EventRow::id).toList());
+        List<EventCard> items = rows.stream().map(e -> card(e, stats.get(e.id()), today)).toList();
+        return new EventPage(shown, keyword,
+                List.of(new TabCount(TAB_UPCOMING, counts[0]), new TabCount(TAB_PAST, counts[1])),
+                items, current, PAGE_SIZE, total, totalPages);
+    }
+
+    /** The search text of the list: stripped, null when blank, at most 100 characters. */
+    private static String keyword(String q) {
+        String keyword = EventRules.strip(q);
+        return keyword != null && keyword.length() > 100 ? keyword.substring(0, 100) : keyword;
     }
 
     /**

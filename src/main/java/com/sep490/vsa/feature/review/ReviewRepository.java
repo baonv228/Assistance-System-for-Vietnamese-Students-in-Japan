@@ -247,16 +247,19 @@ public class ReviewRepository {
                 VALUES (?, 'APPROVED', ?, JSON_OBJECT('via', 'AUTO'), ?)""", placeId, userId, at);
     }
 
-    /** The community pin, PENDING until a Moderator approves it (only its author sees it meanwhile). */
+    /**
+     * The community pin, PENDING until a Moderator approves it (only its author sees it meanwhile); {@code areaId}
+     * worked out before the transaction ({@code AreaService.areaIdAt}).
+     */
     public long insertPin(long userId, String nameVi, String nameJa, String nameEn, String categoryId, String address,
-                          double lat, double lng, Instant now) {
+                          double lat, double lng, Long areaId, Instant now) {
         KeyHolder key = new GeneratedKeyHolder();
         Timestamp at = Timestamp.from(now);
         jdbc.update(connection -> {
             PreparedStatement ps = connection.prepareStatement("""
-                    INSERT INTO places (name_vi, name_ja, name_en, category_id, address, lat, lng, source, status,
-                                        created_by, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, 'USER', 'PENDING', ?, ?, ?)""", Statement.RETURN_GENERATED_KEYS);
+                    INSERT INTO places (name_vi, name_ja, name_en, category_id, address, lat, lng, area_id, source,
+                                        status, created_by, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'USER', 'PENDING', ?, ?, ?)""", Statement.RETURN_GENERATED_KEYS);
             ps.setString(1, nameVi);
             ps.setString(2, nameJa);
             ps.setString(3, nameEn);
@@ -264,13 +267,13 @@ public class ReviewRepository {
             ps.setString(5, address);
             ps.setBigDecimal(6, java.math.BigDecimal.valueOf(lat).setScale(6, java.math.RoundingMode.HALF_UP));
             ps.setBigDecimal(7, java.math.BigDecimal.valueOf(lng).setScale(6, java.math.RoundingMode.HALF_UP));
-            ps.setLong(8, userId);
-            ps.setTimestamp(9, at);
+            ps.setObject(8, areaId, java.sql.Types.BIGINT);
+            ps.setLong(9, userId);
             ps.setTimestamp(10, at);
+            ps.setTimestamp(11, at);
             return ps;
         }, key);
         long id = key.getKey().longValue();
-        com.sep490.vsa.feature.area.AreaService.assignPlace(jdbc, id);
         jdbc.update("""
                 INSERT INTO place_history (place_id, action, actor_id, detail, created_at)
                 VALUES (?, 'CREATED', ?, JSON_OBJECT('source', 'USER', 'via', 'PIN'), ?)""", id, userId, at);
