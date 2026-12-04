@@ -8,6 +8,8 @@ logs/
 src/main/resources/application-local.properties
 .env
 .superpowers
+docs/superpowers
+docs/testing
 
 # Uploaded photos and videos (app.media.local-dir)
 uploads/
