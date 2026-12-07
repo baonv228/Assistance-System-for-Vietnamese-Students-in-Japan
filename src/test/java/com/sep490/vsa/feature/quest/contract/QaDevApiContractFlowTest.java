@@ -215,13 +215,17 @@ class QaDevApiContractFlowTest extends QaContractSupport {
             s.assertThat(learning).as("Chưa thuộc marks (REVIEW_LEARNING needs 5)").isGreaterThanOrEqualTo(5);
             s.assertThat(learned).as("Đã thuộc marks").isGreaterThanOrEqualTo(1);
             s.assertThat(none).as("entries never practised (LEARN_NEW 'new' needs 3)").isGreaterThanOrEqualTo(3);
-            for (String[] pair : new String[][]{{"LEARN_NEW", "REVIEW_LEARNING"}, {"TOPIC", "PHRASE_OF_DAY"}}) {
+            // The 2 quests of a day made since 30/11/2026, then the codes no longer offered (days made before)
+            for (String[] codes : new String[][]{{"LISTEN_PHRASES"}, {"LEARN_NEW", "REVIEW_LEARNING"},
+                    {"TOPIC", "PHRASE_OF_DAY"}}) {
+                String list = java.util.Arrays.stream(codes).map(c -> ",\"" + c + "\"")
+                        .collect(java.util.stream.Collectors.joining());
                 ResultActions put = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                         .put("/api/dev/quests/today").session(session(sample, "USER"))
                         .cookie(new jakarta.servlet.http.Cookie("XSRF-TOKEN", CSRF)).header("X-XSRF-TOKEN", CSRF)
                         .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
-                        .content("{\"codes\":[\"FLASH_REVIEW\",\"" + pair[0] + "\",\"" + pair[1] + "\"]}"));
-                s.assertThat(put.andReturn().getResponse().getStatus()).as("PUT " + String.join("+", pair) + "; body "
+                        .content("{\"codes\":[\"FLASH_REVIEW\"" + list + "]}"));
+                s.assertThat(put.andReturn().getResponse().getStatus()).as("PUT " + String.join("+", codes) + "; body "
                         + body(put)).isEqualTo(200);
             }
             s.assertAll();

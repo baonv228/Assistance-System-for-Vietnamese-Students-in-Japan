@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.test.context.TestPropertySource;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -84,11 +85,22 @@ class QaShapeContractFlowTest extends QaContractSupport {
         JsonNode flash = requireQuest(t, "FLASH_REVIEW");
         s.assertThat(flash.path("target").asInt()).as("FLASH target = min(10, 6 entries)").isEqualTo(6);
         s.assertThat(flash.path("title").asText()).isEqualTo("Ôn 6 thẻ ghi nhớ");
+        // Made now: FLASH_REVIEW holds its deck (30/11/2026), here the whole library
         s.assertThat(flash.path("description").asText())
-                .isEqualTo("Trả lời 6 thẻ khác nhau, Chưa thuộc hay Đã thuộc đều được.");
+                .isEqualTo("Trả lời 6 thẻ chọn cho bạn hôm nay, Chưa thuộc hay Đã thuộc đều được.");
         s.assertThat(actionOf(flash)).as("FLASH action")
                 .isEqualTo(Map.of("type", "PRACTICE", "by", "", "group", "", "groupName", "", "kind", "", "status", ""));
         isNullValue(s, "FLASH.phrase", flash.get("phrase"));
+        s.assertThat(flash.path("phrases").size()).as("FLASH.phrases").isEqualTo(6);
+        for (JsonNode p : flash.path("phrases")) {
+            exactKeys(s, "FLASH.phrases[]", p, QUEST_PHRASE_KEYS);
+            s.assertThat(lib).contains(p.path("id").asLong());
+            s.assertThat(p.path("done").asBoolean()).isFalse();
+        }
+        for (String code : new String[] {"TOPIC", "PHRASE_OF_DAY"}) {
+            s.assertThat(requireQuest(t, code).get("phrases").isArray()).as(code + ".phrases is a list").isTrue();
+            s.assertThat(requireQuest(t, code).get("phrases").size()).as(code + ".phrases").isZero();
+        }
 
         JsonNode topic = requireQuest(t, "TOPIC");
         s.assertThat(topic.path("target").asInt()).isEqualTo(5);
@@ -161,7 +173,90 @@ class QaShapeContractFlowTest extends QaContractSupport {
         s.assertAll();
     }
 
-    /** 5.1 for a day of FLASH_REVIEW + LEARN_NEW + REVIEW_LEARNING. */
+    /**
+     * QUEST_DAILY_DECK.md 5.1 for a day made since 30/11/2026: FLASH_REVIEW with its deck of 10 and LISTEN_PHRASES
+     * with its 3 phrases, {@code phrases} in the order kept, {@code done}, the old {@code phrase}; the Home's total 2.
+     */
+    @Test
+    void todayOfANewDayHasTheDeckShape() throws Exception {
+        LocalDate day = freshDay();
+        long m = member();
+        List<Long> lib = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            lib.add(phrase("konbini", "PHRASE"));
+        }
+        for (int i = 0; i < 8; i++) {
+            lib.add(phrase("station", "VOCAB"));
+        }
+        isolateLibrary();
+
+        JsonNode home = ok(getAs(m, "/api/me/home")).path("quests");
+        JsonNode t = today(m);
+
+        SoftAssertions s = new SoftAssertions();
+        s.assertThat(home.path("generated").asBoolean()).isFalse();
+        s.assertThat(home.path("total").asInt()).as("home.quests.total before the day is made").isEqualTo(2);
+        exactKeys(s, "today", t, TODAY_KEYS);
+        s.assertThat(t.path("date").asText()).isEqualTo(day.toString());
+        s.assertThat(codes(t.path("quests"))).containsExactly("FLASH_REVIEW", "LISTEN_PHRASES");
+        int i = 0;
+        for (JsonNode q : t.path("quests")) {
+            String p = "quests[" + i++ + "]";
+            exactKeys(s, p, q, QUEST_KEYS);
+            isNullValue(s, p + ".reason", q.get("reason"));
+            s.assertThat(q.get("phrases").isArray()).as(p + ".phrases is a list").isTrue();
+            List<Long> kept = new ArrayList<>();
+            JsonNode params = JSON.readTree(jdbc.queryForObject("SELECT params FROM user_daily_quests WHERE id = ?",
+                    String.class, q.path("id").asLong()));
+            params.path("phraseIds").forEach(id -> kept.add(id.asLong()));
+            List<Long> shown = new ArrayList<>();
+            for (JsonNode e : q.path("phrases")) {
+                exactKeys(s, p + ".phrases[]", e, QUEST_PHRASE_KEYS);
+                isInt(s, p + ".phrases[].id", e.get("id"));
+                isText(s, p + ".phrases[].japanese", e.get("japanese"));
+                isText(s, p + ".phrases[].romaji", e.get("romaji"));
+                isText(s, p + ".phrases[].meaningVi", e.get("meaningVi"));
+                isBool(s, p + ".phrases[].done", e.get("done"));
+                shown.add(e.path("id").asLong());
+            }
+            s.assertThat(shown).as(p + ".phrases in the order of params.phraseIds").isEqualTo(kept);
+            s.assertThat(shown).as(p + ".phrases").hasSize(q.path("target").asInt()).isSubsetOf(lib);
+        }
+        JsonNode flash = requireQuest(t, "FLASH_REVIEW");
+        s.assertThat(flash.path("title").asText()).isEqualTo("Ôn 10 thẻ ghi nhớ");
+        s.assertThat(flash.path("description").asText())
+                .isEqualTo("Trả lời 10 thẻ chọn cho bạn hôm nay, Chưa thuộc hay Đã thuộc đều được.");
+        s.assertThat(actionOf(flash)).isEqualTo(Map.of("type", "PRACTICE", "by", "", "group", "", "groupName", "",
+                "kind", "", "status", ""));
+        isNullValue(s, "FLASH.phrase", flash.get("phrase"));
+        JsonNode listen = requireQuest(t, "LISTEN_PHRASES");
+        s.assertThat(listen.path("target").asInt()).isEqualTo(3);
+        s.assertThat(listen.path("title").asText()).isEqualTo("Nghe 3 câu tiếng Nhật");
+        s.assertThat(listen.path("description").asText()).isEqualTo("Bấm Nghe ở từng câu, mỗi câu một lần.");
+        s.assertThat(actionOf(listen)).isEqualTo(Map.of("type", "LISTEN", "by", "", "group", "", "groupName", "",
+                "kind", "", "status", ""));
+        exactKeys(s, "LISTEN_PHRASES.phrase", listen.get("phrase"), "id", "japanese", "romaji", "meaningVi");
+        s.assertThat(listen.path("phrase").path("id").asLong()).as("the first phrase not counted")
+                .isEqualTo(listen.path("phrases").path(0).path("id").asLong());
+        s.assertThat(listen.path("phrases").path(0).path("japanese").asText())
+                .isEqualTo(listen.path("phrase").path("japanese").asText());
+        s.assertAll();
+
+        long second = listen.path("phrases").path(1).path("id").asLong();
+        clock.advance(GAP);
+        JsonNode change = listen(m, second);
+        JsonNode after = requireQuest(today(m), "LISTEN_PHRASES");
+        SoftAssertions s2 = new SoftAssertions();
+        questChangeShape(s2, "event", change);
+        s2.assertThat(after.path("progress").asInt()).isEqualTo(1);
+        s2.assertThat(after.path("phrases").path(1).path("done").asBoolean()).isTrue();
+        s2.assertThat(after.path("phrases").path(0).path("done").asBoolean()).isFalse();
+        s2.assertThat(after.path("phrase").path("id").asLong()).as("still the first, not counted yet")
+                .isEqualTo(after.path("phrases").path(0).path("id").asLong());
+        s2.assertAll();
+    }
+
+    /** 5.1 for a day of FLASH_REVIEW + LEARN_NEW + REVIEW_LEARNING (the rotation of before, see vocabLibrary). */
     @Test
     void todayOfALearnAndReviewDayHasTheContractActions() throws Exception {
         freshDay();

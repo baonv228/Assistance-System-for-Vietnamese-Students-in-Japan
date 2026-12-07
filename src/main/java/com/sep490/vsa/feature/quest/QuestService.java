@@ -17,6 +17,7 @@ import com.sep490.vsa.feature.quest.QuestDtos.PhraseRef;
 import com.sep490.vsa.feature.quest.QuestDtos.InterestRef;
 import com.sep490.vsa.feature.quest.QuestDtos.Quest;
 import com.sep490.vsa.feature.quest.QuestDtos.QuestChange;
+import com.sep490.vsa.feature.quest.QuestDtos.QuestPhrase;
 import com.sep490.vsa.feature.quest.QuestDtos.Reason;
 import com.sep490.vsa.feature.quest.QuestDtos.Streak;
 import com.sep490.vsa.feature.quest.QuestDtos.StreakBrief;
@@ -42,15 +43,18 @@ import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 /**
  * "Nhiệm vụ hằng ngày" of "Nhật ngữ" (contract WEB_DAILY_QUESTS_PROMPT.md, sections 3 and 5): every Japan day an active
- * Member (role USER) gets a few small study quests, made on first need ({@link QuestGenerator}); flash card answers
- * ({@code POST /api/phrases/{id}/flash}, through {@link #recordFlash}) and events ({@code LISTEN} of the phrase of the
- * day) move them; a completed quest pays xu at once ({@link CoinLedger}, never rank points), and so does a day with
- * every quest done (bonus, a streak milestone every {@code streak-every} days).
+ * Member (role USER) gets a few small study quests, made on first need ({@link QuestGenerator}; since 30/11/2026 two:
+ * "Ôn 10 thẻ ghi nhớ" and "Nghe 3 câu tiếng Nhật", their entries chosen from the Member's interests); flash card
+ * answers ({@code POST /api/phrases/{id}/flash}, through {@link #recordFlash}) and events ({@code LISTEN} of a phrase)
+ * move them; a completed quest pays xu at once ({@link CoinLedger}, never rank points), and so does a day with every
+ * quest done (bonus, a streak milestone every {@code streak-every} days).
  * <ul>
  *   <li><b>Counting</b>: each entry once per quest (key of {@code user_quest_items}); an answer given less than
  *       {@code min-answer-interval-ms} after the Member's previous one is kept as a mark but counts for nothing
@@ -172,9 +176,10 @@ public class QuestService {
     // ---------------------------------------------------------------- POST /api/me/quests/events
 
     /**
-     * An event the server cannot see by itself (contract 5.3): {@code LISTEN} with the phrase listened to. The phrase
-     * of the day completes PHRASE_OF_DAY; another phrase, a quest done already or a day without that quest change
-     * nothing (200). At most {@code events-per-minute} calls a minute per Member (429).
+     * An event the server cannot see by itself (contract 5.3): {@code LISTEN} with the phrase listened to. One of the
+     * day's phrases of LISTEN_PHRASES counts for it (each once); on a day made before 30/11/2026 the phrase of the day
+     * completes PHRASE_OF_DAY. Another phrase, one counted already, a quest done already or a day without such a quest
+     * change nothing (200). At most {@code events-per-minute} calls a minute per Member (429).
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public QuestChange event(AppUserPrincipal me, EventRequest request) {
@@ -368,16 +373,35 @@ public class QuestService {
         Action action = rule == null ? Action.practice("", "", "", "", "")
                 : row.completed() ? rule.action(row.target(), row.params())
                 : rule.actionNow(userId, row.target(), row.progress(), row.params());
-        Long phraseId = rule == null ? null : rule.phraseId(row.params());
+        List<QuestPhrase> phrases = phrases(row);
+        Long phraseId = rule == null ? null : rule.phraseId(row.params(), phrases);
         PhraseRef phrase = phraseId == null ? null : repository.phrase(phraseId).orElse(null);
         return new Quest(row.id(), row.code(), row.title(), description, row.target(), row.progress(),
                 row.completed() ? row.coins() : settings.getCoinsPerQuest(), row.completed(), row.completedAt(),
-                action, phrase, reason(row.params()));
+                action, phrase, reason(row.params()), phrases);
     }
 
     /**
-     * Why the quest is about its group, as kept when the day was made ({@link QuestGenerator#REASON}); null for a
-     * quest that is not personal and for rows made before reasons existed.
+     * The entries chosen for the quest when its day was made ({@code params.phraseIds}), in that order, the deleted
+     * ones left out (they cannot be counted any more), each {@code done} once it counted for this quest (the same
+     * {@code user_quest_items} rows that keep it from counting twice); empty for a quest without entries of its own.
+     */
+    private List<QuestPhrase> phrases(QuestRow row) {
+        List<Long> deck = QuestRule.deck(row.params());
+        if (deck.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, PhraseRef> shown = repository.libraryPhrases(deck);
+        Set<Long> counted = repository.countedItems(row.id());
+        return deck.stream().map(shown::get).filter(Objects::nonNull)
+                .map(p -> new QuestPhrase(p.id(), p.japanese(), p.romaji(), p.meaningVi(), counted.contains(p.id())))
+                .toList();
+    }
+
+    /**
+     * Why the quest is about its group or holds its entries, as kept when the day was made
+     * ({@link QuestGenerator#REASON}; the detail of a deck names every interest that gave entries); null for a quest
+     * that is not personal and for rows made before reasons existed.
      */
     static Reason reason(Map<String, Object> params) {
         String code = QuestRule.textParam(params, QuestGenerator.REASON);

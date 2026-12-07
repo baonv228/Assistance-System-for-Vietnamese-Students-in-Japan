@@ -3,6 +3,7 @@ package com.sep490.vsa.feature.quest;
 import com.sep490.vsa.common.security.AppUserPrincipal;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -86,14 +87,49 @@ public abstract class QuestTestSupport {
     @Autowired
     protected PlatformTransactionManager transactionManager;
 
+    @Autowired
+    private QuestSettings questSettings;
+
+    /**
+     * The rotating quests offered from 23/11 to 30/11/2026: 2 a day of these, next to FLASH_REVIEW. Since 30/11/2026 a
+     * new day is FLASH_REVIEW + LISTEN_PHRASES ({@code app.quests.rotating=LISTEN_PHRASES}, one a day).
+     */
+    protected static final List<String> OLD_ROTATING = List.of("LEARN_NEW", "REVIEW_LEARNING", "PHRASE_OF_DAY");
+
     private final List<Long> users = new ArrayList<>();
     private final List<Long> phrases = new ArrayList<>();
     private final List<String> topics = new ArrayList<>();
     private final List<Long> hidden = new ArrayList<>();
     private Long writer;
+    private List<String> keptRotating;
+    private int keptRotatingPerDay;
+
+    @BeforeEach
+    void keepRotation() {
+        keptRotating = new ArrayList<>(questSettings.getRotating());
+        keptRotatingPerDay = questSettings.getRotatingPerDay();
+    }
+
+    /**
+     * Offers the rotation of before 30/11/2026 for this test only (put back afterwards): 2 rotating quests a day out of
+     * {@code rotating}. The tests of that rotation (LEARN_NEW, REVIEW_LEARNING, PHRASE_OF_DAY, TOPIC and the interests
+     * they follow) keep checking it: its code still runs on whatever the settings list, and the days it made still
+     * count. FLASH_REVIEW still gets its deck, as on every day made now.
+     */
+    protected void offerRotation(List<String> rotating) {
+        questSettings.setRotating(new ArrayList<>(rotating));
+        questSettings.setRotatingPerDay(2);
+    }
+
+    /** {@link #offerRotation} of LEARN_NEW, REVIEW_LEARNING and PHRASE_OF_DAY (23/11 to 30/11/2026). */
+    protected void offerOldRotation() {
+        offerRotation(OLD_ROTATING);
+    }
 
     @AfterEach
     void cleanUpQuestFixtures() {
+        questSettings.setRotating(keptRotating);
+        questSettings.setRotatingPerDay(keptRotatingPerDay);
         if (!hidden.isEmpty()) {
             for (long id : hidden) {
                 jdbc.update("UPDATE phrases SET deleted_at = NULL WHERE id = ?", id);

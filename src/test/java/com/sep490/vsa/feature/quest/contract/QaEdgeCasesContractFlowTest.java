@@ -24,12 +24,14 @@ class QaEdgeCasesContractFlowTest extends QaContractSupport {
     // ------------------------------------------------------------ TOPIC no longer offered (23/11/2026)
 
     /**
-     * The day of {@link #payLibrary} without offering TOPIC again: only TOPIC was possible among the rotating quests,
-     * and it is not given any more, so the day is FLASH_REVIEW + PHRASE_OF_DAY, on every day.
+     * The day of {@link #payLibrary} with the rotation of 23/11 to 30/11/2026 ({@link #offerOldRotation}), TOPIC not
+     * offered again: only TOPIC was possible among the rotating quests, and it is not given any more, so the day is
+     * FLASH_REVIEW + PHRASE_OF_DAY, on every day.
      */
     @Test
     void topicIsNoLongerGivenEvenWhenItIsTheOnlyRotatingQuestPossible() throws Exception {
         LocalDate day = freshDay();
+        offerOldRotation();
         long m = member();
         List<Long> ids = new ArrayList<>();
         for (int i = 0; i < 6; i++) {
@@ -140,10 +142,14 @@ class QaEdgeCasesContractFlowTest extends QaContractSupport {
 
     // ------------------------------------------------------------ 3.2 rotation
 
-    /** "ưu tiên khác bộ của hôm qua": with all 3 rotating quests feasible, today's pair differs from yesterday's. */
+    /**
+     * "ưu tiên khác bộ của hôm qua": with all 3 rotating quests feasible, today's pair differs from yesterday's (the
+     * rotation of 23/11 to 30/11/2026, offered again for the test).
+     */
     @Test
     void theRotatingPairDiffersFromYesterdaysWhenPossible() throws Exception {
         LocalDate day = freshDay();
+        offerOldRotation();
         long[] members = new long[8];
         for (int i = 0; i < members.length; i++) {
             members[i] = member();
@@ -181,10 +187,14 @@ class QaEdgeCasesContractFlowTest extends QaContractSupport {
         s.assertAll();
     }
 
-    /** "ổn định theo (người dùng, ngày) (ví dụ random có seed)": made again from the same state, the same pair. */
+    /**
+     * "ổn định theo (người dùng, ngày) (ví dụ random có seed)": made again from the same state, the same pair (the
+     * rotation of 23/11 to 30/11/2026, offered again for the test).
+     */
     @Test
     void theRotatingChoiceIsStableForAMemberAndADay() throws Exception {
         LocalDate day = freshDay();
+        offerOldRotation();
         long[] members = {member(), member(), member()};
         List<Long> lib = new ArrayList<>();
         for (int i = 0; i < 6; i++) {
@@ -216,9 +226,28 @@ class QaEdgeCasesContractFlowTest extends QaContractSupport {
         phrase("konbini", "PHRASE");
         isolateLibrary();
         playThroughActions(m, true);
+        assertThat(codes(today(m).path("quests"))).containsExactly("FLASH_REVIEW", "LISTEN_PHRASES");
     }
 
-    /** Two words, one "Chưa thuộc", one never practised. */
+    /**
+     * Two words, one "Chưa thuộc", one never practised, on a day made now (FLASH_REVIEW + LISTEN_PHRASES, 2 each):
+     * an app of before {@code quests[].phrases} finishes LISTEN_PHRASES through {@code phrase}, one after the other.
+     */
+    @Test
+    void aTwoWordLibraryOfNowGivesOnlyQuestsItsActionsCanFinish() throws Exception {
+        freshDay();
+        long m = member();
+        long learning = phrase("konbini", "VOCAB");
+        phrase("konbini", "VOCAB");
+        isolateLibrary();
+        mark(m, learning, false);
+        JsonNode t = today(m);
+        assertThat(codes(t.path("quests"))).containsExactly("FLASH_REVIEW", "LISTEN_PHRASES");
+        assertThat(requireQuest(t, "LISTEN_PHRASES").path("target").asInt()).isEqualTo(2);
+        playThroughActions(m, false);
+    }
+
+    /** Two words, one "Chưa thuộc", one never practised (the rotation of 23/11 to 30/11/2026, see vocabLibrary). */
     @Test
     void aTwoWordLibraryGivesOnlyQuestsItsActionsCanFinish() throws Exception {
         freshDay();
@@ -257,6 +286,7 @@ class QaEdgeCasesContractFlowTest extends QaContractSupport {
     @Test
     void learnNewStaysReachableAfterTheMemberAnsweredChuaThuocInFlashReview() throws Exception {
         freshDay();
+        offerOldRotation();
         long m = member();
         List<Long> lib = new ArrayList<>();
         for (int i = 0; i < 10; i++) {
@@ -277,7 +307,11 @@ class QaEdgeCasesContractFlowTest extends QaContractSupport {
                 + "); every entry is Chưa thuộc and none was counted for LEARN_NEW").isGreaterThanOrEqualTo(3);
     }
 
-    /** Plays the day as the app: each quest in turn, re-reading GET today, answering the cards its action selects. */
+    /**
+     * Plays the day as the app of before {@code quests[].phrases}: each quest in turn, re-reading GET today, answering
+     * the cards its action selects; a LISTEN quest by listening to its {@code phrase}, read again after each one
+     * (LISTEN_PHRASES gives the next phrase not counted yet).
+     */
     private void playThroughActions(long m, boolean learned) throws Exception {
         JsonNode t = today(m);
         SoftAssertions s = new SoftAssertions();
@@ -289,8 +323,11 @@ class QaEdgeCasesContractFlowTest extends QaContractSupport {
                 continue;
             }
             if ("LISTEN".equals(q.path("action").path("type").asText())) {
-                clock.advance(GAP);
-                listen(m, q.path("phrase").path("id").asLong());
+                for (int i = 0; i < q.path("target").asInt() && !q.path("completed").asBoolean(); i++) {
+                    clock.advance(GAP);
+                    listen(m, q.path("phrase").path("id").asLong());
+                    q = requireQuest(today(m), code);
+                }
             } else {
                 for (long card : cardsFor(m, q.path("action"))) {
                     answer(m, card, learned);
@@ -348,6 +385,7 @@ class QaEdgeCasesContractFlowTest extends QaContractSupport {
     @Test
     void thePhraseOfTheDayIsAPhraseAndTheSameForEveryone() throws Exception {
         freshDay();
+        offerOldRotation();                                     // PHRASE_OF_DAY: days made before 30/11/2026
         long a = member();
         long b = member();
         long only = phrase("konbini", "PHRASE", "pay");
@@ -641,14 +679,22 @@ class QaEdgeCasesContractFlowTest extends QaContractSupport {
     void withoutAnyPhraseTheHomesStillAnswerWithoutPhrase() throws Exception {
         freshDay();
         long m = member();
-        vocabLibrary(5, 4, 1, m);
+        List<Long> words = new ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            words.add(phrase("konbini", "VOCAB"));
+        }
+        isolateLibrary();
         SoftAssertions s = new SoftAssertions();
         JsonNode guest = ok(guestGet("/api/home"));
         s.assertThat(guest.has("phrase")).isTrue();
         s.assertThat(guest.path("phrase").isNull()).as("no kind PHRASE: no phrase of the day").isTrue();
         JsonNode home = ok(getAs(m, "/api/me/home"));
         s.assertThat(home.path("phrase").isNull()).isTrue();
-        s.assertThat(home.path("quests").path("total").asInt()).isEqualTo(3);
+        s.assertThat(home.path("quests").path("total").asInt()).as("FLASH_REVIEW + LISTEN_PHRASES").isEqualTo(2);
+        // Words only: LISTEN_PHRASES still has 3 entries to listen to (words, as no sentence is left)
+        JsonNode listen = requireQuest(today(m), "LISTEN_PHRASES");
+        s.assertThat(listen.path("target").asInt()).isEqualTo(3);
+        listen.path("phrases").forEach(p -> s.assertThat(words).contains(p.path("id").asLong()));
         s.assertAll();
     }
 

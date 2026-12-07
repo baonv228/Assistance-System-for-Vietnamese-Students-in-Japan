@@ -42,7 +42,16 @@ class QaCountingContractFlowTest extends QaContractSupport {
         JsonNode again = today(m);
 
         SoftAssertions s = new SoftAssertions();
-        s.assertThat(again.path("quests")).as("same quests (ids, targets, titles) all day").isEqualTo(first.path("quests"));
+        s.assertThat(withoutPhrases(again)).as("same quests (ids, targets, titles) all day")
+                .isEqualTo(withoutPhrases(first));
+        // The deck stays too (6 entries, the target); only the deleted entries leave the list shown (30/11/2026)
+        List<Long> deck = new ArrayList<>();
+        requireQuest(first, "FLASH_REVIEW").path("phrases").forEach(p -> deck.add(p.path("id").asLong()));
+        List<Long> shown = new ArrayList<>();
+        requireQuest(again, "FLASH_REVIEW").path("phrases").forEach(p -> shown.add(p.path("id").asLong()));
+        s.assertThat(deck).containsExactlyInAnyOrderElementsOf(lib);
+        s.assertThat(shown).isEqualTo(deck.stream().filter(id -> !id.equals(lib.get(0)) && !id.equals(lib.get(1)))
+                .toList());
         s.assertThat(count("SELECT COUNT(*) FROM user_daily_quests WHERE user_id = ? AND quest_date = ?", m,
                 day.toString())).isEqualTo(3);
 
@@ -219,6 +228,8 @@ class QaCountingContractFlowTest extends QaContractSupport {
         long other = phrase("konbini", "PHRASE");
         mark(m, other, true);
         today(m);
+        // A day holding TOPIC was made before decks: its FLASH_REVIEW counts any of the 12 entries
+        flashReviewMadeBeforeDecks(m);
 
         SoftAssertions s = new SoftAssertions();
         JsonNode t0 = today(m);

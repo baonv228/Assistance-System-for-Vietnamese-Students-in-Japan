@@ -23,14 +23,17 @@ public class QuestSettings {
     /** The quest every Member gets every day, listed first. */
     private String fixed = "FLASH_REVIEW";
     /**
-     * The quests the day's others are chosen from. TOPIC is not offered any more (23/11/2026): its rule stays for the
-     * days made before and the test-only API.
+     * The quests the day's others are chosen from: since 30/11/2026 only LISTEN_PHRASES, so a day is "Ôn 10 thẻ ghi
+     * nhớ" + "Nghe 3 câu tiếng Nhật" (QUEST_DAILY_DECK.md). LEARN_NEW, REVIEW_LEARNING, PHRASE_OF_DAY (and TOPIC, not
+     * offered since 23/11/2026) are not offered any more: their rules stay for the days made before and the test-only
+     * API.
      */
-    private List<String> rotating = new ArrayList<>(List.of("LEARN_NEW", "REVIEW_LEARNING", "PHRASE_OF_DAY"));
-    private int rotatingPerDay = 2;
-    /** Default target of each quest code. */
+    private List<String> rotating = new ArrayList<>(List.of("LISTEN_PHRASES"));
+    private int rotatingPerDay = 1;
+    /** Default target of each quest code (the codes no longer offered keep theirs for the test-only API). */
     private Map<String, Integer> target = new LinkedHashMap<>(Map.of(
-            "FLASH_REVIEW", 10, "LEARN_NEW", 3, "REVIEW_LEARNING", 5, "TOPIC", 5, "PHRASE_OF_DAY", 1));
+            "FLASH_REVIEW", 10, "LISTEN_PHRASES", 3, "LEARN_NEW", 3, "REVIEW_LEARNING", 5, "TOPIC", 5,
+            "PHRASE_OF_DAY", 1));
     private int coinsPerQuest = 10;
     private int bonusCoins = 20;
     /** Xu of quests + the all-done bonus in one day, at most. */

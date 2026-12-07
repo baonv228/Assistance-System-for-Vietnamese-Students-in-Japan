@@ -1,11 +1,15 @@
 package com.sep490.vsa.feature.quest;
 
 import com.sep490.vsa.feature.quest.QuestDtos.Action;
+import com.sep490.vsa.feature.quest.QuestDtos.QuestPhrase;
 import com.sep490.vsa.feature.quest.QuestRepository.GroupStat;
 
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * One kind of daily quest ({@code user_daily_quests.code}): whether the Member can do it today and with how many
@@ -60,6 +64,41 @@ public interface QuestRule {
     }
 
     /**
+     * {@link #phraseId(Map)} for a quest with entries of its own ({@code quests[].phrases}: {@code deck} as shown, the
+     * deleted ones left out, each with whether it counted already).
+     */
+    default Long phraseId(Map<String, Object> params, List<QuestPhrase> deck) {
+        return phraseId(params);
+    }
+
+    /** Params key of the entries chosen for a quest when its day was made (FLASH_REVIEW, LISTEN_PHRASES). */
+    String PHRASE_IDS = "phraseIds";
+
+    /**
+     * Whether the quest has entries of its own, chosen when the day was made ({@code params.phraseIds},
+     * QUEST_DAILY_DECK.md, 30/11/2026). Rows made before hold none.
+     */
+    static boolean hasDeck(Map<String, Object> params) {
+        return params != null && params.get(PHRASE_IDS) instanceof List<?>;
+    }
+
+    /** The entries chosen for the quest ({@code params.phraseIds}), in their order, without repeats; empty for none. */
+    static List<Long> deck(Map<String, Object> params) {
+        if (!hasDeck(params)) {
+            return List.of();
+        }
+        Set<Long> ids = new LinkedHashSet<>();
+        for (Object value : (List<?>) params.get(PHRASE_IDS)) {
+            if (value instanceof Number number) {
+                ids.add(number.longValue());
+            } else if (value instanceof String text && text.matches("\\d{1,18}")) {
+                ids.add(Long.parseLong(text));
+            }
+        }
+        return List.copyOf(ids);
+    }
+
+    /**
      * Whether the quest can be about one "Luyện tập" group ({@link QuestGroup}: a learning topic or a place category),
      * e.g. one the Member is interested in. Such a quest then only counts the entries of that group.
      */
@@ -109,7 +148,7 @@ public interface QuestRule {
     record Answer(long userId, long phraseId, boolean learned, boolean wasLearning, boolean wasLearned) {
     }
 
-    /** An event the server cannot see by itself, e.g. {@code LISTEN} of the phrase of the day. */
+    /** An event the server cannot see by itself: {@code LISTEN} of a phrase (of LISTEN_PHRASES, or of the day). */
     record Event(String type, long phraseId) {
     }
 

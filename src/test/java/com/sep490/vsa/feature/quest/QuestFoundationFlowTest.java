@@ -14,6 +14,7 @@ import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.YearMonth;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -41,11 +42,19 @@ class QuestFoundationFlowTest extends QuestTestSupport {
     void settingsAreReadAsWrittenInApplicationProperties() {
         assertThat(settings.zoneId().getId()).isEqualTo("Asia/Tokyo");
         assertThat(settings.getFixed()).isEqualTo("FLASH_REVIEW");
-        // TOPIC is not offered any more (23/11/2026), in the file and in the class's own default
-        assertThat(settings.getRotating()).containsExactly("LEARN_NEW", "REVIEW_LEARNING", "PHRASE_OF_DAY");
-        assertThat(new QuestSettings().getRotating()).containsExactly("LEARN_NEW", "REVIEW_LEARNING", "PHRASE_OF_DAY");
-        assertThat(settings.questsPerDay()).isEqualTo(3);
+        // Two quests a day since 30/11/2026 (QUEST_DAILY_DECK.md), in the file and in the class's own default
+        assertThat(settings.getRotating()).containsExactly("LISTEN_PHRASES");
+        assertThat(settings.getRotatingPerDay()).isEqualTo(1);
+        assertThat(settings.questsPerDay()).isEqualTo(2);
+        QuestSettings defaults = new QuestSettings();
+        assertThat(defaults.getFixed()).isEqualTo("FLASH_REVIEW");
+        assertThat(defaults.getRotating()).containsExactly("LISTEN_PHRASES");
+        assertThat(defaults.questsPerDay()).isEqualTo(2);
+        assertThat(defaults.getTarget()).as("the codes no longer offered keep their targets")
+                .isEqualTo(Map.of("FLASH_REVIEW", 10, "LISTEN_PHRASES", 3, "LEARN_NEW", 3, "REVIEW_LEARNING", 5,
+                        "TOPIC", 5, "PHRASE_OF_DAY", 1));
         assertThat(settings.targetOf("FLASH_REVIEW")).isEqualTo(10);
+        assertThat(settings.targetOf("LISTEN_PHRASES")).isEqualTo(3);
         assertThat(settings.targetOf("LEARN_NEW")).isEqualTo(3);
         assertThat(settings.targetOf("REVIEW_LEARNING")).isEqualTo(5);
         assertThat(settings.targetOf("TOPIC")).isEqualTo(5);
