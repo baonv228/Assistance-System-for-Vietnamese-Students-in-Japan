@@ -249,7 +249,7 @@ class QuestEventsFlowTest extends QuestFlowSupport {
         HomeQuests before = quests.homeSummary(user);
         assertThat(before.generated()).isFalse();
         assertThat(before.done()).isZero();
-        assertThat(before.total()).isEqualTo(3);
+        assertThat(before.total()).as("FLASH_REVIEW + LISTEN_PHRASES since 30/11/2026").isEqualTo(2);
         assertThat(before.bonusDone()).isFalse();
         assertThat(before.streak()).isEqualTo(2);
         assertThat(before.todayDone()).isFalse();

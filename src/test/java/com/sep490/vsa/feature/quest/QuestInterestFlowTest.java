@@ -225,6 +225,7 @@ class QuestInterestFlowTest extends QuestFlowSupport {
 
     @Test
     void onlyInterestsTheLibraryCanFollowAreListedTheThreeStrongestFirst() throws Exception {
+        offerOldRotation();                                          // groups need 3 entries while LEARN_NEW… rotate
         long m = member();
         String gone = topic("Gone");
         List<Long> goneEntries = phrases(1, gone);
@@ -391,7 +392,9 @@ class QuestInterestFlowTest extends QuestFlowSupport {
 
         JsonNode t = force(m, "FLASH_REVIEW", "TOPIC", "LEARN_NEW", "REVIEW_LEARNING");
 
+        // Codes no longer offered: a day as made before decks (30/11/2026), FLASH_REVIEW the same for all
         assertThat(reason(quest(t, "FLASH_REVIEW"))).as("the fixed quest stays the same for all").isNull();
+        assertThat(quest(t, "FLASH_REVIEW").path("phrases")).isEmpty();
         for (String code : List.of("TOPIC", "LEARN_NEW", "REVIEW_LEARNING")) {
             assertThat(reason(quest(t, code))).as(code).containsExactly("INTEREST", "Chủ đề bạn quan tâm", yTe.name());
             assertThat(action(quest(t, code)).subList(1, 4)).as(code).containsExactly("topic", mine, "Khám bệnh");
@@ -462,7 +465,7 @@ class QuestInterestFlowTest extends QuestFlowSupport {
         List<Long> out = phrases(6, elsewhere);
         isolateLibrary();
         choose(m, blogTopic("QI Y tế", "topic:" + mine));
-        force(m, "FLASH_REVIEW", "TOPIC", "LEARN_NEW");
+        force(m, "FLASH_REVIEW", "TOPIC", "LEARN_NEW");               // a day as made before decks
 
         JsonNode outside = answer(m, out.get(0), true).path("quests");
         assertThat(changedCodes(outside)).containsExactly("FLASH_REVIEW");
@@ -562,6 +565,7 @@ class QuestInterestFlowTest extends QuestFlowSupport {
      */
     @Test
     void everyDayAQuestFollowsAnInterestAndTheDaysStillVary() throws Exception {
+        offerOldRotation();
         long m = member();
         String mine = topic("Khám bệnh");
         phrases(4, mine);
@@ -587,8 +591,12 @@ class QuestInterestFlowTest extends QuestFlowSupport {
             assertThat(action(learn).subList(1, 3)).isEqualTo(List.of("topic", mine));
             assertThat(learn.path("title").asText()).isEqualTo("Thuộc 3 mục mới chủ đề “Khám bệnh”");
             for (JsonNode q : t.path("quests")) {
-                if (!"LEARN_NEW".equals(q.path("code").asText())) {
-                    assertThat(reason(q)).as(q.path("code").asText()).isNull();
+                String code = q.path("code").asText();
+                if ("FLASH_REVIEW".equals(code)) {
+                    // its deck (30/11/2026) starts with the interest's 4 entries
+                    assertThat(reason(q)).as(code).containsExactly("INTEREST", "Chủ đề bạn quan tâm", yTe.name());
+                } else if (!"LEARN_NEW".equals(code)) {
+                    assertThat(reason(q)).as(code).isNull();
                 }
             }
             sets.add(rotating);
@@ -601,6 +609,7 @@ class QuestInterestFlowTest extends QuestFlowSupport {
 
     @Test
     void minPerDayZeroLeavesTheChoiceToChance() throws Exception {
+        offerOldRotation();
         long m = member();
         String mine = topic("Khám bệnh");
         phrases(4, mine);
@@ -737,6 +746,172 @@ class QuestInterestFlowTest extends QuestFlowSupport {
         JsonNode again = today(m);
 
         assertThat(again.path("quests")).isEqualTo(first.path("quests"));
+    }
+
+    // ---------------------------------------------------------------- the day's cards and phrases (30/11/2026)
+
+    /** The ids of a quest's {@code phrases}, in order. */
+    private static List<Long> entries(JsonNode quest) {
+        List<Long> ids = new ArrayList<>();
+        quest.path("phrases").forEach(p -> ids.add(p.path("id").asLong()));
+        return ids;
+    }
+
+    /**
+     * QUEST_DAILY_DECK.md section 3, interests strongest first (as the test-only API follows them): the phrases to
+     * listen to and then the deck come from the interests' entries before the rest of the library, the interests
+     * taking turns one entry each, and the reason names every interest that gave entries, in that order.
+     */
+    @Test
+    void theCardsAndPhrasesOfTheDayComeFromTheInterestsTakingTurns() throws Exception {
+        long m = member();
+        String shop = topic("Mua sắm QI");
+        List<Long> a = phrases(4, shop);                              // konbini, topic "Mua sắm QI"
+        List<Long> b = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            b.add(phrase("bank", "PHRASE"));
+        }
+        List<Long> rest = new ArrayList<>();
+        for (int i = 0; i < 12; i++) {
+            rest.add(phrase("station", "PHRASE"));
+        }
+        isolateLibrary();
+        Topic weaker = blogTopic("QI Mua sắm", "topic:" + shop);
+        Topic stronger = blogTopic("QI Ngân hàng và tiền", "category:bank");
+        choose(m, weaker);                                            // 4
+        choose(m, stronger);
+        saveBlog(m, post(stronger), 1);                               // 4 + 2 = 6: first
+
+        JsonNode t = force(m, "FLASH_REVIEW", "LISTEN_PHRASES");
+
+        assertThat(interests(t)).extracting(Ref::name).containsExactly(stronger.name(), weaker.name());
+        String both = stronger.name() + ", " + weaker.name();
+        JsonNode listenQuest = quest(t, "LISTEN_PHRASES");
+        List<Long> listen = entries(listenQuest);
+        assertThat(listen).hasSize(3);
+        assertThat(b).contains(listen.get(0), listen.get(2));
+        assertThat(a).contains(listen.get(1));
+        assertThat(reason(listenQuest)).containsExactly("INTEREST", "Chủ đề bạn quan tâm", both);
+        JsonNode flash = quest(t, "FLASH_REVIEW");
+        List<Long> deck = entries(flash);
+        assertThat(deck).hasSize(10).doesNotContainAnyElementsOf(listen);
+        assertThat(b).contains(deck.get(0), deck.get(2));
+        assertThat(a).contains(deck.get(1), deck.get(3), deck.get(4));
+        assertThat(deck.subList(5, 10)).as("then the rest of the library").isSubsetOf(rest);
+        assertThat(reason(flash)).containsExactly("INTEREST", "Chủ đề bạn quan tâm", both);
+        assertThat(flash.path("description").asText())
+                .isEqualTo("Trả lời 10 thẻ chọn theo chủ đề bạn quan tâm, Chưa thuộc hay Đã thuộc đều được.");
+        JsonNode params = json.readTree(jdbc.queryForObject("SELECT params FROM user_daily_quests WHERE id = ?",
+                String.class, flash.path("id").asLong()));
+        assertThat(params.path("reason").asText()).isEqualTo("INTEREST");
+        assertThat(params.path("reasonDetail").asText()).isEqualTo(both);
+        assertThat(params.path("phraseIds").size()).isEqualTo(10);
+    }
+
+    /**
+     * On a day made by itself the interests are followed in the day's order ({@link QuestInterests#dayOrder}): the
+     * first entry of each quest comes from the day's first interest, and the reason names only the interests that
+     * gave entries. A sentence is preferred for listening: an interest holding only words gives none while the
+     * others hold sentences. Prints the day as JSON (QUEST_DAILY_DECK.md, for the mobile app).
+     */
+    @Test
+    void aDayMadeByItselfFollowsTheInterestsInTheDaysOrder() throws Exception {
+        long m = member();
+        String shop = topic("Mua sắm QI");
+        List<Long> sentences = phrases(5, shop);
+        List<Long> words = new ArrayList<>();
+        for (int i = 0; i < 6; i++) {
+            words.add(phrase("bank", "VOCAB"));
+        }
+        for (int i = 0; i < 10; i++) {
+            phrase("station", "PHRASE");
+        }
+        isolateLibrary();
+        mark(m, words.get(0), false);                                 // "Chưa thuộc": first in the deck
+        Topic muaSam = blogTopic("QI Mua sắm", "topic:" + shop);
+        Topic nganHang = blogTopic("QI Ngân hàng và tiền", "category:bank");
+        choose(m, muaSam);
+        choose(m, nganHang);
+
+        JsonNode t = today(m);
+        // Non-ASCII characters escaped: the test JVM's console may not print Vietnamese
+        System.out.println("QUEST_DAILY_DECK sample GET /api/me/quests/today data: " + json.writer()
+                .with(com.fasterxml.jackson.core.json.JsonWriteFeature.ESCAPE_NON_ASCII).writeValueAsString(t));
+
+        assertThat(codes(t)).containsExactly("FLASH_REVIEW", "LISTEN_PHRASES");
+        JsonNode listenQuest = quest(t, "LISTEN_PHRASES");
+        assertThat(entries(listenQuest)).hasSize(3).as("sentences of Mua sắm only").isSubsetOf(sentences);
+        assertThat(reason(listenQuest)).containsExactly("INTEREST", "Chủ đề bạn quan tâm", muaSam.name());
+        JsonNode flash = quest(t, "FLASH_REVIEW");
+        List<Long> deck = entries(flash);
+        assertThat(deck.get(0)).as("the only Chưa thuộc entry of the interests").isEqualTo(words.get(0));
+        // Then the new entries, the interests taking turns from the day's first one: 2 sentences and 5 words left
+        boolean wordsFirst = words.contains(deck.get(1));
+        assertThat(sentences.contains(deck.get(2))).isEqualTo(wordsFirst);
+        assertThat(words.contains(deck.get(3))).isEqualTo(wordsFirst);
+        String order = wordsFirst ? nganHang.name() + ", " + muaSam.name() : muaSam.name() + ", " + nganHang.name();
+        assertThat(reason(flash)).containsExactly("INTEREST", "Chủ đề bạn quan tâm", order);
+        assertThat(deck).hasSize(10).doesNotContainAnyElementsOf(entries(listenQuest));
+        Set<Long> interests = new HashSet<>(sentences);
+        interests.addAll(words);
+        assertThat(deck).as("the interests' 8 entries left, then 2 of the rest").filteredOn(interests::contains)
+                .hasSize(8);
+        assertThat(interests).containsAll(deck.subList(0, 8));
+
+        // Made again (the day cleared): the same day
+        jdbc.update("DELETE FROM user_daily_quests WHERE user_id = ? AND quest_date = ?", m, Date.valueOf(day));
+        JsonNode again = today(m);
+        assertThat(entries(quest(again, "FLASH_REVIEW"))).isEqualTo(deck);
+        assertThat(entries(quest(again, "LISTEN_PHRASES"))).isEqualTo(entries(listenQuest));
+        assertThat(reason(quest(again, "FLASH_REVIEW"))).isEqualTo(reason(flash));
+    }
+
+    /** Without an interest the library can follow: the whole library, no reason (QuestDeckFlowTest has the order). */
+    @Test
+    void withoutInterestsTheCardsAndPhrasesClaimNoReason() throws Exception {
+        long m = member();
+        phrases(12, topic("Bất kỳ"));
+        isolateLibrary();
+        choose(m, blogTopic("QI Không ánh xạ"));
+
+        JsonNode t = today(m);
+
+        assertThat(interests(t)).isEmpty();
+        assertThat(reason(quest(t, "FLASH_REVIEW"))).isNull();
+        assertThat(reason(quest(t, "LISTEN_PHRASES"))).isNull();
+        assertThat(quest(t, "FLASH_REVIEW").path("description").asText())
+                .isEqualTo("Trả lời 10 thẻ chọn cho bạn hôm nay, Chưa thuộc hay Đã thuộc đều được.");
+    }
+
+    /**
+     * Two quests a day: an interest whose only group holds 2 entries (fewer than the targets of the old quests about
+     * one group) still counts and gives its entries to the day ({@link QuestInterests#minGroupEntries}); while the old
+     * rotation is offered it does not.
+     */
+    @Test
+    void anInterestOfTwoEntriesStillLeadsTheDay() throws Exception {
+        long m = member();
+        String two = topic("Hai thẻ QI");
+        List<Long> mine = phrases(2, two);
+        phrases(12, topic("Bất kỳ"));
+        isolateLibrary();
+        Topic tiny = blogTopic("QI Nhà ở", "topic:" + two);
+        choose(m, tiny);
+
+        JsonNode t = today(m);
+
+        assertThat(interests(t)).extracting(Ref::name).containsExactly(tiny.name());
+        JsonNode listenQuest = quest(t, "LISTEN_PHRASES");
+        assertThat(entries(listenQuest)).hasSize(3);
+        assertThat(entries(listenQuest).subList(0, 2)).as("listening takes the interest's entries first")
+                .containsExactlyInAnyOrderElementsOf(mine);
+        assertThat(reason(listenQuest)).containsExactly("INTEREST", "Chủ đề bạn quan tâm", tiny.name());
+        JsonNode flash = quest(t, "FLASH_REVIEW");
+        assertThat(entries(flash)).hasSize(10).doesNotContainAnyElementsOf(mine);
+        assertThat(reason(flash)).as("no entry of the interest left for the deck").isNull();
+
+        offerOldRotation();
+        assertThat(interests(today(m))).as("a group needs 3 entries while LEARN_NEW… rotate").isEmpty();
     }
 
     // ---------------------------------------------------------------- helpers

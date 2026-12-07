@@ -27,6 +27,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  * the fixed quest first, only quests the Member can do, targets lowered for a tiny library, a choice seeded by
  * (Member, day) that prefers codes not given yesterday, TOPIC never given any more (23/11/2026), and the topic of a
  * TOPIC the test-only API still makes.
+ * <p>
+ * Since 30/11/2026 a new day is FLASH_REVIEW + LISTEN_PHRASES ({@link QuestDeckFlowTest}). The tests of the rotation
+ * of before (2 of LEARN_NEW, REVIEW_LEARNING, PHRASE_OF_DAY) offer it again for themselves ({@link #offerOldRotation}):
+ * its code still runs on whatever {@code app.quests.rotating} lists.
  */
 class QuestGenerationFlowTest extends QuestFlowSupport {
 
@@ -54,26 +58,27 @@ class QuestGenerationFlowTest extends QuestFlowSupport {
         JsonNode again = today(user);
 
         assertThat(first.path("date").asText()).isEqualTo(day.toString());
-        assertThat(codes(first)).hasSize(3).first().isEqualTo("FLASH_REVIEW");
+        assertThat(codes(first)).containsExactly("FLASH_REVIEW", "LISTEN_PHRASES");
         assertThat(ids(again)).isEqualTo(ids(first));
-        assertThat(codes(again)).isEqualTo(codes(first));
-        assertThat(questRows(user)).isEqualTo(3);
+        assertThat(again.path("quests")).isEqualTo(first.path("quests"));
+        assertThat(questRows(user)).isEqualTo(2);
 
         clock.advance(Duration.ofDays(1));
         JsonNode tomorrow = today(user);
         assertThat(tomorrow.path("date").asText()).isEqualTo(day.plusDays(1).toString());
-        assertThat(codes(tomorrow)).hasSize(3).first().isEqualTo("FLASH_REVIEW");
+        assertThat(codes(tomorrow)).containsExactly("FLASH_REVIEW", "LISTEN_PHRASES");
         assertThat(ids(tomorrow)).doesNotContainAnyElementsOf(ids(first));
-        assertThat(questRows(user)).isEqualTo(6);
+        assertThat(questRows(user)).isEqualTo(4);
         // Yesterday's quests were not touched
         assertThat(rows("SELECT COUNT(*) FROM user_daily_quests WHERE user_id = ? AND quest_date = ?", user,
-                Date.valueOf(day))).isEqualTo(3);
+                Date.valueOf(day))).isEqualTo(2);
     }
 
     @Test
     void reviewLearningIsNeverGivenWithoutChuaThuocEntriesAndFlashReviewAlwaysComesFirst() throws Exception {
         LocalDate day = freshDay();
         isolateLibrary();
+        offerOldRotation();
         long user = member();
         phrases(12, topic("Chủ đề thử"));             // no "Chưa thuộc" entry at all
 
@@ -94,6 +99,7 @@ class QuestGenerationFlowTest extends QuestFlowSupport {
     void aTinyLibraryLowersTheTargets() throws Exception {
         LocalDate day = freshDay();
         isolateLibrary();
+        offerOldRotation();
         clearPhraseOfDay(day);
         long user = member();
         phrases(2);                                  // two entries, no topic, no answer yet
@@ -105,8 +111,10 @@ class QuestGenerationFlowTest extends QuestFlowSupport {
         JsonNode flash = quest(today, "FLASH_REVIEW");
         assertThat(flash.path("target").asInt()).isEqualTo(2);
         assertThat(flash.path("title").asText()).isEqualTo("Ôn 2 thẻ ghi nhớ");
+        // A day made now: FLASH_REVIEW holds its deck (both entries), whatever the rotation
         assertThat(flash.path("description").asText())
-                .isEqualTo("Trả lời 2 thẻ khác nhau, Chưa thuộc hay Đã thuộc đều được.");
+                .isEqualTo("Trả lời 2 thẻ chọn cho bạn hôm nay, Chưa thuộc hay Đã thuộc đều được.");
+        assertThat(flash.path("phrases")).hasSize(2);
         assertThat(flash.path("action").path("type").asText()).isEqualTo("PRACTICE");
         JsonNode learnNew = quest(today, "LEARN_NEW");
         assertThat(learnNew.path("target").asInt()).isEqualTo(2);
@@ -166,6 +174,7 @@ class QuestGenerationFlowTest extends QuestFlowSupport {
     void theChoiceIsTheSameForTheSameMemberAndDay() throws Exception {
         LocalDate day = freshDay();
         isolateLibrary();
+        offerOldRotation();
         long user = member();
         everyQuestPossible(user);
 
@@ -185,6 +194,7 @@ class QuestGenerationFlowTest extends QuestFlowSupport {
     void theDayNeverRepeatsYesterdaysSetWhenAnotherIsPossible() throws Exception {
         LocalDate day = freshDay();
         isolateLibrary();
+        offerOldRotation();
         for (int n = 0; n < 3; n++) {
             long user = member();
             everyQuestPossible(user);
@@ -209,6 +219,7 @@ class QuestGenerationFlowTest extends QuestFlowSupport {
     void aMemberWhoPlaysEveryDayMeetsMoreThanTwoPairsAndNeverTheSameTwiceInARow() throws Exception {
         LocalDate day = freshDay();
         isolateLibrary();
+        offerOldRotation();
         long user = member();
         everyQuestPossible(user);
         List<Set<String>> sets = new ArrayList<>();
@@ -268,6 +279,7 @@ class QuestGenerationFlowTest extends QuestFlowSupport {
     void topicIsNeverGivenEvenWhenItIsTheOnlyRotatingQuestPossible() throws Exception {
         LocalDate day = freshDay();
         isolateLibrary();
+        offerOldRotation();
         long user = member();
         String topic = topic("Chủ đề từ vựng");
         // Words only (never the phrase of the day), all "Đã thuộc": no LEARN_NEW, REVIEW_LEARNING or PHRASE_OF_DAY.
@@ -294,6 +306,7 @@ class QuestGenerationFlowTest extends QuestFlowSupport {
     void topicIsNeverGivenWhenEveryQuestIsPossible() throws Exception {
         LocalDate day = freshDay();
         isolateLibrary();
+        offerOldRotation();
         Set<String> seen = new HashSet<>();
         for (int n = 0; n < 6; n++) {
             long user = member();
@@ -316,6 +329,7 @@ class QuestGenerationFlowTest extends QuestFlowSupport {
     void phraseOfTheDayCarriesThePhraseOfTheHome() throws Exception {
         LocalDate day = freshDay();
         isolateLibrary();
+        offerOldRotation();
         clearPhraseOfDay(day);
         long user = member();
         for (long id : phrases(2)) {
@@ -374,6 +388,6 @@ class QuestGenerationFlowTest extends QuestFlowSupport {
         } finally {
             pool.shutdownNow();
         }
-        assertThat(questRows(user)).isEqualTo(3);
+        assertThat(questRows(user)).isEqualTo(2);
     }
 }
