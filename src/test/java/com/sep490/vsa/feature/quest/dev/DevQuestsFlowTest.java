@@ -347,6 +347,139 @@ class DevQuestsFlowTest extends DevApiTestSupport {
         }
     }
 
+    /** The ids of a quest's {@code phrases}, in order. */
+    private static List<Long> phraseIds(JsonNode quest) {
+        List<Long> ids = new ArrayList<>();
+        quest.path("phrases").forEach(p -> ids.add(p.path("id").asLong()));
+        return ids;
+    }
+
+    /**
+     * The two quests of a day made since 30/11/2026 (QUEST_DAILY_DECK.md 5.3): by default their entries come from the
+     * whole library, as for a Member without interests; with {@code "followInterests": true} from the Member's
+     * interests first. The same set again for the same Member and day.
+     */
+    @Test
+    void forcedFlashReviewAndListenPhrasesFollowTheInterestsOnlyWhenAsked() throws Exception {
+        freshDay();
+        isolateLibrary();
+        String mine = topic("Sở thích bộ thẻ");
+        List<Long> pool = phrases(5, mine);
+        List<Long> rest = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            rest.add(phrase("station", "PHRASE"));
+        }
+        long user = member();
+        String name = "Dev bộ thẻ " + java.util.UUID.randomUUID().toString().substring(0, 8);
+        jdbc.update("INSERT INTO blog_topics (name, is_other, sort_order, is_active) VALUES (?, FALSE, 70, TRUE)", name);
+        long topicId = jdbc.queryForObject("SELECT id FROM blog_topics WHERE name = ?", Long.class, name);
+        Map<String, List<String>> before = new java.util.LinkedHashMap<>(questSettings.getInterest().getBlogTopics());
+        Map<String, List<String>> mapping = new java.util.LinkedHashMap<>(before);
+        mapping.put(name, List.of("topic:" + mine));
+        questSettings.getInterest().setBlogTopics(mapping);
+        try {
+            jdbc.update("INSERT INTO user_interest_topics (user_id, topic_id) VALUES (?, ?)", user, topicId);
+
+            JsonNode plain = data(forceToday(user, "LISTEN_PHRASES", "FLASH_REVIEW").andExpect(status().isOk()));
+            assertThat(codes(plain)).containsExactly("FLASH_REVIEW", "LISTEN_PHRASES");
+            assertThat(quest(plain, "FLASH_REVIEW").path("target").asInt()).isEqualTo(10);
+            assertThat(quest(plain, "LISTEN_PHRASES").path("target").asInt()).isEqualTo(3);
+            assertThat(quest(plain, "FLASH_REVIEW").get("reason").isNull()).as("default: as without interests").isTrue();
+            assertThat(quest(plain, "LISTEN_PHRASES").get("reason").isNull()).isTrue();
+            assertThat(quest(plain, "FLASH_REVIEW").path("description").asText())
+                    .isEqualTo("Trả lời 10 thẻ chọn cho bạn hôm nay, Chưa thuộc hay Đã thuộc đều được.");
+            assertThat(phraseIds(quest(plain, "FLASH_REVIEW"))).hasSize(10)
+                    .doesNotContainAnyElementsOf(phraseIds(quest(plain, "LISTEN_PHRASES")));
+            assertThat(plain.path("interests").path(0).path("name").asText()).isEqualTo(name);
+            JsonNode again = data(forceToday(user, "FLASH_REVIEW", "LISTEN_PHRASES").andExpect(status().isOk()));
+            assertThat(ids(again)).doesNotContainAnyElementsOf(ids(plain));
+            assertThat(phraseIds(quest(again, "FLASH_REVIEW"))).as("the same Member and day: the same deck")
+                    .isEqualTo(phraseIds(quest(plain, "FLASH_REVIEW")));
+            assertThat(phraseIds(quest(again, "LISTEN_PHRASES"))).isEqualTo(phraseIds(quest(plain, "LISTEN_PHRASES")));
+
+            JsonNode following = data(call(HttpMethod.PUT, "/api/dev/quests/today", user, "USER",
+                    "{\"codes\":[\"FLASH_REVIEW\",\"LISTEN_PHRASES\"],\"followInterests\":true}")
+                    .andExpect(status().isOk()));
+            JsonNode listen = quest(following, "LISTEN_PHRASES");
+            assertThat(phraseIds(listen)).hasSize(3).isSubsetOf(pool);
+            assertThat(listen.path("reason").path("code").asText()).isEqualTo("INTEREST");
+            assertThat(listen.path("reason").path("label").asText()).isEqualTo("Chủ đề bạn quan tâm");
+            assertThat(listen.path("reason").path("detail").asText()).isEqualTo(name);
+            JsonNode flash = quest(following, "FLASH_REVIEW");
+            List<Long> deck = phraseIds(flash);
+            assertThat(deck).hasSize(10).doesNotContainAnyElementsOf(phraseIds(listen));
+            assertThat(deck.subList(0, 2)).as("the interest's 2 entries left first").isSubsetOf(pool);
+            assertThat(deck.subList(2, 10)).isSubsetOf(rest);
+            assertThat(flash.path("reason").path("detail").asText()).isEqualTo(name);
+            assertThat(flash.path("description").asText())
+                    .isEqualTo("Trả lời 10 thẻ chọn theo chủ đề bạn quan tâm, Chưa thuộc hay Đã thuộc đều được.");
+        } finally {
+            questSettings.getInterest().setBlogTopics(before);
+            jdbc.update("DELETE FROM user_interest_topics WHERE topic_id = ?", topicId);
+            jdbc.update("DELETE FROM blog_topics WHERE id = ?", topicId);
+        }
+    }
+
+    @Test
+    void listenPhrasesNeedsAnEntryInTheLibrary() throws Exception {
+        freshDay();
+        isolateLibrary();
+        long user = member();
+        String impossible = "Nhiệm vụ LISTEN_PHRASES không làm được với dữ liệu hiện tại.";
+        forceToday(user, "LISTEN_PHRASES").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.data.codes").value(impossible));
+        long only = phrase("konbini", "VOCAB");
+        JsonNode one = data(forceToday(user, "LISTEN_PHRASES").andExpect(status().isOk()));
+        assertThat(codes(one)).containsExactly("LISTEN_PHRASES");
+        assertThat(quest(one, "LISTEN_PHRASES").path("title").asText()).isEqualTo("Nghe 1 câu tiếng Nhật");
+        assertThat(phraseIds(quest(one, "LISTEN_PHRASES"))).containsExactly(only);
+    }
+
+    /**
+     * Days made before 30/11/2026 held LEARN_NEW, REVIEW_LEARNING, PHRASE_OF_DAY or TOPIC: forced through the API
+     * they are made as then (FLASH_REVIEW without a deck, any answer counts), still show (without entries of their
+     * own) and count as before.
+     */
+    @Test
+    void codesNoLongerOfferedStillShowAndCountWhenForced() throws Exception {
+        LocalDate day = freshDay();
+        isolateLibrary();
+        clearPhraseOfDay(day);
+        String topic = topic("Ngày cũ");
+        List<Long> lib = phrases(6, topic);
+        long user = member();
+        for (int i = 0; i < 5; i++) {
+            jdbc.update("INSERT INTO user_phrase_marks (user_id, phrase_id, is_learned, is_learning) VALUES (?, ?, FALSE, TRUE)",
+                    user, lib.get(i));
+        }
+
+        JsonNode set = data(forceToday(user, "FLASH_REVIEW", "LEARN_NEW", "REVIEW_LEARNING", "TOPIC", "PHRASE_OF_DAY")
+                .andExpect(status().isOk()));
+
+        assertThat(codes(set)).containsExactly("FLASH_REVIEW", "LEARN_NEW", "REVIEW_LEARNING", "TOPIC",
+                "PHRASE_OF_DAY");
+        assertThat(quest(set, "FLASH_REVIEW").path("description").asText())
+                .isEqualTo("Trả lời 6 thẻ khác nhau, Chưa thuộc hay Đã thuộc đều được.");
+        for (String code : List.of("FLASH_REVIEW", "LEARN_NEW", "REVIEW_LEARNING", "TOPIC", "PHRASE_OF_DAY")) {
+            assertThat(quest(set, code).path("phrases").isArray()).as(code).isTrue();
+            assertThat(quest(set, code).path("phrases")).as(code).isEmpty();
+        }
+        assertThat(quest(set, "LEARN_NEW").path("title").asText()).isEqualTo("Thuộc 3 mục mới");
+        assertThat(quest(set, "TOPIC").path("title").asText()).isEqualTo("Ôn 5 thẻ chủ đề “Ngày cũ”");
+        assertThat(quest(set, "REVIEW_LEARNING").path("title").asText()).isEqualTo("Luyện lại 5 thẻ “Chưa thuộc”");
+
+        JsonNode change = answer(user, lib.get(0), true).path("quests");
+        List<String> changed = new ArrayList<>();
+        change.path("changed").forEach(c -> changed.add(c.path("code").asText()));
+        assertThat(changed).containsExactlyInAnyOrder("FLASH_REVIEW", "LEARN_NEW", "REVIEW_LEARNING", "TOPIC");
+
+        long phraseOfDay = quest(today(user), "PHRASE_OF_DAY").path("phrase").path("id").asLong();
+        assertThat(lib).contains(phraseOfDay);
+        JsonNode listened = listen(user, phraseOfDay);
+        assertThat(listened.path("justCompleted").path(0).path("code").asText()).isEqualTo("PHRASE_OF_DAY");
+        assertThat(quest(today(user), "PHRASE_OF_DAY").path("completed").asBoolean()).isTrue();
+    }
+
     @Test
     void forcingReplacesTodaysSetAndTheXuItPaid() throws Exception {
         freshDay();

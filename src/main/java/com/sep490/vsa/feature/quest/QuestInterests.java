@@ -65,6 +65,25 @@ class QuestInterests {
         this.clock = clock;
     }
 
+    /**
+     * The fewest entries a "Luyện tập" group needs to count for an interest. While a quest about one group is rotating
+     * (TOPIC, LEARN_NEW, REVIEW_LEARNING, the rotation of 21/11 to 30/11/2026): the smallest of their targets (3 by
+     * default), so the group can hold such a quest. Otherwise 1: the deck of FLASH_REVIEW and the phrases of
+     * LISTEN_PHRASES ({@link QuestDeck}) take entries from all the groups of an interest together, so a group of 2
+     * entries ("Nhà ở" → housing in the sample data) still brings the Member's interest into the day.
+     */
+    int minGroupEntries() {
+        List<String> rotating = settings.getRotating() == null ? List.of() : settings.getRotating();
+        Set<String> groupQuests = Set.of(QuestRules.TOPIC, QuestRules.LEARN_NEW, QuestRules.REVIEW_LEARNING);
+        boolean aboutOneGroup = rotating.stream().filter(c -> c != null).map(String::strip)
+                .anyMatch(groupQuests::contains);
+        if (!aboutOneGroup) {
+            return 1;
+        }
+        return Math.min(settings.targetOf(QuestRules.TOPIC),
+                Math.min(settings.targetOf(QuestRules.LEARN_NEW), settings.targetOf(QuestRules.REVIEW_LEARNING)));
+    }
+
     /** {@link #of(long, Map)} with the library read now; nothing is read when the interests are off ({@code top} 0). */
     List<Interest> of(long userId) {
         return settings.getInterest().getTop() <= 0 ? List.of() : of(userId, quests.groupEntries());
@@ -73,16 +92,14 @@ class QuestInterests {
     /**
      * The Member's interests, strongest first (then the chosen ones, then by name as Vietnamese reads), at most
      * {@code top}; {@code library} = the entries of each "Luyện tập" group. A group counts only when it holds at least
-     * the smallest target of the quests that follow groups (TOPIC, LEARN_NEW, REVIEW_LEARNING: 3 by default), so every
-     * interest listed can lead a quest; empty when the Member has none.
+     * {@link #minGroupEntries()} entries, so every interest listed can lead a quest; empty when the Member has none.
      */
     List<Interest> of(long userId, Map<QuestGroup, Integer> library) {
         QuestSettings.Interest config = settings.getInterest();
         if (config.getTop() <= 0 || library.isEmpty()) {
             return List.of();
         }
-        int minEntries = Math.min(settings.targetOf(QuestRules.TOPIC),
-                Math.min(settings.targetOf(QuestRules.LEARN_NEW), settings.targetOf(QuestRules.REVIEW_LEARNING)));
+        int minEntries = minGroupEntries();
         Map<QuestGroup, Integer> usable = new java.util.HashMap<>();
         library.forEach((group, entries) -> {
             if (entries != null && entries >= minEntries) {

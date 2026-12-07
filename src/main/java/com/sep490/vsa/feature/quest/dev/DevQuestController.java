@@ -54,10 +54,12 @@ public class DevQuestController {
     }
 
     /**
-     * {@code {"codes": ["FLASH_REVIEW", "TOPIC", "PHRASE_OF_DAY"]}}: today's quests made from exactly these codes, as
-     * for a Member without interests (so a test of the quests themselves never depends on the account's interests).
+     * {@code {"codes": ["FLASH_REVIEW", "LISTEN_PHRASES"]}} (or codes no longer offered, e.g. "TOPIC", "PHRASE_OF_DAY",
+     * which make a day as before 30/11/2026: FLASH_REVIEW without a deck): today's quests made from exactly these
+     * codes, as for a Member without interests (so a test of the quests themselves never depends on the account's
+     * interests: FLASH_REVIEW's deck and LISTEN_PHRASES's phrases come from the whole library).
      * {@code "followInterests": true} (optional) makes the codes that can follow the Member's interests do so, the
-     * strongest interest first, the same every day (QUEST_INTERESTS.md).
+     * strongest interest first, the same every day (QUEST_INTERESTS.md, QUEST_DAILY_DECK.md).
      */
     @PutMapping("/quests/today")
     public ApiResponse<Today> forceToday(@AuthenticationPrincipal AppUserPrincipal me,

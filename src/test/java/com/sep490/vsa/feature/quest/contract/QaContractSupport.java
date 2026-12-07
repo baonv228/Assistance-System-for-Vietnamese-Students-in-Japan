@@ -2,12 +2,8 @@ package com.sep490.vsa.feature.quest.contract;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.sep490.vsa.feature.quest.QuestSettings;
 import com.sep490.vsa.feature.quest.QuestTestSupport;
 import org.assertj.core.api.SoftAssertions;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
@@ -53,11 +49,13 @@ abstract class QaContractSupport extends QuestTestSupport {
     /** Time left between two answers that must both count (min-answer-interval-ms is 1500 in tests). */
     static final Duration GAP = Duration.ofSeconds(2);
 
-    // "interests" and "reason" were added on 21/11/2026 (QUEST_INTERESTS.md): additive, the app reads both if present
+    // "interests" and "reason" were added on 21/11/2026 (QUEST_INTERESTS.md): additive, the app reads both if present;
+    // "phrases" on 30/11/2026 (QUEST_DAILY_DECK.md), always present, empty for a quest without entries of its own
     static final String[] TODAY_KEYS = {"date", "resetAt", "quests", "bonus", "streak", "recentDays", "coinsToday",
             "dailyCap", "wallet", "interests"};
     static final String[] QUEST_KEYS = {"id", "code", "title", "description", "target", "progress", "coins",
-            "completed", "completedAt", "action", "phrase", "reason"};
+            "completed", "completedAt", "action", "phrase", "reason", "phrases"};
+    static final String[] QUEST_PHRASE_KEYS = {"id", "japanese", "romaji", "meaningVi", "done"};
     static final String[] ACTION_KEYS = {"type", "by", "group", "groupName", "kind", "status"};
     static final String[] WALLET_KEYS = {"coins", "rate", "monthCap", "exchangedThisMonth", "exchangeableNow",
             "monthResetAt", "points", "rankName"};
@@ -70,27 +68,24 @@ abstract class QaContractSupport extends QuestTestSupport {
     /** The rotating quests offered before 23/11/2026, when TOPIC stopped being offered. */
     static final List<String> ROTATING_WITH_TOPIC = List.of("LEARN_NEW", "REVIEW_LEARNING", "TOPIC", "PHRASE_OF_DAY");
 
-    @Autowired
-    private QuestSettings questSettings;
-    private List<String> rotating;
-
-    @BeforeEach
-    void keepRotating() {
-        rotating = new ArrayList<>(questSettings.getRotating());
-    }
-
-    @AfterEach
-    void putRotatingBack() {
-        questSettings.setRotating(rotating);
+    /**
+     * Offers TOPIC again, for this test only, as before 23/11/2026 (2 of these 4 rotating quests a day). The QA
+     * scenarios were written for days holding TOPIC; such days (made before TOPIC stopped being offered) still count,
+     * pay and answer as then, which is what they check. A test of what is offered now leaves the settings alone.
+     */
+    protected void offerTopicAsBefore() {
+        offerRotation(ROTATING_WITH_TOPIC);
     }
 
     /**
-     * Offers TOPIC again, for this test only, as before 23/11/2026. The QA scenarios were written for days holding
-     * TOPIC; such days (made before TOPIC stopped being offered) still count, pay and answer as then, which is what
-     * they check. A test of what is offered now leaves the settings alone.
+     * Makes today's FLASH_REVIEW of the Member a row of before 30/11/2026: without its deck ({@code params.phraseIds}),
+     * so it counts any answer as it did then. For the scenarios of a day holding TOPIC (made before decks existed) whose
+     * library is bigger than the deck.
      */
-    protected void offerTopicAsBefore() {
-        questSettings.setRotating(new ArrayList<>(ROTATING_WITH_TOPIC));
+    protected void flashReviewMadeBeforeDecks(long userId) {
+        jdbc.update("""
+                UPDATE user_daily_quests SET params = JSON_REMOVE(params, '$.phraseIds')
+                WHERE user_id = ? AND quest_date = ? AND code = 'FLASH_REVIEW'""", userId, japanToday().toString());
     }
 
     // ---------------------------------------------------------------- days
@@ -151,10 +146,12 @@ abstract class QaContractSupport extends QuestTestSupport {
 
     /**
      * A vocabulary-only library, every other phrase hidden: {@code learning} entries marked "Chưa thuộc",
-     * {@code none} without a mark, {@code learned} marked "Đã thuộc" for each member. With learning ≥ 5 the day is
-     * FLASH_REVIEW + LEARN_NEW + REVIEW_LEARNING.
+     * {@code none} without a mark, {@code learned} marked "Đã thuộc" for each member. The scenarios on it were written
+     * for the rotation of 23/11 to 30/11/2026, offered again here for the test ({@link #offerOldRotation}): with
+     * learning ≥ 5 the day is FLASH_REVIEW + LEARN_NEW + REVIEW_LEARNING (no kind PHRASE: no phrase of the day).
      */
     protected Vocab vocabLibrary(int learning, int none, int learned, long... members) {
+        offerOldRotation();
         Vocab v = new Vocab(new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
         for (int i = 0; i < learning; i++) {
             v.learning().add(phrase("konbini", "VOCAB"));
@@ -318,6 +315,13 @@ abstract class QaContractSupport extends QuestTestSupport {
             fail("No quest " + code + " today; quests: " + codes(today.path("quests")));
         }
         return q;
+    }
+
+    /** {@code quests} of GET today without each quest's {@code phrases} (which leaves out entries deleted since). */
+    protected static JsonNode withoutPhrases(JsonNode today) {
+        JsonNode quests = today.path("quests").deepCopy();
+        quests.forEach(q -> ((com.fasterxml.jackson.databind.node.ObjectNode) q).remove("phrases"));
+        return quests;
     }
 
     protected static List<String> codes(JsonNode array) {
