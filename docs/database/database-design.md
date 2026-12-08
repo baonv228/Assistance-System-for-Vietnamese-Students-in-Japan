@@ -544,9 +544,9 @@ câu suốt ngày, kể cả khi Biên tập viên thêm hoặc xóa mẫu câu.
 | id | BIGINT | PK | |
 | user_id | BIGINT | NN, FK → users | |
 | quest_date | DATE | NN | Ngày giờ Nhật |
-| code | VARCHAR(30) | NN | `FLASH_REVIEW`, `LEARN_NEW`, `REVIEW_LEARNING`, `TOPIC`, `PHRASE_OF_DAY` |
+| code | VARCHAR(30) | NN | `FLASH_REVIEW`, `LISTEN_PHRASES` (ngày mới từ 30/11/2026); `LEARN_NEW`, `REVIEW_LEARNING`, `TOPIC`, `PHRASE_OF_DAY` (ngày cũ, API thử) |
 | sort_order | TINYINT | NN | Nhiệm vụ cố định trước |
-| params | JSON | | Mã chủ đề, `phraseId`… |
+| params | JSON | | Mã chủ đề, `phraseId`, `phraseIds` (bộ thẻ / câu nghe chọn khi sinh ngày), `reason`… |
 | title | VARCHAR(160) | NN | Tiêu đề hiện trong ngày |
 | target | INT | NN, CHECK ≥ 1 | |
 | progress | INT | NN, CHECK 0 ≤ progress ≤ target | |

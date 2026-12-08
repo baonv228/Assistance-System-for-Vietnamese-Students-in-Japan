@@ -80,6 +80,9 @@ class QaInterestContractFlowTest extends QaContractSupport {
         int following = 0;
         for (JsonNode q : t.path("quests")) {
             exactKeys(s, q.path("code").asText(), q, QUEST_KEYS);
+            for (JsonNode p : q.path("phrases")) {
+                exactKeys(s, q.path("code").asText() + ".phrases[]", p, QUEST_PHRASE_KEYS);
+            }
             JsonNode reason = q.get("reason");
             if (reason != null && !reason.isNull()) {
                 following++;
@@ -90,16 +93,22 @@ class QaInterestContractFlowTest extends QaContractSupport {
             }
         }
         s.assertThat(following).as("at least one quest follows the interest").isPositive();
+        s.assertThat(codes(t.path("quests"))).as("a day made since 30/11/2026: both quests follow it")
+                .containsExactly("FLASH_REVIEW", "LISTEN_PHRASES");
+        s.assertThat(following).isEqualTo(2);
         s.assertAll();
     }
 
     /**
      * Every quest about a group, over a week of days: the app's filters find at least what is left to do, and
-     * answering those cards finishes the quest.
+     * answering those cards finishes the quest. Quests about a group are those of the rotation of 23/11 to 30/11/2026,
+     * offered again for the test; FLASH_REVIEW's deck follows the interests too since 30/11/2026, but has no filter
+     * (QuestDeckFlowTest).
      */
     @Test
     void theFiltersOfAQuestAboutAGroupLeadToCardsThatFinishIt() throws Exception {
         java.time.LocalDate first = qaDay();
+        offerOldRotation();
         long m = member();
         String topic = topic("Đi tàu QA");
         phrases(6, topic);
@@ -116,7 +125,7 @@ class QaInterestContractFlowTest extends QaContractSupport {
             for (String code : codes(today(m).path("quests"))) {
                 // read again: answers for one quest may move (or finish) another one about the same group
                 JsonNode q = requireQuest(today(m), code);
-                if (q.path("reason").isNull() || q.path("completed").asBoolean()) {
+                if ("FLASH_REVIEW".equals(code) || q.path("reason").isNull() || q.path("completed").asBoolean()) {
                     continue;
                 }
                 int left = q.path("target").asInt() - q.path("progress").asInt();

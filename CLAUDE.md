@@ -902,10 +902,29 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
 ## Nhiệm vụ hằng ngày and xu (feature/quest, feature/coin; V25)
 - Contract with the mobile app (JSON names fixed, the app codes against them): `WEB_DAILY_QUESTS_PROMPT.md` of the
   mobile repo (`design/`). The app has no database: it only reads these APIs. Values in `app.quests.*` / `app.coins.*`.
-- Every Japan day (0:00 JST, app `Clock`) a Member (role USER, ACTIVE; staff MSG18, guests 401, `MemberGuard`) gets
-  3 quests, made on first need (GET today, first flash answer, first LISTEN event) under the users row lock and never
-  changed that day (`QuestGenerator`): `FLASH_REVIEW` (fixed: "Ôn 10 thẻ ghi nhớ", any 10 different entries) + 2 of
-  `LEARN_NEW` ("Đã thuộc" on an entry not "Đã thuộc" before and never counted for LEARN_NEW), `REVIEW_LEARNING` (the
+- Since 30/11/2026 (user decision, mobile repo `design/QUEST_DAILY_DECK.md`) a new day holds 2 quests:
+  `FLASH_REVIEW` "Ôn 10 thẻ ghi nhớ" (counts an answer of its deck only, each card once) and `LISTEN_PHRASES`
+  "Nghe 3 câu tiếng Nhật" (LISTEN of one of its 3 phrases, each once; a phrase deleted during the day no longer
+  counts) (`app.quests.rotating=LISTEN_PHRASES`, `rotating-per-day=1`, `target[LISTEN_PHRASES]=3`). `QuestDeck` chooses
+  both when the day is made (also when forced), from the Member's interests (`QuestInterests`, day order; the dev API
+  strongest first with `followInterests`, else none): the 3 phrases first (interests' PHRASE not "Đã thuộc", then
+  PHRASE "Đã thuộc", then their VOCAB, then the rest of the library the same way), then the deck without them
+  (interests' "Chưa thuộc" → no answer → "Đã thuộc", then the rest; a library too small reuses the phrases); each step
+  shuffled by the (Member, day) seed mixed with a constant per quest, the interests taking turns one entry each; an
+  interest's entries = all its groups. Kept in `params.phraseIds` (+ `reason` INTEREST and `reasonDetail` = the names
+  of the interests that gave entries, joined ", "); target = entries found. GET today adds `quests[].phrases`
+  `[{id, japanese, romaji, meaningVi, done}]` (always present, order of phraseIds, deleted entries left out; `done` =
+  counted in `user_quest_items`); LISTEN_PHRASES's `phrase` = the first not counted (the first once all are), so the
+  app of before listens one after the other. A FLASH_REVIEW row without `phraseIds` (days made before) counts any
+  answer as before. LEARN_NEW, REVIEW_LEARNING, PHRASE_OF_DAY and TOPIC are no longer offered; their rules stay (days
+  made before, dev API: a forced set holding one of them is made as before, FLASH_REVIEW without a deck, so the mobile
+  team's tests of such days keep working). Tests: `QuestDeckFlowTest`, `QuestDeckUnitTest`; tests of the old rotation
+  offer it for themselves (`QuestTestSupport.offerOldRotation`, `QaContractSupport.offerTopicAsBefore` /
+  `vocabLibrary`).
+- Before 30/11/2026 every Japan day (0:00 JST, app `Clock`) a Member (role USER, ACTIVE; staff MSG18, guests 401,
+  `MemberGuard`) got 3 quests, made on first need (GET today, first flash answer, first LISTEN event) under the users
+  row lock and never changed that day (`QuestGenerator`): `FLASH_REVIEW` (fixed: "Ôn 10 thẻ ghi nhớ", any 10 different
+  entries) + 2 of `LEARN_NEW` ("Đã thuộc" on an entry not "Đã thuộc" before and never counted for LEARN_NEW), `REVIEW_LEARNING` (the
   entry was "Chưa thuộc" right before), `TOPIC` (entries of one learning topic: `app.quests.stage-topics[<stage>]`,
   else the topic with most entries not learned), `PHRASE_OF_DAY` (LISTEN event with today's phrase). TOPIC is no
   longer offered (user decision 23/11/2026: `app.quests.rotating` = LEARN_NEW, REVIEW_LEARNING, PHRASE_OF_DAY); its

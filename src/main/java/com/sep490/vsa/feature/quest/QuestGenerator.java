@@ -29,6 +29,13 @@ import java.util.function.Predicate;
  * answer or the first event), with the Member's {@code users} row already locked FOR UPDATE by the caller, so two
  * first requests at the same moment make the day once: the second finds the rows of the first when it reads again.
  * Once made, the rows never change that day, whatever happens to the settings, the library or the Member's interests.
+ * <p>
+ * Since 30/11/2026 (QUEST_DAILY_DECK.md) the settings make a day of two quests: FLASH_REVIEW (fixed) and LISTEN_PHRASES
+ * (the only rotating code, one a day). Both get entries of their own, chosen together by {@link QuestDeck} from the
+ * Member's interests in the day's order (the phrases to listen to first, then the deck without them) and kept in their
+ * {@code params.phraseIds}; their targets are the numbers of entries found and their reason the interests that gave
+ * them. The rotation below is what made the days before (LEARN_NEW, REVIEW_LEARNING, PHRASE_OF_DAY, TOPIC); it still
+ * runs on whatever {@code app.quests.rotating} lists.
  * <ul>
  *   <li>The fixed quest ({@code app.quests.fixed}) first, with a target of at most the library's size.</li>
  *   <li>Then {@code app.quests.rotating-per-day} of the rotating codes, in an order shuffled by a {@link Random}
@@ -50,6 +57,10 @@ import java.util.function.Predicate;
  *       follows first, and within an interest its first group holding enough entries. The quest keeps its group and
  *       its reason (INTEREST and the interest's name) in its params. The other codes are made as before interests
  *       existed (TOPIC by the stage, reason STAGE, else by the topic with the most entries to learn).</li>
+ *   <li>Last, FLASH_REVIEW and LISTEN_PHRASES, whichever of them the day holds, get their entries (above). A forced
+ *       day (the test-only API) chooses them in the same way, from the interests strongest first when it follows them,
+ *       else from the whole library as for a Member without interests; a forced set holding a code no longer offered
+ *       is a day as made before, its FLASH_REVIEW without a deck ({@link #force}).</li>
  * </ul>
  */
 @Component
@@ -63,14 +74,16 @@ class QuestGenerator {
 
     private final QuestRepository repository;
     private final QuestInterests interests;
+    private final QuestDeck deck;
     private final QuestSettings settings;
     private final Map<String, QuestRule> rules;
     private final Clock clock;
 
-    QuestGenerator(QuestRepository repository, QuestInterests interests, QuestSettings settings,
+    QuestGenerator(QuestRepository repository, QuestInterests interests, QuestDeck deck, QuestSettings settings,
                    List<QuestRule> rules, Clock clock) {
         this.repository = repository;
         this.interests = interests;
+        this.deck = deck;
         this.settings = settings;
         this.rules = QuestRules.byCode(rules);
         this.clock = clock;
@@ -97,6 +110,12 @@ class QuestGenerator {
      * tests: 409 when the day already has quests, 400 on field {@code codes} for an unknown code or one the Member
      * cannot do now. Targets are lowered as in {@link #ensure}, and codes that can follow an interest do. The caller
      * holds the users row lock.
+     * <p>
+     * Codes offered now only (FLASH_REVIEW, LISTEN_PHRASES) make a day as {@link #ensure} does since 30/11/2026, with
+     * their entries. A set holding a code no longer offered (LEARN_NEW, REVIEW_LEARNING, PHRASE_OF_DAY, TOPIC) is a
+     * day as they were made before: its FLASH_REVIEW gets no deck and counts any answer (LISTEN_PHRASES, if listed
+     * too, still gets its phrases, without which it could not be done), so the mobile team's tests of those days, and
+     * of an app reading them, keep working.
      */
     @Transactional(propagation = Propagation.MANDATORY)
     List<QuestRow> force(long userId, LocalDate day, List<String> codes) {
@@ -139,7 +158,8 @@ class QuestGenerator {
                 throw ApiException.invalid(message, Map.of("codes", message));
             }
         }
-        insert(userId, day, assign(userId, day, ordered, plans, focus));
+        boolean asBefore = ordered.stream().anyMatch(code -> !hasEntries(code));
+        insert(userId, day, assign(userId, day, ordered, plans, focus, !asBefore));
         return repository.quests(userId, day);
     }
 
@@ -212,8 +232,9 @@ class QuestGenerator {
         List<String> rotating = settings.getRotating() == null ? List.of() : settings.getRotating().stream()
                 .map(String::strip).filter(rules::containsKey).filter(c -> !c.equals(fixed)).distinct().toList();
         List<String> order = shuffled(userId, day, rotating);
-        Focus focus = order.stream().anyMatch(c -> rules.get(c).followsGroups()) ? focus(userId, day, true)
-                : Focus.NONE;
+        boolean needsInterests = codes.stream().anyMatch(QuestGenerator::hasEntries)
+                || order.stream().anyMatch(c -> rules.get(c).followsGroups() || hasEntries(c));
+        Focus focus = needsInterests ? focus(userId, day, true) : Focus.NONE;
         Map<String, Boolean> follows = new HashMap<>();
         Predicate<String> followsInterest = code -> follows.computeIfAbsent(code,
                 c -> focus.follows(rules.get(c), target(c)));
@@ -299,9 +320,15 @@ class QuestGenerator {
 
     /**
      * The picks of these codes, in this order: each code that can follow an interest gets its group (TOPIC first,
-     * then the others in order; an interest no quest of the day follows yet first), the others their usual plan.
+     * then the others in order; an interest no quest of the day follows yet first), the others their usual plan; then
+     * the entries of FLASH_REVIEW ({@code withDeck}: false for a forced day as made before) and LISTEN_PHRASES.
      */
     private List<Pick> assign(long userId, LocalDate day, List<String> codes, Map<String, Plan> plans, Focus focus) {
+        return assign(userId, day, codes, plans, focus, true);
+    }
+
+    private List<Pick> assign(long userId, LocalDate day, List<String> codes, Map<String, Plan> plans, Focus focus,
+                              boolean withDeck) {
         Map<String, Pick> picks = new HashMap<>();
         Set<String> used = new HashSet<>();
         List<String> turn = new ArrayList<>(codes);
@@ -322,7 +349,53 @@ class QuestGenerator {
                 picks.put(code, pick(code, plan(code, userId, day, plans)));
             }
         }
-        return codes.stream().map(picks::get).toList();
+        return withEntries(userId, day, codes.stream().map(picks::get).toList(), focus, withDeck);
+    }
+
+    /** Whether the quest gets entries of its own when its day is made (FLASH_REVIEW's deck, LISTEN_PHRASES). */
+    static boolean hasEntries(String code) {
+        return QuestRules.FLASH_REVIEW.equals(code) || QuestRules.LISTEN_PHRASES.equals(code);
+    }
+
+    /**
+     * The picks with the entries of FLASH_REVIEW and LISTEN_PHRASES chosen ({@link QuestDeck}, together, since the deck
+     * leaves out the phrases to listen to): each keeps its ids in {@code params.phraseIds}, takes their number as its
+     * target, and the reason INTEREST naming the interests that gave entries, in the day's order, when there is one.
+     * A quest left without entries (an empty library; its plan already refused it) is dropped. Without {@code withDeck}
+     * FLASH_REVIEW keeps its plan of before decks (no entries, any answer counts).
+     */
+    private List<Pick> withEntries(long userId, LocalDate day, List<Pick> picks, Focus focus, boolean withDeck) {
+        Pick listen = null;
+        Pick cards = null;
+        for (Pick pick : picks) {
+            if (QuestRules.LISTEN_PHRASES.equals(pick.rule().code())) {
+                listen = pick;
+            } else if (withDeck && QuestRules.FLASH_REVIEW.equals(pick.rule().code())) {
+                cards = pick;
+            }
+        }
+        if (listen == null && cards == null) {
+            return picks;
+        }
+        QuestDeck.Selection chosen = deck.choose(userId, day, focus.interests(),
+                listen == null ? 0 : target(QuestRules.LISTEN_PHRASES),
+                cards == null ? 0 : target(QuestRules.FLASH_REVIEW));
+        List<Pick> made = new ArrayList<>();
+        for (Pick pick : picks) {
+            QuestDeck.Chosen entries = pick == listen ? chosen.listen() : pick == cards ? chosen.deck() : null;
+            if (entries == null) {
+                made.add(pick);
+            } else if (!entries.ids().isEmpty()) {
+                Map<String, Object> params = new LinkedHashMap<>();
+                params.put(QuestRule.PHRASE_IDS, entries.ids());
+                if (!entries.interests().isEmpty()) {
+                    params.put(REASON, REASON_INTEREST);
+                    params.put(REASON_DETAIL, String.join(", ", entries.interests()));
+                }
+                made.add(new Pick(pick.rule(), entries.ids().size(), params));
+            }
+        }
+        return made;
     }
 
     /** The rotating codes in the order they are offered on that day: shuffled by a {@link Random} seeded with (Member, day). */

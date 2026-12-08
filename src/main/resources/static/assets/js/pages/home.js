@@ -548,11 +548,12 @@ function bindSpeak(afterSpeak = null) {
 }
 
 /**
- * "Nhiệm vụ hằng ngày": "Nghe" on "Câu tiếng Nhật hôm nay" tells the server, which completes the quest PHRASE_OF_DAY
- * ("Nghe câu tiếng Nhật hôm nay") when the phrase is still today's. Members only (role USER), never guests or staff
- * (null). Errors are ignored; a quest just completed shows "Xong nhiệm vụ “…” · +10 xu." in the header's notice box
- * (and the day's bonus, when this was the last quest). The server counts the quest once a day, so one call per page
- * is enough; a failed one is sent again on the next press.
+ * "Nhiệm vụ hằng ngày": "Nghe" on "Câu tiếng Nhật hôm nay" tells the server, which counts it for "Nghe 3 câu tiếng
+ * Nhật" (LISTEN_PHRASES) when the phrase happens to be one of the Member's 3 phrases of the day, or, on a day made
+ * before 30/11/2026, completes PHRASE_OF_DAY ("Nghe câu tiếng Nhật hôm nay"). Members only (role USER), never guests
+ * or staff (null). Errors are ignored; a quest just completed shows "Xong nhiệm vụ “…” · +10 xu." in the header's
+ * notice box (and the day's bonus, when this was the last quest). The server counts a phrase once a day, so one call
+ * per page is enough; a failed one is sent again on the next press.
  */
 function listenQuest(phrase) {
     if (user?.role !== "USER" || phrase?.id == null) {

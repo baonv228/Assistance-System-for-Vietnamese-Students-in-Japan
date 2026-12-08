@@ -18,8 +18,12 @@ import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -264,6 +268,41 @@ class QuestRepository {
                 + " AND NOT COALESCE(m.is_learned, FALSE)", userId);
     }
 
+    /**
+     * Every entry of the library (not deleted, both kinds) with its "Luyện tập" groups (place category, learning
+     * topics) and the Member's mark, in id order: what the day's deck and phrases to listen to are chosen from
+     * ({@link QuestDeck}). Two reads of the whole library, once when a day is made (100–200 Members, a library of a few
+     * hundred entries).
+     */
+    List<QuestDeck.Entry> libraryEntries(long userId) {
+        Map<Long, Set<QuestGroup>> topics = new HashMap<>();
+        jdbc.query("""
+                SELECT l.phrase_id, l.topic_id FROM phrase_topic_links l
+                JOIN phrases ph ON ph.id = l.phrase_id AND ph.deleted_at IS NULL""",
+                (ResultSet rs) -> {
+                    topics.computeIfAbsent(rs.getLong(1), k -> new LinkedHashSet<>())
+                            .add(new QuestGroup(QuestGroup.TOPIC, rs.getString(2)));
+                });
+        return jdbc.query("""
+                SELECT ph.id, ph.kind, ph.category_id, COALESCE(m.is_learned, FALSE), COALESCE(m.is_learning, FALSE)
+                FROM phrases ph
+                %s
+                WHERE ph.deleted_at IS NULL
+                ORDER BY ph.id""".formatted(MARK_JOIN),
+                (rs, i) -> {
+                    long id = rs.getLong(1);
+                    Set<QuestGroup> groups = new LinkedHashSet<>();
+                    String category = rs.getString(3);
+                    if (category != null) {
+                        groups.add(new QuestGroup(QuestGroup.CATEGORY, category));
+                    }
+                    groups.addAll(topics.getOrDefault(id, Set.of()));
+                    QuestDeck.Mark mark = rs.getBoolean(4) ? QuestDeck.Mark.LEARNED
+                            : rs.getBoolean(5) ? QuestDeck.Mark.LEARNING : QuestDeck.Mark.NEW;
+                    return new QuestDeck.Entry(id, "PHRASE".equals(rs.getString(2)), Set.copyOf(groups), mark);
+                }, userId);
+    }
+
     /** Learning topics holding at least one entry, with their counts for this Member. */
     List<TopicStat> topicStats(long userId) {
         return jdbc.query("""
@@ -306,6 +345,17 @@ class QuestRepository {
     boolean inGroup(long phraseId, QuestGroup group) {
         return group.isTopic() ? inTopic(phraseId, group.id())
                 : count("SELECT COUNT(*) FROM phrases WHERE id = ? AND category_id = ?", phraseId, group.id()) > 0;
+    }
+
+    /** Whether the entry is in the library now: it exists and is not deleted. */
+    boolean inLibrary(long phraseId) {
+        return count("SELECT COUNT(*) FROM phrases WHERE id = ? AND deleted_at IS NULL", phraseId) > 0;
+    }
+
+    /** The entries counted for a quest so far (each once). */
+    Set<Long> countedItems(long questId) {
+        return new HashSet<>(jdbc.queryForList(
+                "SELECT phrase_id FROM user_quest_items WHERE user_daily_quest_id = ?", Long.class, questId));
     }
 
     /** Counts the entry for the quest; false when it was counted already (each entry once per quest). */
@@ -370,6 +420,23 @@ class QuestRepository {
         return jdbc.query("SELECT id, japanese, romaji, meaning_vi FROM phrases WHERE id = ?",
                 (rs, i) -> new PhraseRef(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4)),
                 phraseId).stream().findFirst();
+    }
+
+    /**
+     * The entries among these ids that are still in the library (deleted ones left out: they cannot be counted any
+     * more), as a quest's list of entries shows them, by id.
+     */
+    Map<Long, PhraseRef> libraryPhrases(Collection<Long> ids) {
+        Map<Long, PhraseRef> found = new LinkedHashMap<>();
+        if (ids.isEmpty()) {
+            return found;
+        }
+        String sql = "SELECT id, japanese, romaji, meaning_vi FROM phrases WHERE deleted_at IS NULL AND id IN ("
+                + String.join(", ", Collections.nCopies(ids.size(), "?")) + ")";
+        jdbc.query(sql, (ResultSet rs) -> {
+            found.put(rs.getLong(1), new PhraseRef(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4)));
+        }, ids.toArray());
+        return found;
     }
 
     // ---------------------------------------------------------------- helpers

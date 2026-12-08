@@ -2,6 +2,7 @@ package com.sep490.vsa.feature.quest;
 
 import com.sep490.vsa.feature.phrase.PhraseOfDayService;
 import com.sep490.vsa.feature.quest.QuestDtos.Action;
+import com.sep490.vsa.feature.quest.QuestDtos.QuestPhrase;
 import com.sep490.vsa.feature.quest.QuestRepository.GroupStat;
 import com.sep490.vsa.feature.quest.QuestRepository.TopicStat;
 import org.springframework.stereotype.Component;
@@ -22,6 +23,11 @@ import java.util.stream.Collectors;
  * "Luyện tập" filters of the action mean what the page and the app mean: {@code status} "new" = no answer kept,
  * "learning" = "Chưa thuộc", "learned" = "Đã thuộc".
  * <p>
+ * Since 30/11/2026 (QUEST_DAILY_DECK.md) a new day holds FLASH_REVIEW and LISTEN_PHRASES only, both with entries of
+ * their own chosen from what the Member is interested in ({@link QuestDeck}). LEARN_NEW, REVIEW_LEARNING, PHRASE_OF_DAY
+ * (and TOPIC, not offered since 23/11/2026) are not offered any more, but their rules stay: the days made before still
+ * show and count them, and the test-only API can still make them.
+ * <p>
  * TOPIC, LEARN_NEW and REVIEW_LEARNING may be about one "Luyện tập" group ({@link QuestGroup}: a learning topic or a
  * place category), chosen by {@link QuestGenerator} from what the Member is interested in ({@link QuestInterests});
  * they then only count the entries of that group, and their title, description and action name it. Without a group
@@ -36,8 +42,9 @@ final class QuestRules {
     static final String REVIEW_LEARNING = "REVIEW_LEARNING";
     static final String TOPIC = "TOPIC";
     static final String PHRASE_OF_DAY = "PHRASE_OF_DAY";
+    static final String LISTEN_PHRASES = "LISTEN_PHRASES";
 
-    /** The only event so far: the Member listened to the phrase of the day. */
+    /** The only event so far: the Member listened to a phrase (one of LISTEN_PHRASES's, or the phrase of the day). */
     static final String LISTEN = "LISTEN";
 
     private QuestRules() {
@@ -67,8 +74,14 @@ final class QuestRules {
     }
 
     /**
-     * "Ôn {n} thẻ ghi nhớ" (fixed, every day): any answer of an entry not counted yet today. Possible with one entry in
-     * the library; the target is at most the library's size.
+     * "Ôn {n} thẻ ghi nhớ" (fixed, every day): an answer of an entry of the day's deck ({@code params.phraseIds},
+     * chosen by {@link QuestDeck} from the Member's interests when the day was made), each entry once, wherever it is
+     * answered ("Luyện tập" or the quest). A row made before decks existed (30/11/2026) has none and counts any answer
+     * of an entry not counted yet, as it did then (so does a day forced with codes no longer offered). Possible with
+     * one entry in the library; the target is the deck's size, without a deck at most the library's size.
+     * <p>
+     * The action stays "Luyện tập" without filters: an app of before {@code quests[].phrases} opens the whole library
+     * and the deck's cards still count when they come up; a newer app opens exactly the deck.
      */
     @Component
     static class FlashReview implements QuestRule {
@@ -96,7 +109,13 @@ final class QuestRules {
 
         @Override
         public String description(int target, Map<String, Object> params) {
-            return "Trả lời " + target + " thẻ khác nhau, Chưa thuộc hay Đã thuộc đều được.";
+            if (!QuestRule.hasDeck(params)) {
+                return "Trả lời " + target + " thẻ khác nhau, Chưa thuộc hay Đã thuộc đều được.";
+            }
+            boolean interest = QuestGenerator.REASON_INTEREST.equals(QuestRule.textParam(params,
+                    QuestGenerator.REASON));
+            return "Trả lời " + target + (interest ? " thẻ chọn theo chủ đề bạn quan tâm" : " thẻ chọn cho bạn hôm nay")
+                    + ", Chưa thuộc hay Đã thuộc đều được.";
         }
 
         @Override
@@ -106,7 +125,65 @@ final class QuestRules {
 
         @Override
         public boolean countsAnswer(Answer answer, Map<String, Object> params) {
-            return true;
+            return !QuestRule.hasDeck(params) || QuestRule.deck(params).contains(answer.phraseId());
+        }
+    }
+
+    /**
+     * "Nghe {n} câu tiếng Nhật" (30/11/2026, QUEST_DAILY_DECK.md): the event LISTEN with one of the day's phrases
+     * ({@code params.phraseIds}, chosen by {@link QuestDeck} from the Member's interests when the day was made, kind
+     * PHRASE preferred), each phrase once. A phrase deleted during the day no longer counts (the app no longer shows
+     * it); the target stays. Listening to another phrase (the phrase of the day on the Home, say) only counts when it
+     * happens to be one of them; flash card answers never count. Possible with one entry in the library; the target is
+     * the number of phrases (at most the library's size).
+     * <p>
+     * {@code quests[].phrase}, for an app of before {@code quests[].phrases}, is the first phrase not counted yet: such
+     * an app listens to it, reads the day again and gets the next one.
+     */
+    @Component
+    static class ListenPhrases implements QuestRule {
+
+        private final QuestRepository repository;
+
+        ListenPhrases(QuestRepository repository) {
+            this.repository = repository;
+        }
+
+        @Override
+        public String code() {
+            return LISTEN_PHRASES;
+        }
+
+        @Override
+        public Plan plan(long userId, LocalDate day, int fullTarget) {
+            return new Plan(repository.libraryCount(), Map.of());
+        }
+
+        @Override
+        public String title(int target, Map<String, Object> params) {
+            return "Nghe " + target + " câu tiếng Nhật";
+        }
+
+        @Override
+        public String description(int target, Map<String, Object> params) {
+            return "Bấm Nghe ở từng câu, mỗi câu một lần.";
+        }
+
+        @Override
+        public Action action(int target, Map<String, Object> params) {
+            return Action.listen();
+        }
+
+        @Override
+        public boolean countsEvent(Event event, Map<String, Object> params) {
+            return LISTEN.equals(event.type()) && QuestRule.deck(params).contains(event.phraseId())
+                    && repository.inLibrary(event.phraseId());
+        }
+
+        @Override
+        public Long phraseId(Map<String, Object> params, List<QuestPhrase> deck) {
+            return deck.stream().filter(p -> !p.done()).findFirst().or(() -> deck.stream().findFirst())
+                    .map(QuestPhrase::id).orElse(null);
         }
     }
 
@@ -344,7 +421,7 @@ final class QuestRules {
     /**
      * "Nghe câu tiếng Nhật hôm nay": the event LISTEN with the phrase of the day ({@link PhraseOfDayService}, the same
      * phrase as the Home all day), sent by the app or by "Nghe" on the web Home. Flash card answers never count.
-     * Possible when the day has a phrase.
+     * Possible when the day has a phrase. Not offered for new days since 30/11/2026 (LISTEN_PHRASES instead).
      */
     @Component
     static class PhraseOfDay implements QuestRule {

@@ -200,7 +200,7 @@ class HomeQuestFlowTest extends QuestTestSupport {
             assertThat(fields(quests)).containsExactlyInAnyOrderElementsOf(QUEST_FIELDS);
             assertThat(quests.get("generated").asBoolean()).isFalse();
             assertThat(quests.get("done").asInt()).isZero();
-            assertThat(quests.get("total").asInt()).isEqualTo(3);
+            assertThat(quests.get("total").asInt()).isEqualTo(2);   // FLASH_REVIEW + LISTEN_PHRASES (30/11/2026)
             assertThat(quests.get("bonusDone").asBoolean()).isFalse();
             assertThat(quests.get("streak").asInt()).isZero();
             assertThat(quests.get("todayDone").asBoolean()).isFalse();
