@@ -197,6 +197,25 @@ export const apiClient = {
     // "Liên hệ khẩn cấp" (public) → { groups: [{ category, label, contacts: [{ id, name, phone, dial, description,
     // languages, hours, regionNote, sourceUrl, verifiedOn }] }], updatedAt }
     emergencyContacts: () => request("/emergency-contacts"),
+    // "Kho tri thức Trợ lý" (Moderator, /moderator/knowledge). kbStatus → { documents, chunks, embeddedChunks,
+    // embeddingModel, aiEmbeddings, lastSyncAt, lastError, syncing, aiAnswers, answerModel, types, previews };
+    // kbDocuments({ type, status, q, page }) → { items, page, size, total }; kbDocument(id) → { document, body,
+    // passages, limits }; kbTry({ question, generate }) → { hits, confident, mode, …, preview };
+    // kbGaps({ kind, reviewed, page }) → { items, page, size, total, waiting }
+    kbStatus: () => request("/moderator/knowledge/status"),
+    kbDocuments: (params = {}) => request(`/moderator/knowledge/documents?${toQuery(params)}`),
+    kbDocument: (id) => request(`/moderator/knowledge/documents/${encodeURIComponent(id)}`),
+    kbSaveDocument: (id, body) => id
+        ? request(`/moderator/knowledge/documents/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) })
+        : post("/moderator/knowledge/documents", body),
+    kbDocumentActive: (id, active) => request(`/moderator/knowledge/documents/${encodeURIComponent(id)}/status`,
+        { method: "PUT", body: JSON.stringify({ active }) }),
+    kbDeleteDocument: (id) => request(`/moderator/knowledge/documents/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    kbSync: () => post("/moderator/knowledge/sync"),
+    kbTry: (question, generate) => post("/moderator/knowledge/try", { question, generate }),
+    kbGaps: (params = {}) => request(`/moderator/knowledge/gaps?${toQuery(params)}`),
+    kbReviewGap: (messageId, reviewed) =>
+        post(`/moderator/knowledge/gaps/${encodeURIComponent(messageId)}/reviewed`, { reviewed }),
 
     // Notifications (bell panel + "Thông báo"). page → { items, hasMore, unread } (unreadOnly: tab "Chưa đọc");
     // summary → { unread, latestId, processing, fresh: notifications after `after`, newest first, unseen: unread

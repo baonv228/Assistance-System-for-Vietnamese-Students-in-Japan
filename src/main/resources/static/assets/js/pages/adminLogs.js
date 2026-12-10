@@ -39,6 +39,12 @@ async function main() {
                 <option value="EMERGENCY_CONTACT_HIDDEN">Ẩn số khẩn cấp (EMERGENCY_CONTACT_HIDDEN)</option>
                 <option value="EMERGENCY_CONTACT_REORDERED">Sắp xếp số khẩn cấp (EMERGENCY_CONTACT_REORDERED)</option>
                 <option value="EMERGENCY_CONTACT_DELETED">Xóa số khẩn cấp (EMERGENCY_CONTACT_DELETED)</option>
+                <option value="KB_DOCUMENT_CREATED">Thêm tài liệu Trợ lý (KB_DOCUMENT_CREATED)</option>
+                <option value="KB_DOCUMENT_UPDATED">Sửa tài liệu Trợ lý (KB_DOCUMENT_UPDATED)</option>
+                <option value="KB_DOCUMENT_HIDDEN">Ẩn tài liệu Trợ lý (KB_DOCUMENT_HIDDEN)</option>
+                <option value="KB_DOCUMENT_SHOWN">Hiện tài liệu Trợ lý (KB_DOCUMENT_SHOWN)</option>
+                <option value="KB_DOCUMENT_DELETED">Xóa tài liệu Trợ lý (KB_DOCUMENT_DELETED)</option>
+                <option value="KB_SYNCED">Đồng bộ kho tri thức Trợ lý (KB_SYNCED)</option>
             </select>
 
             <button type="button" class="btn sm" id="refreshLogsBtn">
@@ -242,6 +248,12 @@ function formatAction(action) {
         case "EMERGENCY_CONTACT_HIDDEN": return "Ẩn số khẩn cấp";
         case "EMERGENCY_CONTACT_REORDERED": return "Sắp xếp số khẩn cấp";
         case "EMERGENCY_CONTACT_DELETED": return "Xóa số khẩn cấp";
+        case "KB_DOCUMENT_CREATED": return "Thêm tài liệu Trợ lý";
+        case "KB_DOCUMENT_UPDATED": return "Sửa tài liệu Trợ lý";
+        case "KB_DOCUMENT_HIDDEN": return "Ẩn tài liệu Trợ lý";
+        case "KB_DOCUMENT_SHOWN": return "Hiện tài liệu Trợ lý";
+        case "KB_DOCUMENT_DELETED": return "Xóa tài liệu Trợ lý";
+        case "KB_SYNCED": return "Đồng bộ kho tri thức";
         default: return action;
     }
 }
@@ -260,6 +272,12 @@ function getActionBadgeClass(action) {
         case "EMERGENCY_CONTACT_REORDERED": return "lan";
         case "EMERGENCY_CONTACT_HIDDEN": return "warn";
         case "EMERGENCY_CONTACT_DELETED": return "crit";
+        case "KB_DOCUMENT_CREATED": return "ok";
+        case "KB_DOCUMENT_UPDATED":
+        case "KB_DOCUMENT_SHOWN":
+        case "KB_SYNCED": return "lan";
+        case "KB_DOCUMENT_HIDDEN": return "warn";
+        case "KB_DOCUMENT_DELETED": return "crit";
         default: return "";
     }
 }

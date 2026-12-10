@@ -20,6 +20,7 @@ export const DESKS = {
             ["guide", "menu_book", "Cẩm nang", "UC-M08", "/moderator/guides"],
             ["faq-suggestions", "tips_and_updates", "Đề xuất FAQ", "Câu trả lời tiêu biểu", "/moderator/faq-suggestions"],
             ["faq", "quiz", "Quản lý FAQ", "Tạo, chỉnh sửa, ẩn/hiện", "/moderator/faqs"],
+            ["knowledge", "smart_toy", "Kho tri thức Trợ lý", "Tài liệu, thử hỏi, câu chưa trả lời được", "/moderator/knowledge"],
             ["topics", "sell", "Chủ đề blog", "UC-M09", "/moderator/topics"],
             ["places", "location_on", "Địa điểm", "UC-M10 – UC-M13", "/moderator/places"],
             ["merge", "merge", "Gộp trùng lặp", "UC-M14", "/moderator/merge"]

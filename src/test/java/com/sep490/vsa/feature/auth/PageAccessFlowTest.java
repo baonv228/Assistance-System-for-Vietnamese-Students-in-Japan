@@ -91,7 +91,7 @@ class PageAccessFlowTest {
         STAFF.put("MODERATOR", List.of("/moderator", "/moderator/tags", "/moderator/reports", "/moderator/closed",
                 "/moderator/pins", "/moderator/events", "/moderator/guides", "/moderator/faq-suggestions",
                 "/moderator/faqs", "/moderator/places", "/moderator/places?id=1", "/moderator/merge",
-                "/moderator/topics", "/moderator/account"));
+                "/moderator/topics", "/moderator/knowledge", "/moderator/account"));
         STAFF.put("ACADEMIC_MANAGER", List.of("/academic", "/academic/phrases", "/academic/topics",
                 "/academic/phrase-reports", "/academic/account"));
     }
