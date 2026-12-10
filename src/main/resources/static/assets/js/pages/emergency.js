@@ -143,6 +143,8 @@ function drawLinks(user) {
     }
     const links = GUIDE_SEARCHES.map(([icon, label, q]) =>
         `<li><a class="em-link" href="${esc(guideSearchUrl(q))}">${ic(icon)}<span>Cẩm nang: ${esc(label)}</span></a></li>`);
+    // Trợ lý Senpai is for Members (a guest signs in first, the server sends /assistant to /login?next=…)
+    links.push(`<li><a class="em-link" href="/assistant">${ic("smart_toy")}<span>Hỏi Trợ lý Senpai</span></a></li>`);
     list.innerHTML = links.join("");
 }
 

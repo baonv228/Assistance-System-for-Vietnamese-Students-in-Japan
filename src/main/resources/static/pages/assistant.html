@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
+    <title>Trợ lý Senpai – Senpai ơi</title>
+    <meta name="description" content="Hỏi Trợ lý Senpai về thủ tục và đời sống ở Nhật bằng tiếng Việt: câu trả lời từ Cẩm nang và Câu hỏi thường gặp của Senpai ơi, kèm nguồn; đọc và tóm tắt giấy tờ tiếng Nhật.">
+    <link rel="icon" href="/assets/img/icon.svg" type="image/svg+xml">
+    <meta name="theme-color" content="#C2456E">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Bricolage+Grotesque:opsz,wght@12..96,600..800&display=swap">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,400..600,0..1,0&display=block">
+    <link rel="stylesheet" href="/assets/css/tokens.css">
+    <link rel="stylesheet" href="/assets/css/site.css">
+    <link rel="stylesheet" href="/assets/css/assistant.css">
+</head>
+<body class="app">
+<!-- "Trợ lý Senpai" (Members): questions about life and procedures in Japan answered from Cẩm nang and the FAQ with
+     their sources, and the reading of a photographed Japanese letter (assets/js/pages/assistant.js). -->
+<main class="as-page" id="assistant">
+    <aside class="as-side" aria-labelledby="side-title">
+        <button class="btn pri as-new" type="button" data-new>
+            <span class="ic" aria-hidden="true">add_comment</span>Cuộc trò chuyện mới</button>
+        <h2 class="as-side-title" id="side-title">Cuộc trò chuyện gần đây</h2>
+        <div class="as-convs" data-convs></div>
+    </aside>
+
+    <section class="as-main" aria-labelledby="as-title">
+        <div class="as-head">
+            <button class="btn sm as-history" type="button" id="open-history" aria-haspopup="dialog"
+                    aria-controls="history-sheet" title="Các cuộc trò chuyện trước">
+                <span class="ic" aria-hidden="true">history</span><span class="as-history-label">Lịch sử</span></button>
+            <h1 class="as-title" id="as-title">Trợ lý Senpai</h1>
+            <div class="as-head-actions">
+                <button class="btn sm as-new-sm" type="button" data-new title="Cuộc trò chuyện mới">
+                    <span class="ic" aria-hidden="true">add_comment</span><span class="sr-only">Cuộc trò chuyện mới</span></button>
+                <button class="btn sm dan" type="button" id="delete" hidden title="Xóa cuộc trò chuyện này">
+                    <span class="ic" aria-hidden="true">delete</span><span class="sr-only">Xóa cuộc trò chuyện này</span></button>
+            </div>
+        </div>
+        <p class="info as-quoted" id="quoted" hidden>
+            <span class="ic" aria-hidden="true">format_quote</span>
+            <span>Trợ lý đang ở chế độ trích dẫn: Senpai chưa kết nối AI nên chỉ đưa ra các đoạn liên quan nhất trong Cẩm
+                nang và Câu hỏi thường gặp, kèm nguồn, và chưa đọc được giấy tờ.</span>
+        </p>
+        <p class="alert error" id="load-error" role="alert" hidden></p>
+
+        <div class="as-log" id="log" role="log" aria-live="polite" aria-label="Cuộc trò chuyện với Trợ lý Senpai"></div>
+
+        <p class="as-thinking" id="thinking" role="status" hidden>
+            <span class="as-dots" aria-hidden="true"><i></i><i></i><i></i></span><span id="thinking-text"></span>
+        </p>
+
+        <form class="as-composer" id="composer" novalidate>
+            <p class="alert error as-send-error" id="send-error" role="alert" hidden></p>
+            <div class="as-field">
+                <label class="sr-only" for="question">Câu hỏi cho Trợ lý Senpai</label>
+                <textarea id="question" name="question" rows="1" maxlength="2000" autocomplete="off"
+                          enterkeyhint="send" aria-describedby="counter left"
+                          placeholder="Bạn muốn hỏi gì?"></textarea>
+                <button class="btn pri as-send" type="submit" id="send" title="Gửi">
+                    <span class="ic" aria-hidden="true">send</span><span class="as-send-label">Gửi</span></button>
+            </div>
+            <div class="as-bar">
+                <button class="btn sm" type="button" id="read-doc" hidden>
+                    <span class="ic" aria-hidden="true">document_scanner</span>Đọc giấy tờ</button>
+                <span class="note as-left" id="left"></span>
+                <span class="grow"></span>
+                <span class="note as-counter" id="counter">0/500</span>
+            </div>
+        </form>
+    </section>
+</main>
+
+<!-- Phones and tablets: the conversations in a sheet -->
+<dialog class="as-sheet" id="history-sheet" aria-labelledby="history-title">
+    <div class="as-sheet-in">
+        <div class="as-sheet-head">
+            <h2 id="history-title">Cuộc trò chuyện</h2>
+            <button class="btn sm" type="button" data-close title="Đóng">
+                <span class="ic" aria-hidden="true">close</span><span class="sr-only">Đóng</span></button>
+        </div>
+        <button class="btn pri as-new" type="button" data-new>
+            <span class="ic" aria-hidden="true">add_comment</span>Cuộc trò chuyện mới</button>
+        <div class="as-convs" data-convs></div>
+    </div>
+</dialog>
+
+<dialog class="as-dlg" id="delete-dlg" aria-labelledby="delete-title" aria-describedby="delete-text">
+    <form method="dialog" class="as-dlg-in">
+        <h2 id="delete-title">Xóa cuộc trò chuyện này?</h2>
+        <p id="delete-text">Các câu hỏi và câu trả lời trong cuộc trò chuyện sẽ bị xóa hẳn, không khôi phục được.</p>
+        <div class="row as-dlg-actions">
+            <button class="btn" value="cancel" autofocus>Hủy</button>
+            <button class="btn dan solid" value="delete" id="delete-ok">Xóa</button>
+        </div>
+    </form>
+</dialog>
+
+<!-- "Đọc giấy tờ": the member covers personal details on each photo before it is sent. The file input sits in the
+     dialog so "Thêm trang" can open it while the dialog is modal (the rest of the page is inert then). -->
+<dialog class="as-mask" id="mask-dlg" aria-labelledby="mask-title">
+    <form method="dialog" class="as-mask-in" id="mask-form">
+        <input type="file" id="doc-files" accept="image/jpeg,image/png,image/heic,image/heif,.jpg,.jpeg,.png,.heic,.heif"
+               multiple hidden>
+        <div class="as-sheet-head">
+            <h2 id="mask-title">Che thông tin cá nhân</h2>
+            <button class="btn sm" value="cancel" title="Đóng">
+                <span class="ic" aria-hidden="true">close</span><span class="sr-only">Đóng</span></button>
+        </div>
+        <p class="note" id="mask-help">Kéo trên ảnh để che tên, địa chỉ, số My Number, số thẻ, số tài khoản… Phần che được
+            tô đen trên bản gửi đi; ảnh gốc vẫn ở trong máy bạn. Không cần che thì bấm “Gửi để đọc”.</p>
+        <div class="as-pages" id="mask-pages" role="group" aria-label="Các trang giấy tờ"></div>
+        <p class="note as-mask-keys" id="mask-keys"><span class="ic" aria-hidden="true">keyboard</span><span>Không dùng
+            chuột? Bấm Tab tới ảnh: phím mũi tên dời khung, Shift + mũi tên đổi cỡ, Enter để che. Không che được thì bạn
+            vẫn gửi được ảnh như vậy, nhưng mọi chữ trên ảnh sẽ được gửi đi để đọc.</span></p>
+        <div class="as-stage" id="mask-stage">
+            <canvas id="mask-canvas" role="img" tabindex="0" aria-describedby="mask-help"></canvas>
+        </div>
+        <div class="row as-mask-tools">
+            <button class="btn sm" type="button" id="mask-undo">
+                <span class="ic" aria-hidden="true">undo</span>Hoàn tác</button>
+            <button class="btn sm" type="button" id="mask-clear">
+                <span class="ic" aria-hidden="true">layers_clear</span>Bỏ hết phần che</button>
+            <button class="btn sm dan" type="button" id="mask-remove">
+                <span class="ic" aria-hidden="true">delete</span>Bỏ trang này</button>
+            <span class="note" id="mask-count" aria-live="polite"></span>
+        </div>
+        <p class="note as-mask-warn"><span class="ic" aria-hidden="true">badge</span>Không gửi ảnh thẻ cư trú, thẻ My Number
+            hay hộ chiếu: Trợ lý sẽ không đọc.</p>
+        <p class="alert error" id="mask-error" role="alert" hidden></p>
+        <div class="row as-dlg-actions">
+            <span class="note grow" id="doc-left"></span>
+            <button class="btn" value="cancel">Hủy</button>
+            <button class="btn pri" type="button" id="mask-send">
+                <span class="ic" aria-hidden="true">send</span><span id="mask-send-label">Gửi để đọc</span></button>
+        </div>
+    </form>
+</dialog>
+<script type="module" src="/assets/js/pages/assistant.js"></script>
+</body>
+</html>

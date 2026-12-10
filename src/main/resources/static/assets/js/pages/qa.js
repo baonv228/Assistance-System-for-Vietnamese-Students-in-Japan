@@ -554,8 +554,25 @@ async function start() {
     if (isFaq()) ensureOverview();
 }
 
+/**
+ * "Hỏi Trợ lý Senpai" next to "Đặt câu hỏi" (Members only: the assistant is a Member page): opens /assistant with the
+ * text of the search box typed in (never sent by itself), or empty.
+ */
+function addAssistantButton() {
+    els.ask.insertAdjacentHTML("beforebegin",
+        `<a class="btn" id="ask-assistant" href="/assistant">${ic("smart_toy")}Hỏi Trợ lý Senpai</a>`);
+    const link = document.querySelector("#ask-assistant");
+    const follow = () => {
+        const q = els.q.value.replace(/\s+/g, " ").trim().slice(0, 500);
+        link.href = q.length >= 2 ? `/assistant?${new URLSearchParams({ q })}` : "/assistant";
+    };
+    link.addEventListener("pointerdown", follow);
+    link.addEventListener("click", follow);
+}
+
 const user = await mountSiteHeader("qa");
 els.ask.href = user ? ROUTES.ask : ROUTES.login(ROUTES.ask);     // Guests sign in before asking, then ask
+if (user) addAssistantButton();
 bindControls();
 bindFeedCards(els.list, { kind: "QA", find: (id) => shown.get(id), notify: showSiteNotice });
 syncControls();

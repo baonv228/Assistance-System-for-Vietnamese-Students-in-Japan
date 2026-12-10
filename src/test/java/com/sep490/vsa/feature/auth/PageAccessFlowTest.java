@@ -71,7 +71,8 @@ class PageAccessFlowTest {
     /** Members only. */
     private static final List<String> MEMBER_ONLY = List.of(
             "/profile", "/saved", "/for-you", "/for-you?scope=NEAR", "/notifications", "/messages", "/messages/5",
-            "/messages?to=7", "/tag-request", "/blog/new", "/blog/1/edit", "/qa/ask", "/qa/1/edit", "/events/1/review");
+            "/messages?to=7", "/tag-request", "/blog/new", "/blog/1/edit", "/qa/ask", "/qa/1/edit", "/events/1/review",
+            "/assistant", "/assistant?q=the");
     /** Each staff role's own pages. */
     private static final Map<String, List<String>> STAFF = new LinkedHashMap<>();
     /** Everyone, signed in or not. */

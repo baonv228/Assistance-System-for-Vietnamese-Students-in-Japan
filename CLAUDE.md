@@ -189,7 +189,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
 - Page addresses have no ".html" (`common/web/CleanUrls`): `/login`, `/register`, `/forgot-password`, `/reset-password`, `/terms`, `/data-deletion`, `/profile`, `/saved`, `/notifications`, `/reviews`, `/for-you`,
   `/search`, `/messages`, `/messages/{id}`, `/users/{id}`,
   `/blog`, `/blog/new`, `/blog/{id}`, `/blog/{id}/edit`, `/qa`, `/qa/ask`, `/qa/{id}`, `/qa/{id}/edit`, `/coming-soon`,
-  `/events`, `/events/{id}`, `/events/{id}/review`, `/moderator`, `/moderator/events`, `/moderator/pins`, `/moderator/closed`, `/moderator/places`, `/moderator/merge`, `/moderator/tags`, `/moderator/reports`, `/moderator/topics`, `/tag-request`, `/emergency`, `/admin`, `/admin/users`, `/admin/system-config`, `/admin/activity-log`, `/admin/emergency`… forward to the files in
+  `/events`, `/events/{id}`, `/events/{id}/review`, `/moderator`, `/moderator/events`, `/moderator/pins`, `/moderator/closed`, `/moderator/places`, `/moderator/merge`, `/moderator/tags`, `/moderator/reports`, `/moderator/topics`, `/tag-request`, `/assistant`, `/emergency`, `/admin`, `/admin/users`, `/admin/system-config`, `/admin/activity-log`, `/admin/emergency`… forward to the files in
   `static/pages/`; old `/pages/*.html` links (`?id=` included) answer 301 to them. Links in pages and JS use the clean
   addresses; a new page gets its entry in `CleanUrls.PAGES`.
 - Each role lands on `Role.homePath()`: USER `/`, MODERATOR `/moderator`, ACADEMIC_MANAGER
@@ -202,8 +202,8 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   (`/admin/account`, `/moderator/account`, `/academic/account`: `pages/<role>/account.html` + `pages/staff-account.js`:
   name, email, role, sign-in methods, "Đổi/Tạo mật khẩu" (`components/password-card.js`, shared with Tôi), "Đăng xuất",
   "Xóa tài khoản"). Members only (`MEMBER_ONLY`): `/profile`, `/saved`, `/for-you`, `/notifications`, `/messages/**`,
-  `/tag-request`, `/blog/new`, `/qa/ask`, `/blog|qa/{id}/edit`, `/events/{id}/review` (a guest signs in and comes back
-  with `next`). The rest of the site (Home, Map, Blog, Hỏi-Đáp, Sự kiện, Cẩm nang, Nhật ngữ, Tìm kiếm, `/reviews`,
+  `/tag-request`, `/blog/new`, `/qa/ask`, `/blog|qa/{id}/edit`, `/events/{id}/review`, `/assistant` (a guest signs in
+  and comes back with `next`). The rest of the site (Home, Map, Blog, Hỏi-Đáp, Sự kiện, Cẩm nang, Nhật ngữ, Tìm kiếm, `/reviews`,
   `/users/{id}`, `/coming-soon`…) is for guests and Members (`GUEST_OR_MEMBER`); a staff account there goes to its own
   home (and `mountSiteHeader` does the same in the browser). Open to everyone (`SHARED`): sign-in, sign-up, password
   and legal pages, static files, `/media` (checked per file), "Khẩn cấp" `/emergency`. Staff pages never link to the member site (no "Trang người
@@ -247,9 +247,14 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
 - App pages use `assets/css/tokens.css` + `site.css` and `components/site-header.js` (top nav on desktop,
   bottom tab bar on phones). Links to features not built yet go to `/coming-soon?f=<feature>`.
   - Navigation (`TABS` in site-header.js: key, label, icon, href, on the phone tab bar, desktop priority): desktop
-    shows the 7 links (Hỏi-Đáp after Blog, Cẩm nang last; FAQ is a tab of Hỏi-Đáp, no link of its own);
+    shows the 7 links (Hỏi-Đáp after Blog, then Cẩm nang; FAQ is a tab of Hỏi-Đáp, no link of its own);
     the red "Khẩn cấp" button (`emergencyButton`, `/emergency`) sits before the account buttons for guests and Members;
-    the links that do not fit beside the account buttons move into a
+    "Trợ lý Senpai" is not a link of the bar (user decision 10/12/2026) but a round button in the bottom right corner
+    (`assistantButton`, `.assistant-fab` in site.css: a brand-coloured circle, 60 px / 54 px on phones, the robot icon
+    with a small "AI" badge; "Hỏi Trợ lý Senpai" shows as a bubble on its left on hover and keyboard focus; on phones
+    just above the tab bar and hidden while a text field has the focus), for guests and Members, left
+    out on `/assistant`, `/messages`, `/map` and `/emergency` (`NO_ASSISTANT_BUTTON`); the page gets room below its last
+    line (`body.has-assistant-fab`). The links that do not fit beside the account buttons move into a
     "Thêm" menu, lowest priority first (Nhật ngữ, Cẩm nang, Sự kiện…; `fitNav`, again on resize and once fonts load), and
     "Thêm" is marked when the page shown is in it. Phones (≤ 860 px) get 5 equal tabs: Trang chủ, Bản đồ, Blog,
     Hỏi-Đáp, "Thêm"; "Thêm" opens a bottom sheet (`<dialog id="more-sheet">`) with "Tôi" (or sign in / sign up), the
@@ -814,7 +819,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   match inside longer ones; published entries only, newest 1000 read). Tests `FaqMatcherTest` (the V19 entries),
   `FaqFlowTest` (own database `asvsj_faq_test_20261103`).
 - Navbar: see "Navigation" under Roles, homepage, profile (7 links on desktop with a "Thêm" menu for what does not
-  fit; 5 tabs on phones, the last opening the "Thêm" sheet).
+  fit; 5 tabs on phones, the last opening the "Thêm" sheet; "Trợ lý Senpai" is the corner button).
 
 ## Nhật ngữ (feature/phrase)
 - The prototype's "Học" tab, named "Nhật ngữ" in the navbar (key `learn`, icon `translate`; was "Mẫu câu & Từ vựng").
@@ -1402,6 +1407,16 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   model), `embedding-model` (env `ASSISTANT_EMBEDDING_MODEL`), `embedding-dimensions`, `requests-per-minute`,
   `embed-requests-per-minute`; `app.assistant.knowledge.*`, `app.assistant.retrieval.*`. Free tier: Google may use what
   is sent; the page no longer says so (its notice box was removed, user decision 10/12/2026).
+- Page `/assistant` (`pages/assistant.html`, `assistant.js`, `assistant.css`, `lib/assistant-view.js` for the pure
+  parts, `lib/redact.js`): conversations (side column ≥ 960 px, a sheet on phones), greeting + suggestion chips (no
+  notice box since 10/12/2026: accuracy, Google free tier, keep days, 110/119 were removed, user decision), Enter sends on desktop (Ctrl+Enter on touch screens), answers with `[n]` links to "Nguồn" (title › heading →
+  the guide or FAQ entry; the official source as an outside link), follow-up chips, 👍/👎, NOT_FOUND actions "Đặt câu
+  hỏi cho cộng đồng" (`/qa/ask?title=`, `blog-write.js` fills the title) and "Tìm trong FAQ", the emergency card
+  (URGENT numbers) above an emergency answer, "Còn N câu hôm nay", a note in quoted mode. "Đọc giấy tờ": the photos are
+  shrunk (≤ 1600 px, JPEG 0.9) and the Member can black out boxes (up to 40 a photo) before sending; the draft is kept
+  in sessionStorage `asvsj.assistantDraft`. `?q=` fills the box (never sent by itself). Entry points: the round
+  "Trợ lý Senpai" button in the bottom right corner of the member pages (see "Navigation"), "Hỏi Trợ lý Senpai" card on the member Home (GET form to `/assistant?q=`), button next to "Đặt câu hỏi" on Hỏi-Đáp
+  (carries the search text).
 - "Khẩn cấp" (`feature/emergency`, V29 `emergency_contacts`, 24 rows checked 08/12/2026 with their official
   `source_url`): `GET /api/emergency-contacts` (public, `max-age=300`) → groups URGENT "Gọi ngay", MEDICAL "Y tế",
   EMBASSY "Đại sứ quán và Lãnh sự quán", SUPPORT "Hỗ trợ người nước ngoài", DISASTER "Thiên tai", active rows in

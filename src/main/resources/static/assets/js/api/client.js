@@ -181,6 +181,19 @@ export const apiClient = {
     nearestArea: (lat, lng) => request(`/areas/nearest?${toQuery({ lat, lng })}`),
     area: (id) => request(`/areas/${encodeURIComponent(id)}`),
 
+    // "Trợ lý Senpai" (Members, docs/assistant/assistant-design.md). overview → { aiEnabled, documentsEnabled, limits:
+    // { questionsPerDay, questionsLeft, documentsPerDay, documentsLeft }, keepDays, suggestions, conversations: [{ id,
+    // title, updatedAt }] }; askAssistant / readAssistantDocument → { conversationId, title, question, answer, limits };
+    // readAssistantDocument takes FormData: part "request" (JSON { conversationId }) + 1–3 "photos"
+    assistantOverview: () => request("/me/assistant/overview"),
+    assistantConversations: (page = 0) => request(`/me/assistant/conversations?${toQuery({ page })}`),
+    assistantConversation: (id) => request(`/me/assistant/conversations/${encodeURIComponent(id)}`),
+    deleteAssistantConversation: (id) =>
+        request(`/me/assistant/conversations/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    askAssistant: ({ conversationId = null, question }) => post("/me/assistant/ask", { conversationId, question }),
+    assistantFeedback: (messageId, value) =>
+        post(`/me/assistant/messages/${encodeURIComponent(messageId)}/feedback`, { value }),
+    readAssistantDocument: (formData) => request("/me/assistant/documents", { method: "POST", body: formData }),
     // "Liên hệ khẩn cấp" (public) → { groups: [{ category, label, contacts: [{ id, name, phone, dial, description,
     // languages, hours, regionNote, sourceUrl, verifiedOn }] }], updatedAt }
     emergencyContacts: () => request("/emergency-contacts"),
