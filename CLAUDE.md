@@ -42,8 +42,14 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   pages, `ContentFilter.checkDisplayName`) are checked. Everyday phrases that hold such a word or look like one without
   accents (`ContentFilter.EVERYDAY_PHRASES`: "co bac nao biet" = "có bác nào biết", "bạn gái gọi điện", "con gái bao
   nhiêu tuổi", "支援交流") do not count; one matched only without accents counts only when the whole text is typed
-  without accents ("chơi co bac online" in an accented text is refused). `ContentFilterTest` checks the lists against
-  ordinary sentences. A post or question waiting for its media scan is checked against the list as it is now before
+  without accents ("chơi co bac online" in an accented text is refused). In a text typed with accents (at least one
+  word in three carries them, `ContentFilter.ACCENTED_ONE_IN`) a single bare word that is a word as written is read as
+  written (10/12/2026, after a post about "cây sung" was refused; `Keyword.writtenAsMeant`, the price below "cần
+  chốt"): "Cây sung nhà mình", "bổ sung", "sung sướng" hold no
+  "súng" / "cây súng". Still refused: two bare words in a row ("Nhận vay nong", "Bán cay sung"), a bare word that
+  needs a mark (ending c/ch/p/t, iê/yê/uô/ươ: "cờ bac", "cá cuoc"), spelled-out or run-together words, and a text typed
+  without accents (a stray "nhé" does not count). The price: one keyword word left bare on purpose in an accented text
+  passes ("Bán cây sung giá rẻ", "ra lo đề"). `ContentFilterTest` checks the lists against ordinary sentences. A post or question waiting for its media scan is checked against the list as it is now before
   its files are scanned and again right before it is published (`BlogPublishService`): a hit → REJECTED without
   scanning, author notified with the keyword. Content published before a keyword was added is not re-checked.
   Reports: 1–5 → "Cần xử lý"; more than 5 → auto-hidden and "Khẩn". More than 5 false reports → reporting

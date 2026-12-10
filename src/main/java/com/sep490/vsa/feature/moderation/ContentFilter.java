@@ -31,11 +31,12 @@ import java.util.stream.Collectors;
  * Automatic text checks run before user content is stored (GBR-18, BR-22):
  * <ul>
  *   <li>Banned keywords (Admin list, MSG36), compared word by word ({@link #findKeyword}): accents may be left out
- *       ("vay nong" matches "vay nóng") but another accented word does not match ("vậy nóng", "cá đông"); spaces and
- *       punctuation between the words do not matter ("Việc nhẹ, lương-cao"), and disguises are read through
- *       ("v.a.y n.ó.n.g", "vaynong", "v4y n0ng", fullwidth or Cyrillic letters). A keyword standing only inside an
- *       everyday phrase is not counted ("co bac nao biet" is "có bác nào biết", {@link #EVERYDAY_PHRASES}). Also
- *       checked: display names ({@link #checkDisplayName}).</li>
+ *       ("vay nong" matches "vay nóng") but another accented word does not match ("vậy nóng", "cá đông"); in a text
+ *       typed with accents, one word without accents that is a word as written is read as written ("cây sung" is
+ *       not "cây súng", {@link Keyword#writtenAsMeant}); spaces and punctuation between the words do not matter
+ *       ("Việc nhẹ, lương-cao"), and disguises are read through ("v.a.y n.ó.n.g", "vaynong", "v4y n0ng", fullwidth
+ *       or Cyrillic letters). A keyword standing only inside an everyday phrase is not counted ("co bac nao biet" is
+ *       "có bác nào biết", {@link #EVERYDAY_PHRASES}). Also checked: display names ({@link #checkDisplayName}).</li>
  *   <li>Links: only accounts with an identity tag may post links, and shortened links are never allowed. A QR code in
  *       a photo counts as a link ({@link #checkQrCodes}).</li>
  *   <li>Contact details, same rule as links: Vietnamese and Japanese mobile numbers and Zalo, LINE, Telegram… ids
@@ -108,6 +109,19 @@ public class ContentFilter {
             Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA, Character.UnicodeScript.THAI,
             Character.UnicodeScript.LAO, Character.UnicodeScript.KHMER, Character.UnicodeScript.MYANMAR);
     private static final Pattern WORD = Pattern.compile("[\\p{L}\\p{M}\\p{N}]+");
+    /** A word in Latin letters once its accents are removed ("sung", "nhật", "visa"); not "2026" nor "パン". */
+    private static final Pattern LATIN_WORD = Pattern.compile("[a-z0-9]*[a-z][a-z0-9]*");
+    /**
+     * Letters that need a mark to be a Vietnamese word: an ending c, ch, p or t takes the sắc or nặng tone ("bac" is
+     * "bác" or "bạc", never "bac"), and iê, yê, uô, ươ carry a hat or a horn ("diem", "cuoc", "nguoi").
+     */
+    private static final Pattern NEEDS_MARKS = Pattern.compile("(?:c|ch|p|t)$|ie|ye|uo");
+    /**
+     * A text is typed with accents when at least one of this many of its words carries them: Vietnamese typed with
+     * accents leaves many words bare ("Hôm nay ra lo đề con gì": 3 of 7), one typed without has at most a stray "nhé".
+     * Cần chốt.
+     */
+    static final int ACCENTED_ONE_IN = 3;
     /**
      * Everyday phrases that hold a banned keyword, or are one once their accents are left out: a keyword found only
      * inside one of them is not counted ({@link Everyday}). "co bac nao biet" is "có bác nào biết", not "cờ bạc";
@@ -408,6 +422,8 @@ public class ContentFilter {
      *   <li>Two words are the same when their letters without accents are equal and the accents do not tell them
      *       apart: the text word has none ("vay nong"), the keyword has none at all ("visa nhanh" was typed without
      *       accents), or both carry the same ones. So "vay nóng" does not match "vậy nóng", nor "cá độ" "cá, đồ".</li>
+     *   <li>Except in a text typed with accents, where a single word without accents that is a word as written is
+     *       read as written: "Cây sung nhà mình" and "bổ sung" hold no "súng" ({@link Keyword#writtenAsMeant}).</li>
      *   <li>Disguises: the keyword run together as one word ("vaynong"), spelled out one character at a time
      *       ("v.a.y n.ó.n.g", "c.á đ.ộ b.ó.n.g"), or, when it has at least {@link #CONTAINS_MIN_LETTERS} letters,
      *       inside a longer word ("tuyenviecnheluongcaongay").</li>
@@ -502,9 +518,12 @@ public class ContentFilter {
      * The words of a text: as split by spaces and punctuation ({@code words}), the same with every run of single
      * characters joined into one spelled word ({@code glued}: "v.a.y nóng" → "vay", "nóng"; glued word {@code g} is
      * words {@code [gluedFrom[g], gluedTo[g])}), all words run together ({@code joined}) for keywords in Japanese or
-     * Chinese, and whether any word carries accents ({@code anyMarked}).
+     * Chinese, whether any word carries accents ({@code anyMarked}) and whether the text is typed with accents
+     * ({@code accented}: at least one word in {@link #ACCENTED_ONE_IN} of its words in Latin letters carries them;
+     * "Hôm nay ra chợ" is, "ban sung gia re nhé" is not).
      */
-    record Words(List<Word> words, List<Word> glued, int[] gluedFrom, int[] gluedTo, String joined, boolean anyMarked) {
+    record Words(List<Word> words, List<Word> glued, int[] gluedFrom, int[] gluedTo, String joined, boolean anyMarked,
+                 boolean accented) {
 
         static Words of(String text) {
             List<String> tokens = new ArrayList<>();
@@ -538,8 +557,16 @@ public class ContentFilter {
                 }
                 gluedTo[glued.size() - 1] = i;
             }
+            int latin = 0;
+            int marked = 0;
+            for (Word word : words) {
+                if (LATIN_WORD.matcher(word.folded()).matches()) {
+                    latin++;
+                    marked += word.marked() ? 1 : 0;
+                }
+            }
             return new Words(words, glued, gluedFrom, gluedTo, joined.toString(),
-                    words.stream().anyMatch(Word::marked));
+                    words.stream().anyMatch(Word::marked), marked > 0 && ACCENTED_ONE_IN * marked >= latin);
         }
     }
 
@@ -578,12 +605,13 @@ public class ContentFilter {
             }
             int n = words.size();
             for (int start : starts(in.words())) {
-                if (!everyday.coversWords(start, start + n)) {
+                if (!everyday.coversWords(start, start + n) && !writtenAsMeant(in, in.words(), start)) {
                     return true;
                 }
             }
             for (int start : starts(in.glued())) {
-                if (!everyday.coversWords(in.gluedFrom()[start], in.gluedTo()[start + n - 1])) {
+                if (!everyday.coversWords(in.gluedFrom()[start], in.gluedTo()[start + n - 1])
+                        && !writtenAsMeant(in, in.glued(), start)) {
                     return true;
                 }
             }
@@ -611,6 +639,42 @@ public class ContentFilter {
                 }
             }
             return starts;
+        }
+
+        /**
+         * True when the keyword's words found at {@code start} of {@code text} are another word written as meant, not
+         * the keyword with its accents left out: the text is typed with accents ({@link Words#accented}), exactly one
+         * of the words found carries no accents, it stands for an accented keyword word ("sung" for "súng"), it is not
+         * spelled out, and it is a word as written (no ending c, ch, p, t, no iê, yê, uô, ươ: {@link #NEEDS_MARKS}).
+         * So "Cây sung nhà mình", "bổ sung", "sung sướng" hold no "súng" or "cây súng". Still found: two or more words
+         * without accents in a row ("Nhận vay nong", "chơi co bac"), a word that cannot go without a mark ("cờ bac",
+         * "gái điem"), a text typed without accents ("ban cay sung gia re", also with one stray "nhé"), and spelled-out
+         * or run-together words. The price: a text typed with accents that leaves them out of just one keyword word
+         * which is also a word without them ("Bán cây sung", "ra lo đề") passes; reports and Moderators remain. Cần chốt.
+         */
+        boolean writtenAsMeant(Words in, List<Word> text, int start) {
+            if (!in.accented()) {
+                return false;
+            }
+            int unaccented = 0;
+            boolean readThrough = false;
+            for (int j = 0; j < words.size(); j++) {
+                Word textWord = text.get(start + j);
+                if (textWord.marked()) {
+                    continue;
+                }
+                if (++unaccented > 1) {
+                    return false;
+                }
+                if (!words.get(j).exact().equals(textWord.exact())) {
+                    if (textWord.spelled() || !LATIN_WORD.matcher(textWord.folded()).matches()
+                            || NEEDS_MARKS.matcher(textWord.folded()).find()) {
+                        return false;
+                    }
+                    readThrough = true;
+                }
+            }
+            return readThrough;
         }
 
         /**

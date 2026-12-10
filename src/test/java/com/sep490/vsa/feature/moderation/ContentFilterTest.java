@@ -97,6 +97,47 @@ class ContentFilterTest {
     }
 
     @Test
+    void inATextTypedWithAccentsOneBareWordIsReadAsWritten() {
+        // "sung" (fig, "bổ sung", "sung sướng") is a word without any mark: whoever types accents means it, not "súng"
+        List<ContentFilter.Keyword> list = ContentFilter.prepare(
+                List.of("súng", "cây súng", "vay nóng", "cờ bạc", "lô đề", "đánh bạc"));
+        for (String text : List.of("Cây sung nhà mình năm nay ra nhiều quả lắm.", "Ở Nhật có cây sung không mọi người?",
+                "Mình muốn bổ sung thêm giấy tờ cho hồ sơ visa.", "Đi làm về mệt nhưng vẫn thấy sung sướng.",
+                "Cuộc sống sung túc hơn hồi mới sang.", "Nhà mình có cây sung to lắm", "Em mua sung về ăn",
+                "Hôm nay ra lo đề thi")) {
+            assertThat(ContentFilter.findKeyword(text, list)).as(text).isEmpty();
+        }
+        Map<String, String> found = new java.util.LinkedHashMap<>();
+        found.put("Bán cây súng hơi, liên hệ mình.", "súng");                   // written as the keyword
+        found.put("ban cay sung gia re lien he", "súng");                        // typed without accents
+        found.put("ban sung gia re nhé", "súng");                                // one stray accent: still without
+        found.put("Bán cay sung giá rẻ", "cây súng");                            // two bare words in a row
+        found.put("Nhận vay nong, lãi thấp.", "vay nóng");
+        found.put("Bán cây s.u.n.g giá rẻ", "súng");                             // spelled out
+        found.put("Cần bán caysung", "cây súng");                                // run together
+        found.put("Chơi cờ bac online uy tín", "cờ bạc");                        // "bac" cannot go without a mark
+        found.put("Ở Nhật đánh bac bị phạt thế nào?", "đánh bạc");
+        found.forEach((text, keyword) -> assertThat(ContentFilter.findKeyword(text, list)).as(text).contains(keyword));
+        // The price, chosen: one keyword word left bare on purpose in a text typed with accents passes
+        assertThat(ContentFilter.findKeyword("Bán cây sung giá rẻ, liên hệ mình.", list)).isEmpty();
+        assertThat(ContentFilter.findKeyword("Hôm nay ra lo đề con gì", list)).isEmpty();
+        // Typed with accents = at least one word in three carries them; words without Latin letters do not count
+        assertThat(ContentFilter.Words.of("Hôm nay ra lo đề con gì").accented()).isTrue();
+        assertThat(ContentFilter.Words.of("ban sung gia re lien he nhé").accented()).isFalse();
+        assertThat(ContentFilter.Words.of("ban cay sung 2026 パン nhé").accented()).isFalse();
+        assertThat(ContentFilter.Words.of("sung パンを買う 2026 nhé").accented()).isTrue();
+    }
+
+    @Test
+    void aBareWordThatNeedsAMarkStillCountsAsAccentsLeftOut() throws Exception {
+        List<ContentFilter.Keyword> list = allSeeded();
+        // ending c, ch, p, t (only sắc or nặng) or iê, yê, uô, ươ (a hat or a horn) cannot be written without marks
+        assertThat(ContentFilter.findKeyword("Rủ nhau cá cuoc bóng chày", list)).contains("cá cược");
+        assertThat(ContentFilter.findKeyword("Đi khach tối nay", list)).contains("đi khách");
+        assertThat(ContentFilter.findKeyword("Ai cần bao nuoi không", list)).contains("bao nuôi");
+    }
+
+    @Test
     void leetspeakIsReadOnlyInsideWordsThatMixLettersAndDigits() {
         assertThat(ContentFilter.leet("n0ng")).isEqualTo("nong");
         assertThat(ContentFilter.leet("v4y")).isEqualTo("vay");
