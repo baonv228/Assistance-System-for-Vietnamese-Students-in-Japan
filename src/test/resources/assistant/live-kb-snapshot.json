@@ -1,0 +1,2061 @@
+{
+ "fetchedAt": "2026-12-07T17:16:48.134Z",
+ "source": "https://senpaioi.com",
+ "guides": [
+  {
+   "id": 21,
+   "title": "TIẾT KIỆM THỜI GIAN NHẬP CẢNH – KHAI BÁO TRỰC TUYẾN VISIT JAPAN WEB",
+   "summary": "Visit Japan Web là cổng dịch vụ trực tuyến do Chính phủ Nhật Bản cung cấp, cho phép du khách và công dân Nhật Bản thực hiện các thủ tục nhập cảnh, nhập cư và khai báo hải quan trực tuyến trước khi đến Nhật Bản.\nKhai báo hải quan online giúp giảm thời gian chờ đợi và tăng hiệu quả làm thủ tục tại sân bay. Đại sứ quán Nhật Bản tại Việt Nam cũng khuyến khích sử dụng trang web khai báo trực tuyến và cung cấp ngôn ngữ tiếng Việt để hỗ trợ người Việt khai báo một cách dễ dàng nhanh chóng.\nĐể khai báo nhập cảnh trực tuyến thông qua Visit Japan Web, bạn sẽ thực hiện theo các bước chính sau:​",
+   "category": "PRE",
+   "topicName": "Thủ tục",
+   "published": true,
+   "createdAt": "2026-11-05T19:50:18Z",
+   "sections": [
+    {
+     "heading": "Đăng ký và đăng nhập tài khoản",
+     "content": "Truy cập trang web chính thức của Visit Japan Web tại https://www.vjw.digital.go.jp.​\nTạo tài khoản bằng địa chỉ email cá nhân và thiết lập mật khẩu.​",
+     "imageUrl": "/media/guide/2026/11/4dbae2b6-e1a9-45b7-893b-3ca196c55794.jpg",
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": 68
+    },
+    {
+     "heading": "Nhập thông tin cá nhân và hộ chiếu",
+     "content": "Nhập thông tin hộ chiếu bằng cách quét bằng camera hoặc nhập thủ công các thông tin như số hộ chiếu, họ tên, quốc tịch, ngày sinh, ngày hết hạn hộ chiếu, nghề nghiệp và địa chỉ hiện tại.",
+     "imageUrl": "/media/guide/2026/11/9e0647dc-4ea3-461e-a234-184b9f343262.jpg",
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": 69
+    },
+    {
+     "heading": "Khai báo kế hoạch nhập cảnh",
+     "content": "Đăng ký kế hoạch nhập cảnh mới, bao gồm thông tin chuyến bay như mã hiệu chuyến bay, ngày nhập cảnh, tên hãng hàng không và số hiệu chuyến bay.​\n\nNhập địa chỉ lưu trú tại Nhật Bản sau khi nhập cảnh, bao gồm mã bưu điện, tỉnh/thành phố, số nhà và số điện thoại liên hệ.",
+     "imageUrl": "/media/guide/2026/11/e32abf73-e603-46cf-a091-ab7c4721c5f4.jpg",
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": 70
+    },
+    {
+     "heading": "Khai báo tờ khai nhập cảnh và hải quan",
+     "content": "Nhập mục đích nhập cảnh, thời gian lưu trú dự kiến và trả lời các câu hỏi liên quan đến tiền sử xuất nhập cảnh.​\n\nKhai báo thông tin về hành lý mang theo, trả lời các câu hỏi về hàng hóa đặc biệt nếu có.​",
+     "imageUrl": "/media/guide/2026/11/25e9e30d-d231-47ea-af7e-24421f5edf92.jpg",
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": 71
+    }
+   ],
+   "stageName": "Trước khi đi",
+   "topicCode": "PROCEDURES",
+   "sourceUrl": null,
+   "coverImageUrl": "/media/guide/2026/11/809174fd-a060-437d-8475-ac34fe86414c.jpg",
+   "status": "PUBLISHED",
+   "preparationEnabled": true,
+   "preparationTasks": [
+    {
+     "id": 3,
+     "title": "Chuẩn bị hộ chiếu",
+     "notes": "Cần có ảnh và thông tin hộ chiếu để đăng ký nhập cảnh",
+     "completed": false
+    },
+    {
+     "id": 4,
+     "title": "Thông tin về địa chỉ, sdt và công việc sẽ làm khi sang Nhật",
+     "notes": "Hệ thống sẽ hỏi thông tin về địa chỉ và công việc mọi người sẽ làm khi nhập cảnh",
+     "completed": false
+    },
+    {
+     "id": 5,
+     "title": "Đăng ký và lưu lại mã QR đăng ký",
+     "notes": "Lưu lại ảnh mã QR khi nhập cảnh sẽ đưa cho nhân viên sân bay check sẽ nhập cảnh dễ dàng hơn",
+     "completed": false
+    }
+   ]
+  },
+  {
+   "id": 22,
+   "title": "Thẻ cư trú 在留カード là gì? Những điều cần biết khi mới đến Nhật",
+   "summary": "",
+   "category": "ARR",
+   "topicName": "Thủ tục",
+   "published": true,
+   "createdAt": "2026-11-05T19:50:19Z",
+   "sections": [
+    {
+     "heading": "Giới thiệu",
+     "content": "Khi đến Nhật Bản để du học, thực tập hoặc làm việc dài hạn, một trong những giấy tờ quan trọng nhất bạn cần biết là thẻ cư trú (在留カード – Zairyū Kādo).\n\nĐây là giấy tờ do Cơ quan Quản lý Xuất nhập cảnh Nhật Bản cấp cho người nước ngoài thuộc diện cư trú trung và dài hạn. Thẻ thể hiện thông tin cá nhân, tư cách lưu trú và thời hạn lưu trú của người sở hữu.\n\nThẻ cư trú thường được sử dụng khi mở tài khoản ngân hàng, đăng ký số điện thoại, thuê nhà và thực hiện các thủ tục hành chính.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Thẻ cư trú chứa những thông tin gì?",
+     "content": "氏名 (Shimei):\tHọ và tên\n生年月日 (Seinengappi): Ngày sinh\n国籍・地域 (Kokuseki / Chiiki):\tQuốc tịch / khu vực\n住居地 (Jūkyochi): Địa chỉ cư trú\n在留資格 (Zairyū shikaku): Tư cách lưu trú\n在留期間 (Zairyū kikan): Thời hạn lưu trú\n在留期間満了日: Ngày hết hạn lưu trú\n就労制限の有無: Thông tin hạn chế làm việc\n\nLưu ý: Thời hạn của thẻ, thời hạn lưu trú và quyền được làm việc không phải lúc nào cũng giống nhau. Bạn cần kiểm tra đúng thông tin trên thẻ.",
+     "imageUrl": "/media/guide/2026/11/05647f41-31fa-4543-a2e5-c72ffca79d41.jpg",
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": 73
+    },
+    {
+     "heading": "Nhận thẻ cư trú khi nhập cảnh",
+     "content": "Tại một số sân bay lớn như Narita, Haneda, Kansai, Chubu, New Chitose, Hiroshima và Fukuoka, người đủ điều kiện có thể được cấp thẻ cư trú ngay khi làm thủ tục nhập cảnh.\n\nỞ những cửa khẩu khác, thẻ có thể được gửi sau khi bạn đăng ký địa chỉ cư trú tại Nhật.\n\nQuy trình thông thường:\n1. Xuất trình hộ chiếu và giấy tờ nhập cảnh theo yêu cầu.\n2. Hoàn thành kiểm tra nhập cảnh.\n3. Nhận thẻ cư trú nếu cửa khẩu hỗ trợ cấp trực tiếp.\n4. Kiểm tra họ tên, ngày sinh, tư cách và thời hạn lưu trú.\n5. Giữ thẻ cẩn thận để sử dụng trong các thủ tục tiếp theo.",
+     "imageUrl": "/media/guide/2026/11/e230319e-c7e1-4a74-adc1-4a19e1778758.jpg",
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": 74
+    },
+    {
+     "heading": "Đăng ký địa chỉ cư trú",
+     "content": "Sau khi xác lập nơi cư trú tại Nhật, người thuộc diện phải khai báo địa chỉ cần thực hiện thủ tục tại 市役所 (Shiyakusho – Tòa thị chính) hoặc 区役所 (Kuyakusho – Văn phòng quận) trong vòng 14 ngày.\n\nBạn cần:\n1. Đến cơ quan hành chính quản lý khu vực đang sinh sống.\n2. Xuất trình thẻ cư trú hoặc hộ chiếu phù hợp.\n3. Điền mẫu thông báo chuyển đến.\n4. Nộp giấy tờ và chờ xác nhận.\n5. Kiểm tra thông tin địa chỉ được cập nhật.\nKhi chuyển sang địa phương khác, bạn thường cần làm thủ tục thông báo chuyển đi và chuyển đến. Khi đổi địa chỉ trong cùng địa phương, thủ tục có thể khác.",
+     "imageUrl": "/media/guide/2026/11/b5661026-fca8-41ba-9cc2-577779366c9f.jpg",
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": 75
+    },
+    {
+     "heading": "Những lưu ý quan trọng",
+     "content": "- Người từ 16 tuổi trở lên thuộc diện được cấp thẻ cư trú phải mang theo thẻ theo quy định.\n- Không cho người khác mượn thẻ để sử dụng.\n- Nếu mất thẻ, cần liên hệ cơ quan có thẩm quyền và thực hiện thủ tục cấp lại đúng hạn.\n- Theo dõi ngày hết hạn lưu trú và chuẩn bị gia hạn trước khi hết hạn.\n- Nếu thay đổi các thông tin phải khai báo, cần thực hiện đúng thủ tục và thời hạn áp dụng.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    }
+   ],
+   "stageName": "Khi mới đến (tuần đầu đến 3 tháng)",
+   "topicCode": "PROCEDURES",
+   "sourceUrl": null,
+   "coverImageUrl": "/media/guide/2026/11/6a8a1218-4b16-4c9d-abc5-0a8edaa1a1cb.jpg",
+   "status": "PUBLISHED",
+   "preparationEnabled": true,
+   "preparationTasks": [
+    {
+     "id": 6,
+     "title": "Hộ chiếu còn hiệu lực",
+     "notes": "",
+     "completed": false
+    },
+    {
+     "id": 7,
+     "title": "Visa hoặc giấy tờ xác nhận tư cách lưu trú phù hợp",
+     "notes": "",
+     "completed": false
+    },
+    {
+     "id": 8,
+     "title": "Thẻ cư trú nếu đã được cấp tại sân bay",
+     "notes": "",
+     "completed": false
+    },
+    {
+     "id": 9,
+     "title": "Địa chỉ nơi ở tại Nhật (kèm mã bưu điện)",
+     "notes": "",
+     "completed": false
+    },
+    {
+     "id": 10,
+     "title": "Số điện thoại liên hệ nếu đã có",
+     "notes": "",
+     "completed": false
+    },
+    {
+     "id": 11,
+     "title": "Thông tin chủ nhà, ký túc xá hoặc người hỗ trợ nếu cần",
+     "notes": "",
+     "completed": false
+    }
+   ]
+  },
+  {
+   "id": 23,
+   "title": "Hướng dẫn thuê nhà tại Nhật: Tiền cọc, tiền lễ và các chi phí ban đầu",
+   "summary": "",
+   "category": "ARR",
+   "topicName": "Nhà ở",
+   "published": true,
+   "createdAt": "2026-11-05T19:50:19Z",
+   "sections": [
+    {
+     "heading": "Giới thiệu",
+     "content": "Tìm được nơi ở phù hợp là một trong những việc quan trọng nhất khi bắt đầu cuộc sống tại Nhật Bản. Khác với Việt Nam, việc thuê nhà tại Nhật có thể yêu cầu nhiều khoản phí ban đầu ngoài tiền thuê hằng tháng.\n\nĐối với sinh viên và thực tập sinh mới sang Nhật, hiểu rõ các khoản phí và điều khoản hợp đồng sẽ giúp tránh những chi phí phát sinh không mong muốn.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Các loại nhà ở phổ biến",
+     "content": "**Ký túc xá (寮 – Ryō)**\n\nThường do trường học hoặc đơn vị tiếp nhận bố trí. Có thể được trang bị sẵn nội thất, thuận tiện cho người mới sang Nhật.\n\n**Căn hộ riêng (アパート / マンション)**\n\nPhù hợp với người muốn sinh hoạt độc lập. Thường cần ký hợp đồng và tự thanh toán tiền thuê, điện, nước, gas.\n\n**Nhà ở chung (シェアハウス)**\n\nNgười thuê có phòng riêng hoặc phòng chia sẻ và sử dụng chung một số tiện ích. Chi phí ban đầu có thể thấp hơn căn hộ riêng.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Những khoản phí cần biết",
+     "content": "家賃 (Yachin): Tiền thuê nhà hằng tháng\n敷金 (Shikikin): Tiền đặt cọc, có thể được hoàn lại một phần sau khi trừ chi phí hợp lệ\n礼金 (Reikin): Tiền lễ trả cho chủ nhà, thường không hoàn lại\n共益費 (Kyōekihi): Phí quản lý, khu vực chung\n仲介手数料 (Chūkai tesūryō): Phí môi giới\n保証料 (Hoshōryō): Phí bảo lãnh thuê nhà\n火災保険 (Kasai hoken):  Bảo hiểm cháy nổ",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Ví dụ chi phí thuê nhà ban đầu",
+     "content": "Giả sử bạn thuê căn hộ với giá 50.000 yên/tháng. Đây là một ví dụ minh họa, không phải báo giá thị trường.\n\nTiền thuê tháng đầu:\t¥50.000\nTiền cọc (1 tháng): \t¥50.000\nTiền lễ (1 tháng):\t¥50.000\nPhí môi giới:\t¥55.000\nBảo hiểm:\t¥18.000\nPhí bảo lãnh:\t¥25.000\nTổng dự kiến:\t¥248.000\n\nCác khoản khác như tiền thuê tính theo ngày, phí thay khóa, vệ sinh, mua đồ nội thất hoặc phí quản lý có thể làm tổng chi phí cao hơn.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Quy trình thuê nhà",
+     "content": "-Xác định ngân sách thuê nhà và khu vực muốn sinh sống.\n-Tìm nhà thông qua công ty bất động sản, trường học hoặc đơn vị tiếp nhận.\n-Xem hình ảnh, sơ đồ mặt bằng và đến xem nhà nếu có thể.\n-Kiểm tra khoảng cách đến ga tàu, siêu thị, nơi học hoặc làm việc.\n-Xác nhận toàn bộ chi phí ban đầu và phí hằng tháng.\n\n\n\nNộp hồ sơ đăng ký thuê và chờ xét duyệt.\n\n\n\nĐọc kỹ hợp đồng, đặc biệt là điều khoản chấm dứt hợp đồng và phí khi chuyển đi.\n\n\n\nKý hợp đồng, thanh toán và nhận chìa khóa.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Những điều cần kiểm tra trước khi ký",
+     "content": "-Nhà có điều hòa, máy giặt, bếp và internet hay không?\n-Tiền điện, nước, gas đã bao gồm trong tiền thuê chưa?\n-Có yêu cầu người bảo lãnh hoặc công ty bảo lãnh không?\n-Có được ở cùng người khác hoặc nuôi thú cưng không?\n-Phải thông báo trước bao lâu khi trả nhà?\n-Có phí vệ sinh, phí khôi phục hiện trạng hoặc phạt chấm dứt sớm không?",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    }
+   ],
+   "stageName": "Khi mới đến (tuần đầu đến 3 tháng)",
+   "topicCode": "HOUSING",
+   "sourceUrl": null,
+   "coverImageUrl": "/media/guide/2026/11/b883208a-ae94-431f-b9f4-6bbad631f154.jpg",
+   "status": "PUBLISHED",
+   "preparationEnabled": false,
+   "preparationTasks": []
+  },
+  {
+   "id": 24,
+   "title": "Hướng dẫn sử dụng tàu điện Nhật Bản cho người mới",
+   "summary": "",
+   "category": "ARR",
+   "topicName": "Đi lại",
+   "published": true,
+   "createdAt": "2026-11-05T19:50:19Z",
+   "sections": [
+    {
+     "heading": "Giới thiệu",
+     "content": "Tàu điện là một trong những phương tiện giao thông phổ biến nhất tại Nhật Bản, đặc biệt ở các thành phố lớn như Tokyo, Osaka, Nagoya và Yokohama.\n\nTuy nhiên, với người mới đến Nhật, hệ thống tàu điện có thể khá phức tạp do nhiều tuyến tàu, loại tàu và công ty vận hành khác nhau.\n\nBài viết này sẽ hướng dẫn bạn cách tìm tuyến, mua vé, sử dụng thẻ IC và xử lý một số tình huống thường gặp.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Các loại tàu điện phổ biến",
+     "content": "Loại tàu\t                      Tiếng Nhật\t                 Đặc điểm\nLocal\t                              普通 (Futsū)\t                 Dừng tại tất cả hoặc hầu hết các ga\nRapid\t                              快速 (Kaisoku)\t         Bỏ qua một số ga\nExpress\t                      急行 (Kyūkō)\t         Dừng ít ga hơn tàu thường\nLimited Express\t      特急 (Tokkyū)\t         Thường nhanh hơn, có tuyến cần vé phụ\nShinkansen\t              新幹線\t                         Tàu cao tốc liên tỉnh\nTên gọi và cách dừng ga có thể khác nhau giữa các công ty đường sắt. Bạn nên kiểm tra tàu có dừng tại ga cần đến hay không.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Cách tìm tuyến tàu",
+     "content": "Bạn có thể sử dụng Google Maps hoặc các ứng dụng tìm đường tại Nhật.\nCác bước thực hiện:\n1. Mở ứng dụng tìm đường.\n2. Nhập ga xuất phát và địa điểm muốn đến.\n3. Chọn phương tiện giao thông công cộng.\n4. Xem các tuyến được đề xuất, thời gian và chi phí.\n5. Kiểm tra tên tuyến, hướng tàu, số sân ga và điểm chuyển tuyến.\n6. Đến sân ga phù hợp và xác nhận thông tin trên bảng điện tử.\nVí dụ: Đi từ Shinjuku đến Shibuya.\nNếu gặp khó khăn trong việc xem map bạn có thể hỏi nhân viên bất kỳ ở nhà ga, bạn sẽ được hướng dẫn chi tiết các đi thậm chí được dẫn tới tận nơi.",
+     "imageUrl": "/media/guide/2026/11/b3f71461-a2ed-4a11-9927-41fe97acda34.jpg",
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": 78
+    },
+    {
+     "heading": "Sử dụng thẻ Suica và PASMO",
+     "content": "Suica và PASMO là những loại thẻ IC được sử dụng để thanh toán vé tàu, xe buýt và một số giao dịch mua sắm.\n\nThay vì mua vé giấy mỗi lần đi tàu, bạn có thể nạp tiền vào thẻ rồi chạm tại cổng soát vé.\n\nCách sử dụng:\n1. Chuẩn bị thẻ IC hoặc phiên bản trên điện thoại tương thích.\n2. Kiểm tra số dư trước khi vào ga.\n3. Chạm thẻ vào đầu đọc tại cổng vào.\n4. Di chuyển đến đúng sân ga.\n5. Lên tàu theo hướng đã chọn.\n6. Khi đến ga đích, chạm thẻ tại cổng ra.\nLưu ý: Một số tuyến hoặc hành trình liên vùng không hỗ trợ thanh toán xuyên suốt bằng một lần chạm thẻ IC. Tàu đặc biệt có thể yêu cầu mua thêm vé.",
+     "imageUrl": "/media/guide/2026/11/d5e045ce-64f9-4864-8754-aaa533b27783.jpg",
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": 79
+    },
+    {
+     "heading": "Cách chuyển tuyến tàu",
+     "content": "Khi hành trình yêu cầu chuyển tuyến (乗り換え – Norikae), bạn cần xác định ga chuyển và tuyến tiếp theo.\n1. Xuống tàu tại ga chuyển tuyến.\n2. Tìm biển chỉ dẫn có tên tuyến muốn chuyển.\n3. Đi theo mũi tên hướng dẫn.\n4. Kiểm tra có cần đi qua cổng soát vé hay không.\n5. Xác nhận lại hướng tàu và sân ga.\n6. Lên chuyến tàu tiếp theo.\nMột số ga lớn có nhiều tầng và lối chuyển tuyến khá xa. Bạn nên dự phòng thời gian, nhất là khi mang hành lý.",
+     "imageUrl": "/media/guide/2026/11/66501a92-b012-4c71-88a4-9bc8e7f3098a.jpg",
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": 80
+    }
+   ],
+   "stageName": "Khi mới đến (tuần đầu đến 3 tháng)",
+   "topicCode": "TRANSPORT",
+   "sourceUrl": null,
+   "coverImageUrl": "/media/guide/2026/11/2cce9799-c252-4457-a853-5b444a4dd06c.jpg",
+   "status": "PUBLISHED",
+   "preparationEnabled": true,
+   "preparationTasks": [
+    {
+     "id": 12,
+     "title": "Cài đặt ứng dụng tìm đường",
+     "notes": "Ứng dụng tìm đường tại nhật có thời gian và vị trí gần như luôn đúng",
+     "completed": false
+    },
+    {
+     "id": 13,
+     "title": "Tìm tuyến tàu đến trường hoặc nơi thực tập",
+     "notes": "Hãy tìm chuyến tàu phù hợp để tối ưu chi phí và thời gian",
+     "completed": false
+    },
+    {
+     "id": 14,
+     "title": "Nạp đủ tiền đi lại",
+     "notes": "Nên nạp đủ tiền trong thẻ ic để vừa đi tàu mac cũng có thể thanh toán mua đồ nếu cần",
+     "completed": false
+    }
+   ]
+  },
+  {
+   "id": 25,
+   "title": "Cách phân loại và bỏ rác tại Nhật Bản – hướng dẫn chi tiết cho người Việt",
+   "summary": "Phân loại và bỏ rác đúng quy định là một trong những điều quan trọng bậc nhất mà người Việt mới sang Nhật cần nắm vững. Không giống ở Việt Nam, tại Nhật Bản mỗi loại rác có ngày thu gom riêng, cách xử lý riêng và thậm chí túi đựng rác riêng theo từng địa phương. Việc bỏ rác sai cách không chỉ khiến hàng xóm phàn nàn mà còn có thể dẫn đến bị phạt tiền theo pháp luật.",
+   "category": "ARR",
+   "topicName": "Sinh hoạt",
+   "published": true,
+   "createdAt": "2026-11-05T19:50:19Z",
+   "sections": [
+    {
+     "heading": "Tại sao phân loại rác lại quan trọng ở Nhật Bản?",
+     "content": "Luật môi trường nghiêm ngặt\nNhật Bản có Luật Xử lý Chất thải và Vệ sinh Công cộng (廃棄物の処理及び清掃に関する法律) quy định rõ trách nhiệm của từng cá nhân trong việc xử lý rác thải. Theo luật này, việc bỏ rác trái phép (không đúng nơi, không đúng ngày, không phân loại) có thể bị xử phạt hành chính lên đến 30 vạn yên (約30万円) hoặc thậm chí bị truy cứu hình sự đối với hành vi đổ rác bất hợp pháp quy mô lớn.",
+     "imageUrl": null,
+     "referenceUrl": "https://www.env.go.jp/recycle/waste/",
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Các loại rác chính tại Nhật Bản",
+     "content": "**🔥 Rác đốt được – 燃えるゴミ (moeru gomi)**\nĐây là loại rác phổ biến nhất, thường được thu gom 2–3 lần/tuần. Bao gồm:\n\nThức ăn thừa, vỏ rau củ quả, bã cà phê, túi lọc trà\nGiấy không thể tái chế: giấy ăn, giấy bẩn, hộp đựng thức ăn bằng giấy đã dùng\nVải vóc, quần áo cũ (không còn dùng được)\nGỗ nhỏ, cành cây, lá cây\nCao su, da thuộc\nBỉm, băng vệ sinh đã qua sử dụng\n\n**🚯 Rác không đốt được – 燃えないゴミ (moenai gomi)**\nLoại rác này thường được thu gom 1–2 lần/tháng. Bao gồm:\n\nĐồ nhựa cứng: đồ chơi nhựa, chậu nhựa, hộp nhựa dày\nKim loại nhỏ: muỗng nĩa, nắp hộp, dây điện ngắn\nThủy tinh vỡ, gốm sứ vỡ (cần bọc giấy báo và ghi \"危険 – Nguy hiểm\")\nGương, bóng đèn thông thường (không phải bóng huỳnh quang)\nDụng cụ nhà bếp nhỏ bằng kim loại\n\n**🛋️ Rác cồng kềnh – 粗大ゴミ (sodai gomi)**\nRác cồng kềnh là những đồ vật có kích thước lớn, không bỏ vào túi rác thông thường được. Đây là loại rác đặc biệt cần đăng ký trước:\n\nĐồ nội thất: bàn, ghế, tủ, giường, nệm\nXe đạp, xe đẩy em bé\nMáy giặt cũ (loại không thuộc luật tái chế điện tử)\nThảm, màn cửa lớn\nQuy trình xử lý rác cồng kềnh gồm 3 bước:\n\nĐăng ký: Gọi điện hoặc đăng ký online trên website phường/thành phố. Sẽ được thông báo ngày thu gom và số tiền phí.\nMua tem (粗大ごみ処理券): Mua tại cửa hàng tiện lợi (Konbini) như 7-Eleven, FamilyMart theo mệnh giá được thông báo (thường 400–2.000 yên/món).\nĐặt ra điểm thu gom: Dán tem lên đồ vật, mang ra điểm quy định trước ngày và giờ đã hẹn.\n\n**📺 Rác điện tử – theo luật riêng (家電リサイクル法)**\nTheo Luật Tái chế Đồ gia dụng điện tử (家電リサイクル法), 4 loại thiết bị sau KHÔNG được bỏ vào rác thông thường hoặc rác cồng kềnh:\nTivi (テレビ)\nTủ lạnh/Tủ đông (冷蔵庫・冷凍庫)\nMáy giặt/Máy sấy (洗濯機・衣類乾燥機)\nMáy lạnh/Điều hòa (エアコン)\nĐể xử lý các thiết bị này, bạn cần trả phí tái chế và liên hệ nhà sản xuất hoặc cửa hàng điện máy. Chi tiết tham khảo tại trang Bộ Môi trường về tái chế đồ gia dụng.\n\n**♻️ Rác tái chế – 資源ゴミ (shigen gomi)**\nRác tái chế thường được phân thành nhiều loại nhỏ hơn và có ngày thu gom riêng:",
+     "imageUrl": "/media/guide/2026/11/8526def7-5df7-43f3-ae6e-e17107e38722.jpg",
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": 82
+    },
+    {
+     "heading": "Lịch đổ rác – tra cứu như thế nào?",
+     "content": "Lịch thu gom rác khác nhau hoàn toàn giữa các phường/thành phố, thậm chí giữa các khu vực trong cùng một thành phố. Đây là điều nhiều người Việt mới sang hay nhầm lẫn nhất.\nCách tra cứu lịch đổ rác chính xác:\n\nTìm website phường/thành phố (ví dụ: Osaka City, Nagoya City)\nDùng ứng dụng smartphone 「さんあ～る」 – hỗ trợ nhiều ngôn ngữ, nhập địa chỉ sẽ hiện lịch đổ rác\nHỏi chủ nhà, quản lý tòa nhà (管理人) hoặc hội đồng khu dân cư (自治会)\nXem lịch dán tại bảng thông báo điểm thu gom rác gần nhà",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Túi rác – không phải túi nào cũng được dùng",
+     "content": "Đây là điều mà nhiều người nước ngoài mới sang Nhật hay không biết. Tại nhiều thành phố (đặc biệt là Kyoto, Nagoya, Fukuoka…), chính quyền địa phương quy định bắt buộc phải dùng túi rác có nhãn chính thức (指定ごみ袋 – Shitei gomi bukuro). Loại túi này:\n\nBán tại siêu thị, cửa hàng tiện lợi (Konbini), cửa hàng 100 yên\nCó in tên thành phố và màu sắc riêng theo loại rác\nGiá từ 20–60 yên/túi tùy kích cỡ và địa phương\nNếu không dùng đúng túi, rác sẽ không được thu gom\nMột số nơi như Tokyo không bắt buộc dùng túi chính thức (có thể dùng túi siêu thị trong suốt), nhưng bạn vẫn nên hỏi chủ nhà để chắc chắn.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Cách đổ rác đúng quy định",
+     "content": "Dù đã phân loại đúng, việc đổ rác cũng cần tuân thủ các quy tắc sau:\n\n🕗 Đổ rác đúng giờ\n\nRác phải được đưa ra điểm thu gom trước 8 giờ sáng vào ngày thu gom. Không được đổ rác từ tối hôm trước vì sẽ gây mùi và thu hút quạ (カラス – Karasu) phá rác.\n\n📍 Đổ đúng điểm thu gom\n\nChỉ bỏ rác tại điểm thu gom (ゴミ集積所) do khu dân cư quy định. Không được bỏ rác của nhà mình vào thùng rác nhà hàng xóm hay thùng rác công cộng.\n\n🐦 Dùng lưới chắn quạ\n\nNhiều điểm thu gom có lưới màu xanh (カラスよけネット) để phủ lên rác chống quạ. Sau khi bỏ rác xong, hãy phủ lưới lại đúng cách.\n\n🏠 Giữ vệ sinh điểm thu gom\n\nNhiều khu dân cư có lịch dọn dẹp điểm thu gom rác theo ca luân phiên (当番 – Toban). Nếu được yêu cầu tham gia, hãy thực hiện đầy đủ.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Lưu ý cho người Việt mới sang Nhật",
+     "content": "Những bước đầu tiên bạn nên làm ngay sau khi đến nơi ở mới:\n\nHỏi chủ nhà hoặc quản lý tòa nhà về lịch đổ rác, loại túi được dùng và vị trí điểm thu gom gần nhất.\nTìm brochure hướng dẫn phân loại rác – Nhiều phường/thành phố phát brochure đa ngôn ngữ (trong đó có tiếng Việt) khi bạn đến đăng ký cư trú (住民登録). Hãy xin tại phòng đăng ký của văn phòng phường (市区町村役場).\nTải app「さんあ～る」 – Ứng dụng miễn phí của Bộ Môi trường Nhật, hỗ trợ tiếng Anh và một số ngôn ngữ khác, cung cấp lịch đổ rác theo địa chỉ cụ thể.\nQuan sát hàng xóm – Khi mới đến, hãy chú ý người xung quanh đổ rác lúc nào, dùng loại túi nào, để ý vị trí điểm thu gom.\nKhông ngại hỏi – Người Nhật nhìn chung sẵn lòng chỉ bảo về quy định rác nếu bạn hỏi lịch sự. Hãy nói: 「ゴミの出し方を教えていただけますか？」 (Gomi no dashikata wo oshiete itadakemasu ka?) – Bạn có thể chỉ cho tôi cách bỏ rác không?",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    }
+   ],
+   "stageName": "Khi mới đến (tuần đầu đến 3 tháng)",
+   "topicCode": "LIVING",
+   "sourceUrl": null,
+   "coverImageUrl": "/media/guide/2026/11/289eb8b6-c878-4b29-a610-b1baa0758d7e.jpg",
+   "status": "PUBLISHED",
+   "preparationEnabled": false,
+   "preparationTasks": []
+  },
+  {
+   "id": 26,
+   "title": "Cách xin visa nhập cảnh Nhật Bản cho công dân Việt Nam",
+   "summary": "Hướng dẫn lựa chọn loại visa, chuẩn bị hồ sơ, xác định nơi nộp hồ sơ và những lưu ý khi xin visa nhập cảnh Nhật Bản.\n\nVisa (査証 – さしょう) là một trong những giấy tờ cần thiết khi công dân Việt Nam sử dụng hộ chiếu phổ thông muốn nhập cảnh Nhật Bản.\nTrước khi sang Nhật, bạn cần xác định mục đích chuyến đi để lựa chọn loại visa phù hợp. Mỗi loại có yêu cầu hồ sơ khác nhau, vì vậy việc tìm hiểu và chuẩn bị từ sớm sẽ giúp hạn chế sai sót trong quá trình đăng ký.",
+   "category": "PRE",
+   "topicName": "Thủ tục",
+   "published": true,
+   "createdAt": "2026-11-19T07:31:28Z",
+   "sections": [
+    {
+     "heading": "Các loại visa nhập cảnh Nhật Bản",
+     "content": "Để có tư cách lưu trú và nhập cảnh Nhật Bản thì phải có visa phù hợp với từng mục đích mà bạn muốn làm sau khi nhập cảnh chính vì thế có nhiều loại visa với từng mục đích khác nhau.\nLoại visa\t                                                             Mục đích\nVisa du lịch\t                                                    Tham quan, du lịch\nVisa thăm thân\t                                            Thăm người thân tại Nhật\nVisa thăm bạn bè\t                                            Thăm bạn bè, người quen\nVisa thương mại ngắn hạn\t                            Công tác, giao lưu\nVisa du học\t                                                    Học tập tại các cơ sở giáo dục\nVisa lao động                                                       Làm việc tại Nhật\nVisa dành cho hoạt động thực tập\t    Phụ thuộc chương trình và tư cách lưu trú tương ứng\n\nĐối với sinh viên sang Nhật thực tập: cần xác nhận với trường học và đơn vị tiếp nhận về tư cách lưu trú phù hợp, thay vì mặc định sử dụng visa du lịch hoặc visa lao động.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Hồ sơ xin visa dài hạn dành cho sinh viên, thực tập sinh và người lao động",
+     "content": "**Đối với trường hợp lưu trú trên 90 ngày hoặc tham gia hoạt động có trả lương, cần thực hiện thủ tục xin Giấy chứng nhận đủ tư cách lưu trú (COE) trước khi xin visa theo hướng dẫn của Đại sứ quán.**\n\n**2.1. Hộ chiếu (Passport)**\nChuẩn bị hộ chiếu bản gốc. Kiểm tra thông tin cá nhân, thời hạn sử dụng và tình trạng hộ chiếu trước khi nộp.\n\n**2.2. Giấy chứng nhận đủ tư cách lưu trú (COE)**\nCOE (Certificate of Eligibility – 在留資格認定証明書) là giấy chứng nhận do cơ quan quản lý xuất nhập cảnh Nhật Bản cấp, phục vụ quá trình xin visa theo tư cách lưu trú tương ứng.\nSinh viên nên liên hệ trường học hoặc doanh nghiệp tiếp nhận tại Nhật để được hỗ trợ chuẩn bị giấy tờ và thực hiện thủ tục xin COE.\n\n**2.3. Tờ khai xin cấp visa**\nNgười xin visa cần điền đầy đủ thông tin trong tờ khai, bao gồm thông tin cá nhân, hộ chiếu, mục đích chuyến đi, nơi dự kiến lưu trú và các thông tin liên quan.\nChữ ký của người đăng ký phải thống nhất với chữ ký trên hộ chiếu.\n\n**2.4. Ảnh thẻ và giấy tờ bổ sung**\nHồ sơ cơ bản theo hướng dẫn dành cho visa dài hạn gồm:\nGiấy tờ\t                   Yêu cầu\nHộ chiếu\t                   Bản gốc\nTờ khai xin visa\t   1 bản gốc\nẢnh thẻ\t                   4,5 × 3,5 cm\nCOE\t                           Bản gốc và một bản sao hoặc hai bản sao\nGiấy tờ bổ sung\t   Tùy mục đích lưu trú\n\nẢnh cần ghi họ tên ở mặt sau, không sử dụng ảnh đã chỉnh sửa.\nĐối với người xin visa du học tại trường tiếng Nhật, Đại sứ quán còn yêu cầu giấy xác nhận văn bằng tốt nghiệp THPT và chứng chỉ năng lực tiếng Nhật theo điều kiện áp dụng.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Nộp hồ sơ xin visa ở đâu?",
+     "content": "Nhật Bản phân chia khu vực tiếp nhận hồ sơ tại Việt Nam theo phạm vi quản lý của các cơ quan đại diện.\n\n**Đại sứ quán Nhật Bản tại Hà Nội**\nPhụ trách khu vực phía Bắc theo địa bàn lãnh sự.\nhttps://www.vn.emb-japan.go.jp/itprtop_vi/index.html\n\n**Tổng Lãnh sự quán Nhật Bản tại Đà Nẵng**\nPhụ trách các địa phương thuộc khu vực miền Trung theo phân vùng lãnh sự.\nhttps://www.danang.vn.emb-japan.go.jp/itprtop_ja/index.html\n\n**Tổng Lãnh sự quán Nhật Bản tại TP. Hồ Chí Minh**\nPhụ trách các địa phương phía Nam theo phân vùng lãnh sự.\nhttps://www.hcmcgj.vn.emb-japan.go.jp/itprtop_ja/index.html\n\nNgười đăng ký thông thường nộp hồ sơ qua các đại lý được chỉ định. Một số trường hợp đặc biệt được tiếp nhận trực tiếp tại Đại sứ quán. Cần kiểm tra phạm vi lãnh sự theo địa chỉ cư trú trước khi nộp.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Quy trình xin visa Nhật Bản",
+     "content": "4.1 Xác định mục đích sang Nhật\nXác nhận chương trình du học, thực tập, làm việc hoặc du lịch.\n\n4.2 Xin giấy chứng nhận COE nếu thuộc diện yêu cầu\nPhối hợp với đơn vị tiếp nhận tại Nhật để chuẩn bị hồ sơ.\n\n4.3 Chuẩn bị hồ sơ xin visa\nHoàn thiện tờ khai, ảnh, hộ chiếu và giấy tờ liên quan.\n\n4.4 Lựa chọn nơi nộp hồ sơ\nKiểm tra phạm vi lãnh sự và danh sách đại lý được chỉ định.\n\n4.5 Nộp hồ sơ\nNhận giấy biên nhận và lưu thông tin liên hệ.\n\n4.6 Chờ xét duyệt \nBổ sung giấy tờ hoặc tham gia phỏng vấn nếu được yêu cầu.\n\n4.7 Nhận kết quả\nNếu được cấp visa, kiểm tra thông tin trên visa trước khi lên kế hoạch nhập cảnh.\n\n4.8 Chuẩn bị sang Nhật \nĐặt vé máy bay, chuẩn bị hành lý và giấy tờ nhập cảnh.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Lệ phí xin visa Nhật Bản",
+     "content": "Theo thông báo ngày 25/06/2026 của Đại sứ quán Nhật Bản tại Việt Nam, mức lệ phí đối với hồ sơ được thụ lý từ 01/07/2026 đến 31/03/2027 như sau:\nLoại visa\t                                                                                              Lệ phí\nVisa phổ thông một lần\t                                                              2.590.000 VNĐ\nVisa phổ thông hai lần hoặc nhiều lần                                        5.170.000 VNĐ\nGia hạn thời hạn cho phép tái nhập cảnh\t                              520.000 VNĐ\n\nPhí dịch vụ của đại lý có thể được tính riêng và khác nhau giữa các đơn vị.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Thời gian xét duyệt visa",
+     "content": "Thời gian xét duyệt tối thiểu theo hướng dẫn của Đại sứ quán là 6 ngày làm việc.\nTính từ ngày làm việc tiếp theo sau khi nộp hồ sơ. Một số trường hợp có thể kéo dài vài tuần.\n\nCó thể bắt đầu xin visa trước ngày dự kiến nhập cảnh ba tháng. Nên chuẩn bị sớm và chỉ mua vé máy bay sau khi đã được cấp visa.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Những lưu ý quan trọng",
+     "content": "Hồ sơ phải trung thực; giấy tờ giả hoặc khai báo sai có thể dẫn đến việc bị từ chối. Người bị từ chối không được nộp lại với cùng mục đích trong sáu tháng. Đại sứ quán cũng không tiếp nhận hồ sơ qua email, fax hoặc bưu điện. \nEmbassy of Japan in Vietnam\n\n\nNgoài ra, sinh viên cần chủ động:\n- Kiểm tra sự thống nhất của họ tên, ngày sinh và số hộ chiếu trong các giấy tờ.\n- Lưu bản sao hồ sơ đã nộp.\n- Theo dõi yêu cầu bổ sung hồ sơ.\n- Kiểm tra thông tin visa ngay sau khi nhận.\n- Kiểm tra yêu cầu sàng lọc bệnh lao trước nhập cảnh nếu thuộc diện áp dụng tại Japan Pre-Entry Tuberculosis Screening.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    }
+   ],
+   "stageName": "Trước khi đi",
+   "topicCode": "PROCEDURES",
+   "sourceUrl": "https://www.vn.emb-japan.go.jp/itpr_ja/visanhapcanhnhatban.html?utm_source=chatgpt.com",
+   "coverImageUrl": "/media/guide/2026/11/f4ebf8e4-f829-4d77-a207-869a0d621a93.jpg",
+   "status": "PUBLISHED",
+   "preparationEnabled": true,
+   "preparationTasks": [
+    {
+     "id": 15,
+     "title": "Xác định thông tin",
+     "notes": "Xác định mục đích sang Nhật\nXác nhận loại visa và tư cách lưu trú phù hợp\nLiên hệ trường học hoặc doanh nghiệp tiếp nhận\nXác định thời gian dự kiến nhập cảnh",
+     "completed": false
+    },
+    {
+     "id": 16,
+     "title": "Chuẩn bị giấy tờ",
+     "notes": "Chuẩn bị hộ chiếu bản gốc\nChuẩn bị bản sao COE theo quy định\nTải và điền tờ khai xin visa\nChuẩn bị ảnh thẻ 4,5 × 3,5 cm",
+     "completed": false
+    },
+    {
+     "id": 17,
+     "title": "Nộp hồ sơ",
+     "notes": "Xác định cơ quan lãnh sự phụ trách\nLựa chọn đại lý ủy thác phù hợp\nChuẩn bị lệ phí visa và phí dịch vụ",
+     "completed": false
+    }
+   ]
+  },
+  {
+   "id": 27,
+   "title": "Hướng dẫn sàng lọc bệnh lao trước khi nhập cảnh Nhật Bản",
+   "summary": "",
+   "category": "PRE",
+   "topicName": "Y tế",
+   "published": true,
+   "createdAt": "2026-11-20T12:36:37Z",
+   "sections": [
+    {
+     "heading": "Giới thiệu",
+     "content": "Nhật Bản triển khai chương trình sàng lọc bệnh lao trước khi nhập cảnh (JPETS – Japan Pre-Entry Tuberculosis Screening) nhằm phòng ngừa sự lây lan của bệnh lao và bảo vệ sức khỏe cộng đồng.\n\nĐối với công dân Việt Nam, chương trình bắt đầu triển khai từ ngày 26/05/2025 và bắt buộc nộp giấy chứng nhận không mắc bệnh lao hoạt động từ ngày 01/09/2025 đối với những người thuộc diện áp dụng.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Đối tượng áp dụng",
+     "content": "Du học sinh, thực tập sinh và người lao động có tư cách lưu trú trung hoặc dài hạn thuộc diện áp dụng.\n\nNgười không thuộc các trường hợp được miễn sàng lọc theo quy định.\n\nNgười nhập cảnh theo diện du lịch ngắn hạn thông thường không phải thực hiện thủ tục này.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Quy trình thực hiện",
+     "content": "Bước 1: \tKiểm tra bản thân có thuộc đối tượng bắt buộc sàng lọc hay không.\nBước 2: \tTìm cơ sở y tế được Chính phủ Nhật Bản chỉ định và đặt lịch khám.\nBước 3:\tMang hộ chiếu đến cơ sở y tế để khám và chụp X-quang phổi.\nBước 4:\tNhận giấy chứng nhận TB Clearance Certificate nếu không mắc bệnh lao hoạt động.\nBước 5:\tNộp giấy chứng nhận khi xin COE hoặc khi xin visa nếu không xin COE.\nBước 6:\tLưu giữ bản sao giấy chứng nhận để sử dụng khi cần thiết.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Những lưu ý quan trọng",
+     "content": "Giấy chứng nhận thông thường có hiệu lực 180 ngày kể từ ngày chụp X-quang phổi.\n\nNgười đăng ký tự chi trả chi phí khám.\n\nChi phí và thời gian trả kết quả tùy thuộc vào cơ sở y tế.\n\nChỉ thực hiện khám tại cơ sở y tế được chỉ định.\n\nMột số diện nhập cảnh được miễn sàng lọc, cần kiểm tra quy định chính thức trước khi đăng ký.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    }
+   ],
+   "stageName": "Trước khi đi",
+   "topicCode": "HEALTH",
+   "sourceUrl": "https://www.maff.go.jp/pps/j/pqaqinfo_vn.html",
+   "coverImageUrl": null,
+   "status": "PUBLISHED",
+   "preparationEnabled": false,
+   "preparationTasks": []
+  },
+  {
+   "id": 29,
+   "title": "Chuẩn bị giấy chứng nhận COE",
+   "summary": "Hiểu vai trò của COE trước khi xin visa dài hạn.",
+   "category": "PRE",
+   "topicName": "Thủ tục",
+   "published": true,
+   "createdAt": "2026-11-26T17:22:15Z",
+   "sections": [
+    {
+     "heading": "1. Tổng quan",
+     "content": "COE là giấy chứng nhận phục vụ việc xác định điều kiện tư cách lưu trú. Trường hoặc doanh nghiệp tiếp nhận thường hỗ trợ thủ tục đối với chương trình dài hạn. Cung cấp thông tin cá nhân, học tập và công việc chính xác theo yêu cầu. COE không thay thế visa và không bảo đảm nhập cảnh. Sau khi nhận, kiểm tra thông tin và hướng dẫn xin visa của cơ quan đại diện Nhật Bản.",
+     "imageUrl": "/media/guide/2026/11/111d7e6c-f876-454a-9c4e-3ff591354ce6.jpg",
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": 183
+    },
+    {
+     "heading": "2. Vai trò của COE",
+     "content": "COE giúp xác nhận trước điều kiện liên quan đến tư cách lưu trú dự kiến. Đây không phải giấy phép làm mọi loại công việc.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "3. Phối hợp với đơn vị tiếp nhận",
+     "content": "Hỏi ai phụ trách hồ sơ tại Nhật, thời điểm cần gửi giấy tờ và cách nhận kết quả. Nếu đổi hộ chiếu trong quá trình xử lý, thông báo ngay cho người phụ trách.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "4. Sau khi nhận COE",
+     "content": "Kiểm tra thông tin cá nhân và thời hạn sử dụng theo hướng dẫn hiện hành. Chuẩn bị hồ sơ visa riêng; lưu bản điện tử ở nơi an toàn.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    }
+   ],
+   "stageName": "Trước khi đi",
+   "topicCode": "PROCEDURES",
+   "sourceUrl": "https://www.moj.go.jp/isa/applications/procedures/",
+   "coverImageUrl": null,
+   "status": "PUBLISHED",
+   "preparationEnabled": true,
+   "preparationTasks": [
+    {
+     "id": 19,
+     "title": "Xác nhận đơn vị hỗ trợ COE",
+     "notes": "",
+     "completed": false
+    },
+    {
+     "id": 20,
+     "title": "Chuẩn bị giấy tờ theo yêu cầu",
+     "notes": "",
+     "completed": false
+    },
+    {
+     "id": 21,
+     "title": "Kiểm tra thông tin trên COE",
+     "notes": "",
+     "completed": false
+    },
+    {
+     "id": 22,
+     "title": "Đối chiếu hồ sơ visa",
+     "notes": "",
+     "completed": false
+    }
+   ]
+  },
+  {
+   "id": 30,
+   "title": "Thực phẩm cần kiểm tra trước khi mang sang Nhật",
+   "summary": "Tránh vi phạm quy định kiểm dịch động vật và thực vật",
+   "category": "PRE",
+   "topicName": "Sinh hoạt",
+   "published": true,
+   "createdAt": "2026-11-27T06:57:35Z",
+   "sections": [
+    {
+     "heading": "1. Tổng quan",
+     "content": "Thịt, xúc xích, thịt khô, trái cây tươi và cây giống có thể bị cấm hoặc yêu cầu giấy chứng nhận kiểm dịch. Việc đóng gói hút chân không không tự động làm sản phẩm hợp lệ. Nếu chưa xác định được điều kiện nhập khẩu, nên để lại món đồ và mua tại Nhật. Khi mang hàng thuộc diện kiểm tra, hãy chủ động khai báo và xuất trình cho nhân viên kiểm dịch.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "2. Nhóm sản phẩm động vật",
+     "content": "Thịt tươi, thịt khô, xúc xích và sản phẩm chứa thịt cần được kiểm tra theo quy định kiểm dịch. Bao bì thương mại không tự động tạo ngoại lệ.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "3. Nhóm thực vật",
+     "content": "Trái cây, rau tươi, hạt giống và cây trồng có thể chịu điều kiện riêng tùy xuất xứ. Tra cứu cơ quan kiểm dịch thực vật trước khi đóng gói.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "4. Ví dụ thực tế",
+     "content": "Nếu muốn mang quà là chà bông hoặc trái cây, hãy kiểm tra từng sản phẩm. Khi không có giấy tờ cần thiết, chọn quà khác thay vì chấp nhận nguy cơ bị tịch thu.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    }
+   ],
+   "stageName": "Trước khi đi",
+   "topicCode": "LIVING",
+   "sourceUrl": "https://www.maff.go.jp/aqs/english/",
+   "coverImageUrl": null,
+   "status": "PUBLISHED",
+   "preparationEnabled": false,
+   "preparationTasks": []
+  },
+  {
+   "id": 31,
+   "title": "Khai báo hành lý tại sân bay Nhật Bản",
+   "summary": "Nắm quy trình hải quan và kiểm tra hàng hóa.",
+   "category": "PRE",
+   "topicName": "Thủ tục",
+   "published": true,
+   "createdAt": "2026-11-27T07:01:39Z",
+   "sections": [
+    {
+     "heading": "1. Tổng quan",
+     "content": "Hành khách nhập cảnh cần khai báo đồ mang theo. Có thể khai báo điện tử qua Visit Japan Web hoặc dùng tờ khai giấy. Hàng vượt định mức miễn thuế hoặc thuộc diện hạn chế cần được xử lý đúng quy định. Nếu có hành lý gửi sau, phải khai báo ngay lúc nhập cảnh. Không nhận mang hộ kiện hàng không biết rõ nội dung.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "2. Phân biệt hành lý và hàng hóa",
+     "content": "Đồ dùng cá nhân, quà tặng và hàng mua để kinh doanh có thể được xử lý khác nhau. Ngoài rượu, thuốc lá, nước hoa có định mức riêng, các hàng khác được miễn thuế khi tổng giá trị dưới 200.000 yên (món dưới 10.000 yên không tính vào tổng). Kiểm tra định mức miễn thuế và nhóm hàng hạn chế.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "3. Quy trình tại sân bay",
+     "content": "Sau khi nhận hành lý, hoàn thành khai báo: quét mã 2D của Visit Japan Web cùng hộ chiếu tại máy khai báo điện tử, hoặc nộp tờ khai giấy. Chọn lối xanh nếu không có hàng chịu thuế hay hàng cấm, hạn chế; ngược lại chọn lối đỏ. Trả lời trung thực nếu được hỏi",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "4. Hành lý gửi riêng",
+     "content": "Nếu có hành lý gửi sau, nộp 2 bản tờ khai khi nhập cảnh; hải quan đóng dấu và trả lại 1 bản để xuất trình khi nhận hàng. Hành lý gửi sau phải về trong vòng 6 tháng kể từ ngày nhập cảnh. Không nhận mang hộ gói đồ không rõ nội dung.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    }
+   ],
+   "stageName": "Trước khi đi",
+   "topicCode": "PROCEDURES",
+   "sourceUrl": "https://www.customs.go.jp/english/summary/passenger.htm",
+   "coverImageUrl": "/media/guide/2026/11/d587ca46-4978-42ae-8a98-bbe9df3d2059.jpg",
+   "status": "PUBLISHED",
+   "preparationEnabled": true,
+   "preparationTasks": [
+    {
+     "id": 23,
+     "title": "Kiểm kê hành lý",
+     "notes": "",
+     "completed": false
+    },
+    {
+     "id": 24,
+     "title": "☐  Kiểm tra hàng hạn chế",
+     "notes": "",
+     "completed": false
+    },
+    {
+     "id": 25,
+     "title": "Khai báo hành lý gửi riêng nếu có",
+     "notes": "",
+     "completed": false
+    },
+    {
+     "id": 26,
+     "title": "Trả lời trung thực khi kiểm tra",
+     "notes": "",
+     "completed": false
+    }
+   ]
+  },
+  {
+   "id": 32,
+   "title": "Mang thuốc cá nhân sang Nhật",
+   "summary": "Kiểm tra hoạt chất và giấy phép trước khi đóng hành lý",
+   "category": "PRE",
+   "topicName": "Y tế",
+   "published": true,
+   "createdAt": "2026-11-27T07:09:44Z",
+   "sections": [
+    {
+     "heading": "1. Tổng quan",
+     "content": "Lập danh sách thuốc đang sử dụng, tên hoạt chất và lượng cần dùng. Nhật Bản có quy định khác nhau theo loại thuốc và số lượng; một số chất cần giấy phép riêng hoặc bị cấm. Nếu phải điều trị liên tục, trao đổi với bác sĩ về đơn thuốc và phương án chăm sóc tại Nhật. Không tự ngừng thuốc đang điều trị chỉ vì vấn đề hành lý; liên hệ cơ quan phụ trách để biết thủ tục thích hợp.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "2. Kiểm tra hoạt chất",
+     "content": "Tên thương mại của thuốc có thể khác giữa Việt Nam và Nhật. Ghi tên hoạt chất, hàm lượng, số lượng và mục đích sử dụng.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "3. Giấy tờ y tế",
+     "content": "Hỏi bác sĩ về đơn thuốc và tài liệu giải thích nhu cầu điều trị. Nếu mang vượt các mức sau, phải xin Giấy xác nhận nhập khẩu (輸入確認証) trước khi đi và xuất trình tại hải quan: thuốc kê đơn quá 1 tháng dùng, thuốc dùng ngoài quá 24 sản phẩm mỗi loại, thuốc khác quá 2 tháng dùng. Thuốc gây nghiện và nguyên liệu chất kích thích phải có giấy phép trước khi đi; thuốc cấm thì không được mang.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "4. Duy trì điều trị",
+     "content": "Giữ thuốc trong bao bì có nhãn và chuẩn bị kế hoạch khám tại Nhật nếu cần dùng lâu dài. Không tự thay đổi liều hoặc ngừng thuốc",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    }
+   ],
+   "stageName": "Trước khi đi",
+   "topicCode": "HEALTH",
+   "sourceUrl": "https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/kenkou_iryou/iyakuhin/kojinyunyu/topics/tp010401-1_00001.html",
+   "coverImageUrl": "/media/guide/2026/11/072a0019-21c3-4f48-b620-34859359ff55.jpg",
+   "status": "PUBLISHED",
+   "preparationEnabled": true,
+   "preparationTasks": [
+    {
+     "id": 27,
+     "title": "Lập danh sách hoạt chất",
+     "notes": "",
+     "completed": false
+    },
+    {
+     "id": 28,
+     "title": "Kiểm tra quy định nhập thuốc",
+     "notes": "",
+     "completed": false
+    },
+    {
+     "id": 29,
+     "title": "Xin giấy xác nhận nếu cần",
+     "notes": "",
+     "completed": false
+    },
+    {
+     "id": 30,
+     "title": "Giữ thuốc trong bao bì có nhãn",
+     "notes": "",
+     "completed": false
+    }
+   ]
+  },
+  {
+   "id": 33,
+   "title": "Quy định khai báo tiền mặt khi nhập cảnh",
+   "summary": "Chuẩn bị tiền và phương thức thanh toán hợp lệ",
+   "category": "PRE",
+   "topicName": "Thủ tục",
+   "published": true,
+   "createdAt": "2026-11-27T07:16:48Z",
+   "sections": [
+    {
+     "heading": "1. Tổng quan",
+     "content": "Theo Hải quan Nhật Bản, khi mang tiền hoặc phương tiện thanh toán thuộc diện quy định có tổng giá trị vượt một triệu yên hoặc tương đương, cần khai báo. Đây là nghĩa vụ khai báo chứ không phải cấm mang tiền vượt ngưỡng. Kiểm tra thêm quy định xuất cảnh Việt Nam nếu mang ngoại tệ. Chia tiền và giấy tờ hợp lý, chuẩn bị phương án thanh toán dự phòng và không nhận chuyển tiền hộ người lạ.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "2. Ngưỡng khai báo",
+     "content": "Cần tính tổng tiền và phương tiện thanh toán thuộc diện khai báo: tiền mặt (kể cả ngoại tệ quy đổi), séc, séc du lịch, kỳ phiếu, chứng khoán. Vàng thỏi có độ tinh khiết từ 90% trở lên, trên 1 kg, cũng phải khai báo. Kiểm tra cách tính và biểu mẫu hiện hành trên trang hải quan.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "3. Khai báo không phải nộp thuế tự động",
+     "content": "Mang vượt ngưỡng không đồng nghĩa bị cấm. Hãy chủ động khai báo và trả lời câu hỏi của nhân viên hải quan.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "4. Chuẩn bị từ Việt Nam",
+     "content": "Kiểm tra quy định xuất cảnh Việt Nam riêng biệt. Giữ chứng từ đổi tiền nếu có và không nhận mang tiền hộ người không rõ danh tính.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    }
+   ],
+   "stageName": "Trước khi đi",
+   "topicCode": "PROCEDURES",
+   "sourceUrl": "https://www.customs.go.jp/english/summary/passenger.htm",
+   "coverImageUrl": null,
+   "status": "PUBLISHED",
+   "preparationEnabled": false,
+   "preparationTasks": []
+  },
+  {
+   "id": 34,
+   "title": "Gia hạn thời gian lưu trú",
+   "summary": "Theo dõi hạn lưu trú và chuẩn bị hồ sơ phù hợp",
+   "category": "ARR",
+   "topicName": "Thủ tục",
+   "published": true,
+   "createdAt": "2026-11-27T07:29:58Z",
+   "sections": [
+    {
+     "heading": "1. Tổng quan",
+     "content": "Kiểm tra ngày hết hạn trên thẻ cư trú và nộp đơn trước ngày hết hạn; người có thời hạn lưu trú từ 6 tháng trở lên có thể nộp từ 3 tháng trước ngày hết hạn. Gia hạn thời gian lưu trú khác với thay đổi tư cách lưu trú. Hỏi trường hoặc nơi làm việc về giấy tờ cần cung cấp, sau đó kiểm tra danh mục của cơ quan xuất nhập cảnh. Lưu biên nhận hồ sơ và thực hiện yêu cầu bổ sung nếu có.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "2. Phân biệt thủ tục",
+     "content": "Gia hạn là tiếp tục thời gian lưu trú theo tư cách hiện tại; nếu thay đổi loại hoạt động, có thể cần thủ tục thay đổi tư cách.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "3. Chuẩn bị hồ sơ",
+     "content": "Kiểm tra danh mục theo tư cách lưu trú, hỏi trường hoặc doanh nghiệp về giấy xác nhận cần thiết. Không dùng danh mục của diện khác.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "4. Theo dõi kết quả",
+     "content": "Lưu biên nhận, kiểm tra thông báo bổ sung và tuân thủ hướng dẫn trong thời gian xét duyệt. Hỏi cơ quan xuất nhập cảnh nếu dự định ra nước ngoài trong thời gian này.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    }
+   ],
+   "stageName": "Khi mới đến (tuần đầu đến 3 tháng)",
+   "topicCode": "PROCEDURES",
+   "sourceUrl": "https://www.moj.go.jp/isa/applications/procedures/16-3.html",
+   "coverImageUrl": "/media/guide/2026/11/18fd293c-3f5e-45ad-aff9-61f6cf5e6c8a.jpg",
+   "status": "PUBLISHED",
+   "preparationEnabled": true,
+   "preparationTasks": [
+    {
+     "id": 31,
+     "title": "Ghi ngày hết hạn",
+     "notes": "",
+     "completed": false
+    },
+    {
+     "id": 32,
+     "title": "Xác định thủ tục phù hợp",
+     "notes": "",
+     "completed": false
+    },
+    {
+     "id": 33,
+     "title": "Chuẩn bị giấy tờ",
+     "notes": "",
+     "completed": false
+    },
+    {
+     "id": 34,
+     "title": "Nộp và lưu biên nhận",
+     "notes": "",
+     "completed": false
+    }
+   ]
+  },
+  {
+   "id": 35,
+   "title": "Đăng ký điện, nước và gas",
+   "summary": "Kích hoạt các dịch vụ thiết yếu tại nơi ở mới",
+   "category": "ARR",
+   "topicName": "Sinh hoạt",
+   "published": true,
+   "createdAt": "2026-11-27T07:33:58Z",
+   "sections": [
+    {
+     "heading": "1. Tổng quan",
+     "content": "Hỏi chủ nhà dịch vụ nào đã được đăng ký và khoản nào người thuê tự trả. Đăng ký điện, gas với công ty cung cấp qua internet hoặc điện thoại, đăng ký nước với cơ quan cấp nước của thành phố, quận. Với gas, vào ngày bắt đầu nhân viên công ty gas sẽ đến kiểm tra thiết bị rồi mở gas. Lưu mã khách hàng, phương thức thanh toán và số hỗ trợ. Khi chuyển đi, làm thủ tục kết thúc trước ngày dọn đi để tránh phát sinh hóa đơn.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "2. Trước ngày nhận nhà",
+     "content": "Hỏi chủ nhà dịch vụ nào đã bao gồm trong tiền thuê. Ghi địa chỉ, số phòng và ngày bắt đầu sử dụng để liên hệ nhà cung cấp.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "3. Kích hoạt dịch vụ",
+     "content": "Đăng ký điện và nước theo hướng dẫn; vào ngày bắt đầu dùng điện, bật cầu dao. Với gas, nhân viên sẽ đến kiểm tra, mở gas và hướng dẫn cách dùng; không tự mở thiết bị khi chưa được hướng dẫn. Nếu ngửi thấy mùi gas, ngừng dùng, mở cửa sổ, không bật lửa hay công tắc điện và gọi ngay công ty gas.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "4. Thanh toán và kết thúc",
+     "content": "Lưu mã khách hàng, hóa đơn và ngày thanh toán. Khi chuyển nhà, thông báo ngày ngừng sử dụng và xác nhận hóa đơn cuối",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    }
+   ],
+   "stageName": "Khi mới đến (tuần đầu đến 3 tháng)",
+   "topicCode": "LIVING",
+   "sourceUrl": "https://www.moj.go.jp/isa/support/portal/guidebook_all.html",
+   "coverImageUrl": "/media/guide/2026/11/44785080-53c3-47d3-9614-1ebc5164e838.jpg",
+   "status": "PUBLISHED",
+   "preparationEnabled": true,
+   "preparationTasks": [
+    {
+     "id": 35,
+     "title": "Kiểm tra dịch vụ hiện có",
+     "notes": "",
+     "completed": false
+    },
+    {
+     "id": 36,
+     "title": "Đặt lịch kích hoạt",
+     "notes": "",
+     "completed": false
+    },
+    {
+     "id": 37,
+     "title": "Đăng ký thanh toán",
+     "notes": "",
+     "completed": false
+    },
+    {
+     "id": 38,
+     "title": "Lưu liên hệ nhà cung cấp",
+     "notes": "",
+     "completed": false
+    }
+   ]
+  },
+  {
+   "id": 36,
+   "title": "Đi xe đạp an toàn tại Nhật",
+   "summary": "Tìm hiểu quy tắc giao thông và nơi đỗ xe.",
+   "category": "ARR",
+   "topicName": "Đi lại",
+   "published": true,
+   "createdAt": "2026-11-27T07:37:31Z",
+   "sections": [
+    {
+     "heading": "Tổng quan",
+     "content": "Xe đạp là phương tiện giao thông nên người điều khiển phải tuân thủ luật giao thông. Theo nguyên tắc, đi dưới lòng đường, bên trái; chỉ đi trên vỉa hè có biển cho phép và phải nhường người đi bộ. Tuân thủ đèn tín hiệu, bật đèn khi trời tối, đội mũ bảo hiểm và không dùng điện thoại hay ô khi đạp xe. Nhiều địa phương như Tokyo, Osaka bắt buộc mua bảo hiểm trách nhiệm bồi thường cho xe đạp. Khi mua hoặc được cho xe phải đăng ký chống trộm. Chỉ để xe ở bãi đỗ xe đạp để tránh bị thu giữ.",
+     "imageUrl": null,
+     "referenceUrl": "https://www.moj.go.jp/isa/support/portal/guidebook_all.html",
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Quy tắc khi di chuyển",
+     "content": "Tuân thủ đèn tín hiệu, tạm dừng và quan sát ở giao lộ, chú ý người đi bộ. Không chở người, không đi hàng ngang, không dùng điện thoại và tuyệt đối không đạp xe sau khi uống rượu bia.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Trang bị và đăng ký",
+     "content": "Kiểm tra phanh, đèn, mũ bảo hiểm và quy định bảo hiểm tại địa phương. Khi mua xe, đăng ký chống trộm tại cửa hàng có biển “Nơi đăng ký chống mất cắp xe đạp”; khi được cho xe cũ, làm thủ tục đổi tên đăng ký (cần phí, thẻ cư trú và thẻ đăng ký của người chủ trước).",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Đỗ xe",
+     "content": "Đỗ xe ở bãi đỗ xe đạp, kiểm tra phí và thời gian. Xe đỗ tùy tiện (ví dụ trước nhà ga) sẽ bị thu giữ và phải trả phí để nhận lại; lưu thông tin đăng ký để xử lý nếu mất xe.",
+     "imageUrl": null,
+     "referenceUrl": "https://www.seikatubunka.metro.tokyo.lg.jp/documents/d/seikatubunka/r5zairyuu-vietnamese",
+     "imageIndex": null,
+     "mediaId": null
+    }
+   ],
+   "stageName": "Khi mới đến (tuần đầu đến 3 tháng)",
+   "topicCode": "TRANSPORT",
+   "sourceUrl": null,
+   "coverImageUrl": "/media/guide/2026/11/88f386f4-f1ed-4210-9928-e0cba6a7f159.jpg",
+   "status": "PUBLISHED",
+   "preparationEnabled": false,
+   "preparationTasks": []
+  },
+  {
+   "id": 37,
+   "title": "Mở tài khoản ngân hàng",
+   "summary": "Chuẩn bị giấy tờ nhận lương và thanh toán",
+   "category": "ARR",
+   "topicName": "Thủ tục",
+   "published": true,
+   "createdAt": "2026-11-27T07:47:23Z",
+   "sections": [
+    {
+     "heading": "1. Tổng quan",
+     "content": "Khi mở tài khoản, thường cần giấy tờ tùy thân (ví dụ thẻ cư trú), con dấu (một số ngân hàng cho ký tên) và thẻ nhân viên hoặc thẻ sinh viên. Điều kiện khác nhau theo ngân hàng; có ngân hàng cho làm thủ tục qua ứng dụng hoặc bưu điện. Hỏi nơi làm việc có yêu cầu ngân hàng cụ thể không, sau đó kiểm tra phí và điều kiện sử dụng. Mua bán, chuyển nhượng tài khoản (kể cả thẻ, sổ, ID hoặc mật khẩu đăng nhập) là tội phạm, có thể bị phạt tù đến 1 năm hoặc phạt tiền đến 1 triệu yên.",
+     "imageUrl": null,
+     "referenceUrl": "https://www.moj.go.jp/isa/support/portal/guidebook_all.html",
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "2. Chọn ngân hàng",
+     "content": "Hỏi doanh nghiệp về ngân hàng nhận lương, so sánh phí ATM, chuyển khoản và hỗ trợ ngôn ngữ. Điều kiện mở tài khoản tùy từng ngân hàng.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "3. Hồ sơ và đăng ký",
+     "content": "Chuẩn bị thẻ cư trú, con dấu và thẻ nhân viên hoặc thẻ sinh viên; nếu chưa có thẻ, nhờ người của công ty hoặc trường đi cùng. Thẻ rút tiền thường được gửi về nhà qua bưu điện; xác nhận cách thiết lập ứng dụng",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "4. Bảo mật",
+     "content": "Không mua bán, chuyển nhượng tài khoản và không tiết lộ mật khẩu hay OTP. Báo ngân hàng khi đổi địa chỉ, thời hạn hoặc tư cách lưu trú, nơi làm việc; đóng tài khoản khi về nước. Nếu nhận tin nhắn yêu cầu đăng nhập, mở ứng dụng chính thức thay vì bấm đường dẫn lạ.\n\nNguồn chính thức\nISA – Sổ tay, chương 12, mục 3-5\nhttps://www.moj.go.jp/isa/support/portal/guidebook_all.html",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    }
+   ],
+   "stageName": "Khi mới đến (tuần đầu đến 3 tháng)",
+   "topicCode": "PROCEDURES",
+   "sourceUrl": null,
+   "coverImageUrl": "/media/guide/2026/11/0d74f30d-c982-4122-a8d2-766532b7f872.jpg",
+   "status": "PUBLISHED",
+   "preparationEnabled": true,
+   "preparationTasks": [
+    {
+     "id": 39,
+     "title": "Chọn ngân hàng",
+     "notes": "",
+     "completed": false
+    },
+    {
+     "id": 40,
+     "title": "Chuẩn bị giấy tờ",
+     "notes": "",
+     "completed": false
+    },
+    {
+     "id": 41,
+     "title": "Kiểm tra phí",
+     "notes": "",
+     "completed": false
+    },
+    {
+     "id": 42,
+     "title": "Bảo mật thông tin đăng nhập",
+     "notes": "",
+     "completed": false
+    }
+   ]
+  },
+  {
+   "id": 38,
+   "title": "Đăng ký bảo hiểm y tế",
+   "summary": "Xác định hệ thống bảo hiểm phù hợp với bản thân",
+   "category": "ARR",
+   "topicName": "Y tế",
+   "published": true,
+   "createdAt": "2026-11-27T07:54:26Z",
+   "sections": [
+    {
+     "heading": "1. Tổng quan",
+     "content": "Bất kể quốc tịch, người sống tại Nhật đều phải tham gia bảo hiểm y tế công. Người làm việc tại công ty thuộc diện thì phải tham gia bảo hiểm sức khỏe qua công ty (công ty và người lao động mỗi bên trả một nửa phí). Người cư trú trên 3 tháng không thuộc bảo hiểm nơi làm việc phải tham gia Bảo hiểm sức khỏe quốc dân tại cơ quan hành chính nơi sống. Khi khám, người dưới 70 tuổi thường tự trả 30% chi phí thuộc phạm vi bảo hiểm; không xuất trình bảo hiểm thì phải tự trả toàn bộ. Kiểm tra ngày hiệu lực và giấy tờ xác nhận quyền lợi khi đi khám.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "2. Hai hình thức phổ biến",
+     "content": "Bảo hiểm qua nơi làm việc và bảo hiểm y tế quốc dân có điều kiện tham gia khác nhau. Hỏi nhân sự hoặc cơ quan địa phương để xác định diện của mình.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "3. Đăng ký và mức đóng",
+     "content": "Chuẩn bị giấy tờ theo yêu cầu, xác nhận ngày hiệu lực và phương thức đóng phí. Phí Bảo hiểm sức khỏe quốc dân tính theo hộ, dựa trên thu nhập và số người tham gia; hỏi cơ quan hành chính về giảm phí nếu đủ điều kiện.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "4. Khi đi khám",
+     "content": "Mang thông tin xác nhận quyền lợi bảo hiểm. Kiểm tra khoản tự chi trả và dịch vụ không thuộc phạm vi bảo hiểm trước khi sử dụng nếu có thể.\n\nNguồn chính thức\nISA – Sổ tay, chương 6, mục 2\nhttps://www.moj.go.jp/isa/support/portal/guidebook_all.html",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    }
+   ],
+   "stageName": "Khi mới đến (tuần đầu đến 3 tháng)",
+   "topicCode": "HEALTH",
+   "sourceUrl": null,
+   "coverImageUrl": "/media/guide/2026/11/afe713bc-3b0c-4b35-b157-272716b4c77d.jpg",
+   "status": "PUBLISHED",
+   "preparationEnabled": true,
+   "preparationTasks": [
+    {
+     "id": 43,
+     "title": "Xác định loại bảo hiểm",
+     "notes": "",
+     "completed": false
+    },
+    {
+     "id": 44,
+     "title": "Liên hệ nơi đăng ký",
+     "notes": "",
+     "completed": false
+    },
+    {
+     "id": 45,
+     "title": "Kiểm tra mức đóng",
+     "notes": "",
+     "completed": false
+    },
+    {
+     "id": 46,
+     "title": "Lưu thông tin quyền lợi",
+     "notes": "",
+     "completed": false
+    }
+   ]
+  },
+  {
+   "id": 39,
+   "title": "Điều kiện làm thêm của du học sinh",
+   "summary": "Kiểm tra quyền làm việc trước khi nhận việc",
+   "category": "ARR",
+   "topicName": "Việc làm",
+   "published": true,
+   "createdAt": "2026-11-29T15:48:20Z",
+   "sections": [
+    {
+     "heading": "Tổng quan",
+     "content": "Du học sinh muốn làm thêm cần giấy phép hoạt động ngoài tư cách lưu trú khi thuộc diện yêu cầu. Giới hạn là 28 giờ mỗi tuần; trong kỳ nghỉ dài do trường quy định, tối đa 8 giờ mỗi ngày. Nếu làm nhiều nơi, tổng giờ của tất cả các nơi vẫn không được quá 28 giờ/tuần. Không được làm tại cơ sở kinh doanh giải trí, dịch vụ tình dục (風俗営業), kể cả việc rửa bát hay dọn dẹp. Hãy xác nhận điều kiện của giấy phép và không để việc làm thêm ảnh hưởng học tập.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Điều kiện giấy phép",
+     "content": "Tư cách du học không tự động cho phép làm thêm. Kiểm tra giấy phép hoạt động ngoài tư cách lưu trú và các điều kiện ghi trên giấy",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Tính tổng giờ làm",
+     "content": "Ví dụ làm 15 giờ ở cửa hàng A và 13 giờ ở cửa hàng B là 28 giờ trong tuần, đã chạm giới hạn. Không tính giới hạn riêng cho từng nơi; trong kỳ nghỉ dài do trường quy định, tối đa 8 giờ mỗi ngày.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Loại công việc",
+     "content": "Không được làm tại cơ sở thuộc diện 風俗営業 (quán rượu có tiếp khách, hộp đêm, quán mạt chược, tiệm pachinko, trung tâm trò chơi…) dù thời gian làm không vượt giới hạn. Hỏi trường hoặc cơ quan xuất nhập cảnh nếu chưa rõ công việc có phù hợp không.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    }
+   ],
+   "stageName": "Khi mới đến (tuần đầu đến 3 tháng)",
+   "topicCode": "WORK",
+   "sourceUrl": "https://www.moj.go.jp/isa/applications/procedures/nyuukokukanri07_00003.html",
+   "coverImageUrl": "/media/guide/2026/11/a21359f6-ed35-43a7-b846-762cd57ea76f.jpg",
+   "status": "PUBLISHED",
+   "preparationEnabled": false,
+   "preparationTasks": []
+  },
+  {
+   "id": 40,
+   "title": "Hiểu thuế và các khoản khấu trừ lương",
+   "summary": "Đọc bảng lương và lưu tài liệu thu nhập. ISA – Sổ tay, chương 8",
+   "category": "ARR",
+   "topicName": "Thủ tục",
+   "published": true,
+   "createdAt": "2026-11-29T15:55:32Z",
+   "sections": [
+    {
+     "heading": "Tổng quan",
+     "content": "Bảng lương có thể gồm lương cơ bản, phụ cấp, tiền làm thêm và các khoản khấu trừ thuế, bảo hiểm. So sánh số giờ làm với khoản được trả. Nghĩa vụ thuế phụ thuộc thu nhập và tình trạng cá nhân; không mặc định mọi thực tập sinh được miễn thuế. Hỏi nhân sự hoặc cơ quan thuế khi có khoản chưa rõ và lưu giấy tờ thu nhập cuối năm.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Các mục trên bảng lương",
+     "content": "基本給 là lương cơ bản, 手当 là phụ cấp, 控除 là khoản khấu trừ và 差引支給額 là số thực nhận. Tên mục có thể khác theo doanh nghiệp.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Ví dụ minh họa",
+     "content": "Nếu tổng thu nhập là 200.000 yên và tổng khấu trừ 30.000 yên, số thực nhận là 170.000 yên. Đây chỉ là ví dụ phép tính, không phải mức thuế thực tế.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Giữ tài liệu",
+     "content": "Lưu bảng lương và giấy tờ thu nhập cuối năm. Hỏi nhân sự hoặc cơ quan thuế về nghĩa vụ cá nhân, đặc biệt khi đổi việc hoặc rời Nhật.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    }
+   ],
+   "stageName": "Khi mới đến (tuần đầu đến 3 tháng)",
+   "topicCode": "PROCEDURES",
+   "sourceUrl": "https://www.moj.go.jp/isa/guidebook_all.html",
+   "coverImageUrl": "/media/guide/2026/11/84858515-bdc2-4554-845e-9826d415e5f7.jpg",
+   "status": "PUBLISHED",
+   "preparationEnabled": false,
+   "preparationTasks": []
+  },
+  {
+   "id": 41,
+   "title": "Xử lý khi mất hộ chiếu Việt Nam",
+   "summary": "",
+   "category": "ARR",
+   "topicName": "Thủ tục",
+   "published": true,
+   "createdAt": "2026-11-29T16:02:43Z",
+   "sections": [
+    {
+     "heading": "Tổng quan",
+     "content": "Khi phát hiện mất hộ chiếu, trình báo cảnh sát và lưu thông tin tiếp nhận. Liên hệ cơ quan đại diện Việt Nam phụ trách khu vực để xác định thủ tục cấp lại hoặc giấy tờ đi lại phù hợp. Chuẩn bị bản sao hộ chiếu nếu có và giấy tờ xác minh danh tính. Kiểm tra hồ sơ, lịch hẹn và lệ phí trực tiếp trên website lãnh sự. Không giao tiền cho trung gian chưa xác minh.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Việc cần làm ngay",
+     "content": "Kiểm tra nơi đã đến và trình báo cảnh sát nếu không tìm thấy hộ chiếu. Lưu thông tin tiếp nhận để phục vụ thủ tục lãnh sự.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Liên hệ cơ quan đại diện",
+     "content": "Xác định cơ quan Việt Nam phụ trách địa bàn, kiểm tra hồ sơ, lịch hẹn và lệ phí trên website chính thức. Chuẩn bị giấy tờ chứng minh danh tính.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Kế hoạch đi lại",
+     "content": "Nếu có chuyến bay sắp tới, thông báo tình trạng cho cơ quan đại diện và hãng bay. Không mặc định bản sao hộ chiếu có thể thay thế giấy tờ đi lại hợp lệ.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    }
+   ],
+   "stageName": "Khi mới đến (tuần đầu đến 3 tháng)",
+   "topicCode": "PROCEDURES",
+   "sourceUrl": "https://congan.laichau.gov.vn/pho-bien-giao-duc-phap-luat/bi-mat-ho-chieu-giay-thong-hanh-o-nuoc-ngoai-can-lam-gi-3147.html",
+   "coverImageUrl": "/media/guide/2026/11/0d8ed8f5-1130-422f-a03b-6f31b8ba036d.jpg",
+   "status": "PUBLISHED",
+   "preparationEnabled": true,
+   "preparationTasks": [
+    {
+     "id": 47,
+     "title": "Trình báo mất hộ chiếu",
+     "notes": "Trình báo cho công an tại khu vực đợi xác nhận",
+     "completed": false
+    },
+    {
+     "id": 48,
+     "title": "Lưu giấy xác nhận nếu có",
+     "notes": "Xin giấy xác nhận sau khi trình báo để dễ dàng làm lại hộ chiếu",
+     "completed": false
+    },
+    {
+     "id": 49,
+     "title": "Liên hệ cơ quan đại diện",
+     "notes": "Liên hệ và tìm đến cơ quan Việt Nam gần nhất tại khu vực",
+     "completed": false
+    },
+    {
+     "id": 50,
+     "title": "Chuẩn bị hồ sơ theo hướng dẫn",
+     "notes": "Chuẩn bị đầy đủ hồ sơ theo yêu cầu nộp và đợi thời gian cấp lại hộ chiếu",
+     "completed": false
+    }
+   ]
+  },
+  {
+   "id": 42,
+   "title": "Ứng phó khi xảy ra động đất",
+   "summary": "Bảo vệ bản thân và tìm nơi sơ tán an toàn. ISA – Sổ tay, chương 10",
+   "category": "ARR",
+   "topicName": "Khác",
+   "published": true,
+   "createdAt": "2026-11-29T16:10:02Z",
+   "sections": [
+    {
+     "heading": "Tổng quan",
+     "content": "Trong lúc rung lắc, bảo vệ đầu, tránh kính và đồ vật dễ đổ; không lao ra ngoài khi đang rung mạnh. Sau khi rung dừng, đánh giá nguy cơ xung quanh và làm theo hướng dẫn địa phương. Nếu ở ven biển có nguy cơ sóng thần, nhanh chóng đến nơi cao hoặc điểm sơ tán. Chuẩn bị trước nước uống, đèn pin, pin dự phòng và thuốc cần thiết.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Trong lúc rung lắc",
+     "content": "Bảo vệ đầu, tránh kính và tủ cao. Không lao ra ngoài khi đồ vật có thể rơi; nếu đang ở nơi công cộng, làm theo hướng dẫn nhân viên.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Sau khi rung dừng",
+     "content": "Kiểm tra nguy cơ cháy và đường thoát hiểm. Nếu có nguy cơ sóng thần, nhanh chóng đến nơi cao hoặc điểm sơ tán, không chờ lấy đồ.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Chuẩn bị từ trước",
+     "content": "Xác định điểm sơ tán gần nhà, chuẩn bị nước, thực phẩm, đèn pin và thuốc cần thiết. Thống nhất cách liên lạc với người cùng nhà.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    }
+   ],
+   "stageName": "Khi mới đến (tuần đầu đến 3 tháng)",
+   "topicCode": "OTHER",
+   "sourceUrl": "https://www.moj.go.jp/isa/guidebook_all.html",
+   "coverImageUrl": "/media/guide/2026/11/12f35ee9-c68c-4be3-b052-e121a3485ea1.jpg",
+   "status": "PUBLISHED",
+   "preparationEnabled": true,
+   "preparationTasks": [
+    {
+     "id": 51,
+     "title": "Xác định điểm sơ tán",
+     "notes": "",
+     "completed": false
+    },
+    {
+     "id": 52,
+     "title": "Chuẩn bị túi khẩn cấp",
+     "notes": "",
+     "completed": false
+    },
+    {
+     "id": 53,
+     "title": "Lưu kênh cảnh báo",
+     "notes": "",
+     "completed": false
+    },
+    {
+     "id": 54,
+     "title": "Thống nhất liên lạc với người cùng nhà",
+     "notes": "",
+     "completed": false
+    }
+   ]
+  },
+  {
+   "id": 43,
+   "title": "Gọi cảnh sát và cấp cứu tại Nhật",
+   "summary": "Ghi nhớ số điện thoại và cách cung cấp vị trí. ISA – Sổ tay, chương 10",
+   "category": "ARR",
+   "topicName": "Thủ tục",
+   "published": true,
+   "createdAt": "2026-11-29T16:19:12Z",
+   "sections": [
+    {
+     "heading": "Tổng quan",
+     "content": "Gọi 110 khi cần cảnh sát, 119 khi cần cứu hỏa hoặc xe cấp cứu. Nói rõ địa chỉ, tình huống và thông tin liên hệ. Nếu không biết địa chỉ, mô tả biển hiệu hoặc điểm mốc gần đó. Có thể nói 火事です (có cháy) hoặc 救急車をお願いします (xin xe cấp cứu). Làm theo chỉ dẫn của tổng đài và không sử dụng số khẩn cấp cho yêu cầu thông thường.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Khi nào gọi 110?",
+     "content": "Dùng khi cần cảnh sát khẩn cấp, chẳng hạn tai nạn giao thông hoặc tội phạm đang xảy ra. Nêu địa điểm và tình huống.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Khi nào gọi 119?",
+     "content": "Dùng khi có cháy hoặc cần xe cấp cứu. Nói 火事です nếu có cháy hoặc 救急車をお願いします nếu cần xe cấp cứu.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Cung cấp vị trí",
+     "content": "Đọc địa chỉ bằng tiếng Nhật hoặc mô tả tên ga, cửa hàng, biển hiệu gần nhất. Trả lời câu hỏi của tổng đài và làm theo hướng dẫn.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    }
+   ],
+   "stageName": "Khi mới đến (tuần đầu đến 3 tháng)",
+   "topicCode": "PROCEDURES",
+   "sourceUrl": "https://www.moj.go.jp/isa/guidebook_all.html",
+   "coverImageUrl": "/media/guide/2026/11/ade65372-3394-484b-9e2a-c52da72fae33.jpg",
+   "status": "PUBLISHED",
+   "preparationEnabled": false,
+   "preparationTasks": []
+  },
+  {
+   "id": 44,
+   "title": "Gia hạn thời gian lưu trú",
+   "summary": "Theo dõi hạn lưu trú và chuẩn bị hồ sơ phù hợp.",
+   "category": "ARR",
+   "topicName": "Thủ tục",
+   "published": true,
+   "createdAt": "2026-11-29T16:24:52Z",
+   "sections": [
+    {
+     "heading": "Nội dung",
+     "content": "Kiểm tra ngày hết hạn trên thẻ cư trú và lên kế hoạch trước khi hết hạn. Gia hạn thời gian lưu trú khác với thay đổi tư cách lưu trú. Hỏi trường hoặc nơi làm việc về giấy tờ cần cung cấp, sau đó kiểm tra danh mục của cơ quan xuất nhập cảnh. Lưu biên nhận hồ sơ và thực hiện yêu cầu bổ sung nếu có.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Phân biệt thủ tục",
+     "content": "Gia hạn là tiếp tục thời gian lưu trú theo tư cách hiện tại; nếu thay đổi loại hoạt động, có thể cần thủ tục thay đổi tư cách.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Chuẩn bị hồ sơ",
+     "content": "Kiểm tra danh mục theo tư cách lưu trú, hỏi trường hoặc doanh nghiệp về giấy xác nhận cần thiết. Không dùng danh mục của diện khác.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Theo dõi kết quả",
+     "content": "Lưu biên nhận, kiểm tra thông báo bổ sung và tuân thủ hướng dẫn trong thời gian xét duyệt. Hỏi cơ quan xuất nhập cảnh nếu dự định ra nước ngoài trong thời gian này.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    }
+   ],
+   "stageName": "Khi mới đến (tuần đầu đến 3 tháng)",
+   "topicCode": "PROCEDURES",
+   "sourceUrl": "https://www.moj.go.jp/isa/applications/procedures/16-3.html",
+   "coverImageUrl": "/media/guide/2026/11/dfe1b0a9-a9af-4427-8990-baafcda1481e.jpg",
+   "status": "PUBLISHED",
+   "preparationEnabled": true,
+   "preparationTasks": [
+    {
+     "id": 55,
+     "title": "Ghi ngày hết hạn",
+     "notes": "",
+     "completed": false
+    },
+    {
+     "id": 56,
+     "title": "Xác định thủ tục phù hợp",
+     "notes": "",
+     "completed": false
+    },
+    {
+     "id": 57,
+     "title": "Chuẩn bị giấy tờ",
+     "notes": "",
+     "completed": false
+    },
+    {
+     "id": 58,
+     "title": "Nộp và lưu biên nhận",
+     "notes": "",
+     "completed": false
+    }
+   ]
+  },
+  {
+   "id": 45,
+   "title": "Đăng ký điện, nước và gas",
+   "summary": "Kích hoạt các dịch vụ thiết yếu tại nơi ở mới.  ISA – Sổ tay, chương 12",
+   "category": "ARR",
+   "topicName": "Nhà ở",
+   "published": true,
+   "createdAt": "2026-11-29T16:29:53Z",
+   "sections": [
+    {
+     "heading": "Tổng quan",
+     "content": "Hỏi chủ nhà dịch vụ nào đã được đăng ký và khoản nào người thuê tự trả. Liên hệ nhà cung cấp theo địa chỉ và ngày nhận nhà. Gas có thể cần hẹn nhân viên đến kiểm tra và mở dịch vụ. Lưu mã khách hàng, phương thức thanh toán và số hỗ trợ. Khi chuyển đi, thông báo ngày kết thúc để tránh phát sinh hóa đơn.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Trước ngày nhận nhà",
+     "content": "Hỏi chủ nhà dịch vụ nào đã bao gồm trong tiền thuê. Ghi địa chỉ, số phòng và ngày bắt đầu sử dụng để liên hệ nhà cung cấp.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Kích hoạt dịch vụ",
+     "content": "Đăng ký điện và nước theo hướng dẫn. Với gas, xác nhận lịch kiểm tra tại nhà nếu cần; không tự mở thiết bị khi chưa được hướng dẫn.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Thanh toán và kết thúc",
+     "content": "Lưu mã khách hàng, hóa đơn và ngày thanh toán. Khi chuyển nhà, thông báo ngày ngừng sử dụng và xác nhận hóa đơn cuối.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    }
+   ],
+   "stageName": "Khi mới đến (tuần đầu đến 3 tháng)",
+   "topicCode": "HOUSING",
+   "sourceUrl": "https://www.moj.go.jp/isa/guidebook_all.html",
+   "coverImageUrl": "/media/guide/2026/11/6d249979-6669-4358-bc7e-1c5bbb143e67.jpg",
+   "status": "PUBLISHED",
+   "preparationEnabled": true,
+   "preparationTasks": [
+    {
+     "id": 59,
+     "title": "Kiểm tra dịch vụ hiện có",
+     "notes": "",
+     "completed": false
+    },
+    {
+     "id": 60,
+     "title": "Đặt lịch kích hoạt",
+     "notes": "",
+     "completed": false
+    },
+    {
+     "id": 61,
+     "title": "Đăng ký thanh toán",
+     "notes": "",
+     "completed": false
+    },
+    {
+     "id": 62,
+     "title": "Lưu liên hệ nhà cung cấp",
+     "notes": "",
+     "completed": false
+    }
+   ]
+  },
+  {
+   "id": 46,
+   "title": "Hoàn tất thủ tục chuyển đi và trả nhà trước khi rời Nhật",
+   "summary": "Cục Quản lý Xuất nhập cảnh Nhật Bản – Sổ tay sinh sống và làm việc, chương 1, 2, 11, 12",
+   "category": "LEAVE",
+   "topicName": "Sinh hoạt",
+   "published": true,
+   "createdAt": "2026-11-29T16:40:52Z",
+   "sections": [
+    {
+     "heading": "Thông báo chuyển đi",
+     "content": "Nếu kết thúc cư trú tại Nhật, hãy hỏi 市役所 hoặc 区役所 về thông báo chuyển ra nước ngoài (国外転出届). Xác nhận ngày chuyển đi, giấy tờ cần mang và thủ tục bảo hiểm quốc dân nếu đang tham gia. Trường hợp chỉ về thăm gia đình rồi quay lại Nhật cần xác định thủ tục khác phù hợp.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Kết thúc hợp đồng thuê nhà",
+     "content": "Kiểm tra thời hạn báo trước trong hợp đồng, đặt lịch bàn giao chìa khóa và xác nhận chi phí vệ sinh, sửa chữa. Chụp lại hiện trạng phòng và lưu biên bản bàn giao để đối chiếu tiền đặt cọc.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Hủy dịch vụ sinh hoạt",
+     "content": "Liên hệ đơn vị điện, nước, gas, internet và nhà mạng để chốt ngày ngừng dịch vụ, trả thiết bị thuê và thanh toán hóa đơn cuối. Hỏi ngân hàng cách xử lý tài khoản khi không còn cư trú; không để người khác sử dụng tài khoản của mình.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": ". Kiểm tra trước ngày bay",
+     "content": "Xác nhận giấy tờ xuất cảnh và việc xử lý thẻ cư trú với cơ quan xuất nhập cảnh. Lưu bản sao hợp đồng, hóa đơn và thông tin liên hệ để xử lý các khoản phát sinh từ Việt Nam.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    }
+   ],
+   "stageName": "Trước khi về nước",
+   "topicCode": "LIVING",
+   "sourceUrl": "https://www.moj.go.jp/isa/guidebook_all.html",
+   "coverImageUrl": "/media/guide/2026/11/da226908-e9be-44a2-91b5-4bbf20220d56.jpg",
+   "status": "PUBLISHED",
+   "preparationEnabled": true,
+   "preparationTasks": [
+    {
+     "id": 63,
+     "title": "Thông báo chuyển đi nếu áp dụng",
+     "notes": "",
+     "completed": false
+    },
+    {
+     "id": 64,
+     "title": "Đặt lịch trả nhà và xử lý rác cỡ lớn",
+     "notes": "",
+     "completed": false
+    },
+    {
+     "id": 65,
+     "title": "Hủy dịch vụ, thanh toán hóa đơn",
+     "notes": "",
+     "completed": false
+    },
+    {
+     "id": 66,
+     "title": "Xác nhận thủ tục xuất cảnh và lưu giấy tờ",
+     "notes": "",
+     "completed": false
+    }
+   ]
+  },
+  {
+   "id": 47,
+   "title": "Hoàn tất thuế và hồ sơ tiền lương trước khi về nước",
+   "summary": "Cục Quản lý Xuất nhập cảnh Nhật Bản – Sổ tay, chương 8: Thuế",
+   "category": "LEAVE",
+   "topicName": "Thủ tục",
+   "published": true,
+   "createdAt": "2026-11-29T16:43:28Z",
+   "sections": [
+    {
+     "heading": "Nhận giấy tờ từ doanh nghiệp",
+     "content": "Yêu cầu bảng lương cuối cùng, giấy chứng nhận khấu trừ thuế 源泉徴収票 và giấy xác nhận thời gian làm việc nếu cần. Kiểm tra tên, thu nhập và khoản khấu trừ; lưu bản điện tử để sử dụng khi về Việt Nam.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Thuế thu nhập khi rời Nhật",
+     "content": "Khi chấm dứt cư trú, cần xác nhận việc quyết toán thuế trong kỳ lương cuối. Nếu thuộc diện phải khai thuế, cần hoàn tất thủ tục trước khi rời Nhật hoặc thực hiện theo hướng dẫn về người đại diện thuế.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Thuế cư trú và nghĩa vụ còn lại",
+     "content": "Hỏi cơ quan hành chính về khoản thuế cư trú chưa thanh toán. Không mặc định rằng nghỉ việc hay xuất cảnh sẽ xóa nghĩa vụ thuế. Giữ biên nhận và thông tin liên hệ của cơ quan phụ trách.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Người đại diện thuế",
+     "content": "Nếu cần thực hiện thủ tục thuế sau khi rời Nhật, hỏi cơ quan thuế về việc chỉ định người đại diện tại Nhật (納税管理人) và mẫu thông báo tương ứng. Không giao tài khoản ngân hàng hoặc mật khẩu cho người không đáng tin cậy.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    }
+   ],
+   "stageName": "Trước khi về nước",
+   "topicCode": "PROCEDURES",
+   "sourceUrl": "https://www.moj.go.jp/isa/content/001451166.pdf",
+   "coverImageUrl": "/media/guide/2026/11/dd7cd02c-8f48-4814-a168-fd2913bd86a7.jpg",
+   "status": "PUBLISHED",
+   "preparationEnabled": false,
+   "preparationTasks": []
+  },
+  {
+   "id": 48,
+   "title": "Chuẩn bị hành lý và khai báo hải quan khi về Việt Nam",
+   "summary": "",
+   "category": "LEAVE",
+   "topicName": "Thủ tục",
+   "published": true,
+   "createdAt": "2026-11-29T16:48:34Z",
+   "sections": [
+    {
+     "heading": "Phân loại hành lý",
+     "content": "Tách đồ dùng cá nhân, quà tặng và hàng hóa mới mua. Lập danh sách đồ có giá trị, giữ hóa đơn và kiểm tra quy định nhập khẩu của Việt Nam. Hạn mức hành lý của hãng bay không đồng nghĩa với định mức miễn thuế.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Định mức miễn thuế",
+     "content": "Theo hướng dẫn trên Cổng Dịch vụ công quốc gia, đồ cá nhân phù hợp mục đích chuyến đi được xem xét miễn thuế. Nhóm vật phẩm khác đủ điều kiện có tổng trị giá hải quan tối đa 10 triệu đồng; các nhóm hàng đặc thù có định mức riêng. Kiểm tra quy định hiện hành trước chuyến đi.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Khi cần khai báo",
+     "content": "Nếu có hàng vượt định mức, hàng gửi riêng hoặc vật phẩm thuộc diện phải khai báo, hãy chủ động hỏi hải quan tại cửa khẩu. Không nhận mang hộ kiện hàng không rõ nội dung. Với thuốc, thực phẩm và hàng có điều kiện, cần kiểm tra yêu cầu chuyên ngành.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Khi đến sân bay Việt Nam",
+     "content": "Giữ hộ chiếu, thẻ hành lý, hóa đơn và chứng từ vận chuyển ở nơi dễ lấy. Nhận hành lý, kiểm tra số kiện và thực hiện khai báo theo hướng dẫn của nhân viên hải quan.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    }
+   ],
+   "stageName": "Trước khi về nước",
+   "topicCode": "PROCEDURES",
+   "sourceUrl": "https://azvlaw.vn/thu-tuc-nhap-canh-cho-nguoi-viet-nam-ve-nuoc/",
+   "coverImageUrl": "/media/guide/2026/11/99532ae5-0e80-4e78-ab04-1dedfa66fe6b.jpg",
+   "status": "PUBLISHED",
+   "preparationEnabled": false,
+   "preparationTasks": []
+  },
+  {
+   "id": 49,
+   "title": "Xin khoản thanh toán lương hưu một lần (Nenkin)",
+   "summary": "Tìm hiểu điều kiện và hồ sơ nhận khoản thanh toán một lần sau khi rời Nhật.",
+   "category": "HOME",
+   "topicName": "Thủ tục",
+   "published": true,
+   "createdAt": "2026-11-29T16:52:51Z",
+   "sections": [
+    {
+     "heading": "Nenkin một lần là gì?",
+     "content": "Lump-sum Withdrawal Payment là khoản thanh toán dành cho một số người nước ngoài từng tham gia hệ thống lương hưu Nhật Bản và không còn thuộc hệ thống sau khi rời Nhật. Đây không phải khoản hoàn trả tự động toàn bộ tiền đã đóng.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Kiểm tra điều kiện",
+     "content": "Đối chiếu thời gian tham gia, quốc tịch, tình trạng cư trú và quyền hưởng lương hưu với hướng dẫn JPS. Thông thường cần có ít nhất sáu tháng đóng bảo hiểm đủ điều kiện và chưa từng có quyền hưởng lương hưu. Hồ sơ phải được nộp trong thời hạn hai năm theo quy định áp dụng.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Chuẩn bị và gửi hồ sơ",
+     "content": "Tải mẫu tiếng Việt từ JPS, chuẩn bị giấy tờ nhận dạng, thông tin tài khoản nhận tiền và số lương hưu theo danh mục chính thức. Kiểm tra tên chủ tài khoản và thông tin ngân hàng. Lưu bản sao hồ sơ và theo dõi thư phản hồi.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    },
+    {
+     "heading": "Cân nhắc trước khi yêu cầu",
+     "content": "Nhận khoản thanh toán có thể làm mất thời gian tham gia lương hưu tương ứng trước đó. Nếu có ý định quay lại Nhật làm việc, hãy cân nhắc quyền lợi dài hạn và hỏi JPS trước khi quyết định.",
+     "imageUrl": null,
+     "referenceUrl": null,
+     "imageIndex": null,
+     "mediaId": null
+    }
+   ],
+   "stageName": "Sau khi về nước",
+   "topicCode": "PROCEDURES",
+   "sourceUrl": "https://www.nenkin.go.jp/international/english/japanese-system/benefit/payment.html",
+   "coverImageUrl": "/media/guide/2026/11/232bc893-8c1b-432f-ae93-b1b810f07824.jpg",
+   "status": "PUBLISHED",
+   "preparationEnabled": true,
+   "preparationTasks": [
+    {
+     "id": 67,
+     "title": "Kiểm tra điều kiện và thời hạn",
+     "notes": "",
+     "completed": false
+    },
+    {
+     "id": 68,
+     "title": "Tải mẫu tiếng Việt chính thức",
+     "notes": "",
+     "completed": false
+    },
+    {
+     "id": 69,
+     "title": "Chuẩn bị thông tin lương hưu, giấy tờ và tài khoản",
+     "notes": "",
+     "completed": false
+    },
+    {
+     "id": 70,
+     "title": "Gửi hồ sơ theo hướng dẫn JPS",
+     "notes": "",
+     "completed": false
+    }
+   ]
+  }
+ ],
+ "faqs": [
+  {
+   "id": 1,
+   "question": "Nhập cảnh tại sân bay Nhật Bản cần làm gì?",
+   "answer": "Trước khi nhập cảnh mọi người hãy chuẩn bị sẵn mã qr khai báo hải quan qua website của Nhật Bản. cùng với hộ chiếu và giấy tờ công việc nếu có.",
+   "topicCode": "PREPARATION",
+   "topicName": "Chuẩn bị trước khi sang Nhật",
+   "published": true,
+   "createdAt": "2026-11-05T19:50:19Z",
+   "updatedAt": "2026-11-05T19:50:19Z",
+   "resources": [
+    {
+     "kind": "GUIDE",
+     "targetId": 21,
+     "url": null,
+     "label": "Cách khai báo hải quan qua website"
+    }
+   ],
+   "answers": []
+  },
+  {
+   "id": 2,
+   "question": "Trước khi sang Nhật cần chuẩn bị những giấy tờ gì?",
+   "answer": "Bạn nên chuẩn bị hộ chiếu còn hiệu lực, visa phù hợp, giấy tờ liên quan đến tư cách lưu trú (như COE nếu được yêu cầu), vé máy bay, thông tin nơi ở và giấy tờ từ trường học hoặc đơn vị tiếp nhận.\n\nNgoài ra, nên lưu bản điện tử của giấy tờ quan trọng và chuẩn bị thông tin liên hệ khẩn cấp tại Nhật.",
+   "topicCode": "PREPARATION",
+   "topicName": "Chuẩn bị trước khi sang Nhật",
+   "published": true,
+   "createdAt": "2026-11-05T19:50:19Z",
+   "updatedAt": "2026-11-05T19:50:19Z",
+   "resources": [],
+   "answers": []
+  },
+  {
+   "id": 3,
+   "question": "Khi mới sang Nhật nên mang theo bao nhiêu tiền mặt?",
+   "answer": "Số tiền cần mang phụ thuộc vào nơi ở, thời điểm nhận lương hoặc học bổng và những khoản đã thanh toán trước.\n\nĐối với người đã có ký túc xá, có thể dự trù khoảng 30.000–50.000 yên cho chi tiêu ban đầu như ăn uống, đi lại và vật dụng thiết yếu. Đây chỉ là mức tham khảo, không bao gồm tiền thuê nhà, đặt cọc hoặc các khoản phí lớn.",
+   "topicCode": "PREPARATION",
+   "topicName": "Chuẩn bị trước khi sang Nhật",
+   "published": true,
+   "createdAt": "2026-11-05T19:50:19Z",
+   "updatedAt": "2026-11-05T19:50:19Z",
+   "resources": [],
+   "answers": []
+  },
+  {
+   "id": 4,
+   "question": "Làm thế nào để mua SIM điện thoại khi mới sang Nhật?",
+   "answer": "Bạn có thể đăng ký SIM tại cửa hàng của nhà mạng hoặc qua website. Thông thường cần giấy tờ xác minh danh tính, địa chỉ cư trú và phương thức thanh toán phù hợp.\n\nNên kiểm tra điện thoại có hỗ trợ băng tần tại Nhật, có bị khóa mạng không, và so sánh phí hằng tháng, dung lượng data trước khi đăng ký.",
+   "topicCode": "LIVING",
+   "topicName": "Sinh hoạt và đời sống",
+   "published": true,
+   "createdAt": "2026-11-05T19:50:19Z",
+   "updatedAt": "2026-11-05T19:50:19Z",
+   "resources": [],
+   "answers": []
+  },
+  {
+   "id": 5,
+   "question": "Phân loại và đổ rác tại Nhật như thế nào?",
+   "answer": "Rác thường được chia thành các nhóm như rác cháy được (燃えるごみ), rác không cháy được (燃えないごみ), chai PET, lon và rác tái chế.\n\nMỗi địa phương có quy định riêng về loại rác, túi rác và ngày thu gom. Bạn nên xin lịch đổ rác tại cơ quan hành chính hoặc hỏi chủ nhà để thực hiện đúng.",
+   "topicCode": "LIVING",
+   "topicName": "Sinh hoạt và đời sống",
+   "published": true,
+   "createdAt": "2026-11-05T19:50:19Z",
+   "updatedAt": "2026-11-05T19:50:19Z",
+   "resources": [
+    {
+     "kind": "GUIDE",
+     "targetId": 25,
+     "url": null,
+     "label": "Xem chi tiết về phân loại rác tại Nhật"
+    }
+   ],
+   "answers": []
+  },
+  {
+   "id": 6,
+   "question": "Du học sinh tại Nhật có được làm thêm không?",
+   "answer": "Du học sinh có thể làm thêm nếu được cấp phép hoạt động ngoài tư cách lưu trú (資格外活動許可).\n\nTheo quy định thông thường, giới hạn là 28 giờ mỗi tuần trong thời gian học và tối đa 8 giờ mỗi ngày trong kỳ nghỉ dài chính thức của trường, với các điều kiện áp dụng. Một số ngành nghề bị cấm dù đã có giấy phép.",
+   "topicCode": "LIVING",
+   "topicName": "Sinh hoạt và đời sống",
+   "published": true,
+   "createdAt": "2026-11-05T19:50:19Z",
+   "updatedAt": "2026-11-05T19:50:19Z",
+   "resources": [],
+   "answers": []
+  },
+  {
+   "id": 7,
+   "question": "Sau khi đến Nhật bao lâu phải đăng ký địa chỉ cư trú?",
+   "answer": "Người nước ngoài thuộc diện cư trú trung và dài hạn phải đăng ký địa chỉ tại cơ quan hành chính địa phương trong vòng 14 ngày kể từ khi xác lập nơi cư trú.\n\nThông thường cần mang thẻ cư trú hoặc hộ chiếu có ghi chú phù hợp đến 市役所 (Shiyakusho) hoặc 区役所 (Kuyakusho).",
+   "topicCode": "PROCEDURES",
+   "topicName": "Thủ tục và giấy tờ",
+   "published": true,
+   "createdAt": "2026-11-05T19:50:19Z",
+   "updatedAt": "2026-11-05T19:50:19Z",
+   "resources": [],
+   "answers": []
+  },
+  {
+   "id": 8,
+   "question": "Nếu làm mất thẻ cư trú tại Nhật thì phải làm gì?",
+   "answer": "Khi phát hiện mất thẻ, bạn nên trình báo với cảnh sát và chuẩn bị giấy tờ xác nhận nếu được cấp.\n\nSau đó, liên hệ Cơ quan Quản lý Xuất nhập cảnh để xin cấp lại. Theo quy định thông thường, phải nộp đơn trong vòng 14 ngày kể từ khi biết thẻ bị mất. Bạn cần kiểm tra hồ sơ và các trường hợp ngoại lệ trên website chính thức.",
+   "topicCode": "PROCEDURES",
+   "topicName": "Thủ tục và giấy tờ",
+   "published": true,
+   "createdAt": "2026-11-05T19:50:19Z",
+   "updatedAt": "2026-11-29T13:04:09Z",
+   "resources": [],
+   "answers": [
+    {
+     "id": 1,
+     "content": "Bạn làm theo thứ tự sau (theo trang về cấp lại thẻ cư trú của Cục Quản lý Xuất nhập cảnh và Lưu trú):\n\n1. Báo cảnh sát về việc mất hoặc bị trộm. Khi xin cấp lại, bạn phải ghi số tiếp nhận trình báo (届出受理番号) vào bản trình bày (陳述書), nên nhớ lấy số này.\n\n2. Thời hạn: xin cấp lại trong 14 ngày kể từ ngày biết mình mất thẻ. Nếu phát hiện khi đang ở nước ngoài thì tính từ ngày đầu tiên nhập cảnh lại Nhật.\n\n3. Nơi nộp: cục XNC địa phương quản lý nơi bạn ở, ngày thường 9:00–12:00 và 13:00–16:00.\n\n4. Mang theo:\n- Đơn xin cấp lại thẻ cư trú (在留カード再交付申請書).\n- 1 ảnh 4 cm x 3 cm, chụp trong 6 tháng, ghi tên ở mặt sau.\n- Bản trình bày về việc mất hoặc bị trộm (陳述書) có số tiếp nhận của cảnh sát; tùy trường hợp có thể bị yêu cầu thêm giấy chứng nhận đã trình báo mất đồ (遺失届出証明書).\n- Hộ chiếu (không xuất trình được thì nộp giấy trình bày lý do).\n- Giấy phép hoạt động ngoài tư cách (資格外活動許可書) nếu bạn được cấp dạng giấy này.\n\n5. Phí: miễn phí. Về nguyên tắc nhận thẻ mới ngay trong ngày.\n\nQuá 14 ngày thì sao: vẫn phải xin, kèm thêm văn bản trình bày lý do chậm.\n\nTìm lại thẻ cũ: sau khi đã được cấp thẻ mới, thẻ cũ hết hiệu lực và phải nộp lại cho Cục trong 14 ngày kể từ ngày tìm thấy.\n\nNếu thẻ bị mất là thẻ cư trú đặc định (特定在留カード, có chức năng thẻ My Number): ngoài các bước trên, bạn phải làm thủ tục tạm ngừng chức năng My Number. Lần cấp lại này bạn nhận thẻ cư trú thường; muốn có lại thẻ đặc định thì xin sau, cùng với đơn đổi thẻ theo nguyện vọng.\n\nThẻ cư trú có nghĩa vụ luôn mang theo, nên càng nên làm sớm.",
+     "questionId": 69,
+     "answerId": 22,
+     "sourceAvailable": true
+    }
+   ]
+  },
+  {
+   "id": 9,
+   "question": "Khi gặp tình huống khẩn cấp tại Nhật cần gọi số nào?",
+   "answer": "Tại Nhật Bản:\n- 110: Cảnh sát.\n- 119: Cứu hỏa và cấp cứu.\nKhi gọi, hãy cố gắng cung cấp vị trí, tình huống đang xảy ra và số điện thoại liên hệ. Nếu không nói tốt tiếng Nhật, hãy nhờ người xung quanh hỗ trợ khi có thể.",
+   "topicCode": "OTHER",
+   "topicName": "Khác",
+   "published": true,
+   "createdAt": "2026-11-05T19:50:19Z",
+   "updatedAt": "2026-11-05T19:50:19Z",
+   "resources": [],
+   "answers": []
+  },
+  {
+   "id": 10,
+   "question": "Nếu bị mất hộ chiếu tại Nhật phải làm gì?",
+   "answer": "Bạn nên trình báo mất hộ chiếu với cảnh sát, sau đó liên hệ Đại sứ quán hoặc Tổng Lãnh sự quán Việt Nam tại Nhật để được hướng dẫn xin cấp lại hộ chiếu hoặc giấy tờ đi lại phù hợp.\n\nNên chuẩn bị bản sao hộ chiếu, giấy tờ tùy thân còn lại và giấy xác nhận từ cảnh sát nếu được yêu cầu.",
+   "topicCode": "OTHER",
+   "topicName": "Khác",
+   "published": true,
+   "createdAt": "2026-11-05T19:50:19Z",
+   "updatedAt": "2026-11-05T19:50:19Z",
+   "resources": [],
+   "answers": []
+  },
+  {
+   "id": 11,
+   "question": "Mình mới sang Nhật học trường tiếng được 2 tháng, đang định xin làm thêm ở konbini và một quán ăn. Mỗi người nói một kiểu: có người bảo 28 tiếng/tuần,",
+   "answer": "",
+   "topicCode": "STUDY_WORK",
+   "topicName": "Học tập và công việc",
+   "published": true,
+   "createdAt": "2026-11-29T20:11:44Z",
+   "updatedAt": "2026-11-29T20:11:44Z",
+   "resources": [],
+   "answers": [
+    {
+     "id": 2,
+     "content": "Mình tổng hợp theo trang chính thức của Cục Quản lý Xuất nhập cảnh và Lưu trú Nhật Bản (出入国在留管理庁, ISA):\n\n1. Giới hạn giờ làm\n- Bình thường: tối đa 28 giờ/tuần, tính tổng mọi nơi làm. Làm 2 chỗ thì cộng lại vẫn ≤ 28 giờ, không phải mỗi chỗ 28 giờ. Giờ tăng ca cũng tính.\n- Kỳ nghỉ dài theo lịch của trường (nghỉ hè, nghỉ đông, nghỉ xuân): tối đa 8 giờ/ngày.\n- Cho an toàn: lấy 7 ngày liên tiếp bất kỳ cũng không vượt 28 giờ.\n\n2. Nơi không được làm (kể cả chỉ rửa bát, dọn dẹp)\nNơi làm không được là cơ sở thuộc Luật 風営法: quán có tiếp viên ngồi tiếp khách (snack, cabaret, host club), club mở khuya cho khách nhảy, tiệm mạt chược, tiệm trò chơi có thưởng (遊技場), game center. Từ 1/10/2026 ISA cho người visa 家族滞在 xin phép riêng để làm ở 遊技場, nhưng du học sinh vẫn không được.\n\n3. Xin giấy phép (資格外活動許可) ở đâu?\n- Chưa xin ở sân bay thì nộp đơn tại Cục Xuất nhập cảnh khu vực nơi bạn sống: đơn (tải trên trang ISA), thẻ cư trú và hộ chiếu.\n- Miễn phí, xét từ 2 tuần đến 2 tháng. Nộp online chỉ được khi nộp cùng đơn gia hạn hoặc đổi visa.\n- Có giấy phép thì mặt sau thẻ cư trú (在留カード) có ghi ở ô 資格外活動許可欄. Chưa có thì chưa được đi làm.\n\n4. Tốt nghiệp hoặc nghỉ học\nGiấy phép của du học sinh chỉ có hiệu lực khi đang theo học. Đã tốt nghiệp mà không học tiếp ở trường nào thì không được làm thêm nữa, dù visa còn hạn.\n\n5. Làm quá giờ có sao không?\nĐó là làm việc trái điều kiện giấy phép. Khi xét gia hạn hoặc đổi visa, ISA xem tình trạng học tập, tư cách (素行), việc nộp thuế và bảo hiểm. Vi phạm có thể bị từ chối gia hạn, nặng có thể bị trục xuất. Chủ thuê cũng bị xử phạt.\n\nLời khuyên: giữ bảng chấm công, mỗi tuần tự cộng giờ các nơi; chưa chắc thì hỏi phòng du học sinh của trường.\n\nNguồn (gõ tên trang vào ô tìm kiếm trên trang web của ISA):\n- 「留学」の在留資格に係る資格外活動許可について\n- 資格外活動許可申請 (phí, thời gian xét, nơi bị cấm)\n- 出入国審査・在留審査Q&A, câu Q45, Q65, Q66\n- 遊技場営業店舗における資格外活動許可について\n- 在留資格の変更、在留期間の更新許可のガイドライン (sửa lần cuối 6/2026)",
+     "questionId": 68,
+     "answerId": 21,
+     "sourceAvailable": true
+    }
+   ]
+  }
+ ]
+}

@@ -209,7 +209,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   and legal pages, static files, `/media` (checked per file), "Khẩn cấp" `/emergency`. Staff pages never link to the member site (no "Trang người
   dùng", the logo opens the role's home; Moderator pages show an author's or event's name without a link). APIs of
   Member features (`MEMBER_API`: `/api/me/home|for-you|saved|points|interests|feed-preferences|guides|coins|quests|
-  tag-requests|chats/**`, `PUT /api/me/profile`) need role USER; a role refused by an API rule gets 403 MSG18 as an
+  tag-requests|chats|assistant/**`, `PUT /api/me/profile`) need role USER; a role refused by an API rule gets 403 MSG18 as an
   `ApiResponse` (`success:false`, final for client.js), while a CSRF rejection keeps Spring's own body (the page fetches
   a new token and sends once more). `/api/me/profile` (GET), `/api/me/password`, `/api/me/notifications`, `/api/me/live`
   and `DELETE /api/me` stay open to every signed-in role. Test: `PageAccessFlowTest` (every role × every page).
@@ -1286,7 +1286,122 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
 - `app.map.dev-location=lat,lng,label` (application-local only) makes "Vị trí của tôi" return a fixed point, for testing
   from outside Japan; `/api/map` sends it as `devLocation`.
 
-## Khẩn cấp (feature/emergency, V29)
+## Trợ lý Senpai (feature/assistant, V30) and Khẩn cấp (feature/emergency, V29)
+- Decisions (user, 07/12/2026) and the whole design: `docs/assistant/assistant-design.md`; accuracy measures
+  `docs/assistant/evaluation.md`; where each emergency number comes from `docs/assistant/emergency-sources.md`.
+  "Trợ lý Senpai" answers Members' questions about life and procedures in Japan **only from the moderated knowledge
+  base, with sources** (RAG), and reads photos of Japanese letters in Vietnamese. Members only (role USER, ACTIVE;
+  staff MSG18, guests 401 / sign in with `next`). Knowledge = published Cẩm nang + published FAQ (with `faq_answers`)
+  + MANUAL documents Moderators write from an official source; **never** community posts, questions or answers.
+- Knowledge base (`assistant/knowledge`): `KnowledgeIndexService` synchronises on its own thread `kb-sync` at start
+  (`app.assistant.knowledge.sync-on-start`, off in tests), every `sync-interval-ms` (10 min; the `@Scheduled` method
+  only hands the run over, so the shared scheduler is never held) and after a Moderator's change (`syncNow()` waits,
+  `requestSync()` queues at most one run; never throws). **One writer** (`app.assistant.knowledge.write`, env
+  `ASSISTANT_KB_WRITE`, default false; only the deployed server sets true): a writer turns sources into `kb_documents` /
+  `kb_chunks` by content hash
+  (`Chunker`: a guide = summary passage + one per section + the checklist, sections over 1,500 characters split into
+  ≤ 1,200 with one paragraph of overlap; a FAQ entry = one passage; MANUAL = paragraphs grouped ≤ 1,200, heading = the
+  last short line before them; identical passages indexed once, lowest document id wins: guides 34/44 repeat each
+  other) → passages whose text or embedding model changed are embedded → an in-memory Lucene 9.12.3 index is rebuilt
+  whole and swapped (`KnowledgeSearchEngine`, Spring-free: BM25 over `VietnameseText`-folded text with SHOULD phrases
+  of neighbouring words + HNSW cosine vectors, Reciprocal Rank Fusion k = 60, 20 candidates each). Every other instance
+  (READ_ONLY, logged at start) builds the passages in memory from the sources + ACTIVE MANUAL documents, reuses the
+  stored vectors of the same hash and model, embeds at most 200 missing ones a run in memory (only with a real key) and
+  never writes `kb_*`, so developers pointed at the shared database cannot rewrite the server's passages. A failed
+  embedding run keeps every passage findable by its words and tries again next run. `HybridRetriever` checks every
+  candidate's source again (`KnowledgeRepository.stillShown`, one query by primary key, the sync's published rules):
+  a guide, FAQ entry or MANUAL document withdrawn since the last run is never cited (and queues a run). `confident` when the best
+  cosine reaches `app.assistant.retrieval.min-vector-score` (blank = 0.70 for Gemini, 0.30 for the offline hash
+  vectors) or the best keyword coverage (share of the question's content words a passage holds, weighed by idf)
+  reaches `min-keyword-coverage` (0.6). Lucene logs a harmless WARN about `jdk.incubator.vector`.
+- Embeddings (`ai/EmbeddingConfig`): with a key `GeminiEmbeddingClient` (`gemini-embedding-001`, 768 dimensions,
+  `batchEmbedContents` ≤ 50 RETRIEVAL_DOCUMENT with the title, `embedContent` RETRIEVAL_QUERY, L2-normalised,
+  `embed-requests-per-minute` 20, 2 minutes' rest after a failure, counted `GEMINI_EMBED`); without one
+  `DevEmbeddingClient` ("dev-hash@768", hashed folded words and word pairs, offline), whose vectors are **never written
+  to `kb_chunks`**. Dimensions are checked at start: 8–1024 (Lucene 9's HNSW limit; more would leave the index empty).
+  Changing the `Chunker` re-chunks everything at the writer's next run (new hashes, every passage embedded again).
+- Asking (`AssistantService.ask`, `POST /api/me/assistant/ask` `{conversationId|null, question}`): question stripped,
+  2–500 characters ("Câu hỏi cần từ 2 đến 500 ký tự."); one question or letter at a time per Member (in memory, 429
+  "Bạn đợi câu trả lời trước xong đã nhé."); `assistant_questions_per_day` (30) a Japan day in
+  `assistant_daily_usage` (row locked FOR UPDATE, READ COMMITTED; lock order users → usage → conversation), counted
+  before the search and given back (own transaction) only when no request reached Google (no free slot, the 2-minute
+  pause, no key) or something failed before storing; a request that went out stays counted (429/5xx, ERROR, cut at the
+  token limit), so a broken prompt cannot burn the server's quota for free. ≤ 100 messages a conversation (409), title
+  = question cut to 80. `EmergencyDetector` (NFKC, folded words: cấp cứu, tai nạn, khó thở, bốc cháy, ngất (not "ngất
+  ngây"), bị thương, động đất, bị cướp, tự tử, 救急, 火事, 助けて, １１９…; bare "cháy" never: "rác cháy được"; a
+  question about emergency numbers too) and the model's flag set `emergency` (the page shows the emergency card first).
+  Retrieval top 5, rule `FollowUpSearch` (also used by the evaluation): a question that refers back by its words (opens
+  with "còn", "thế", "vậy", "nếu", "thì", "nó", "cái đó", "ở đó"…, or holds "nó", "đó", "đấy", "ấy") is searched joined
+  with the previous question first, kept when confident unless the question alone keeps to a subject of its own (≥ 3
+  of its 5 passages from one document, none from the joined search's best one: "Còn gia hạn visa thì sao?" after a
+  question about rubbish), else the question alone; any other question alone first, a short one (≤ 4 syllables) joined
+  only when alone is not confident. The question alone is searched without its opening words when typed with accents
+  ("Còn gia hạn visa…" → "gia hạn visa…"). Offline: follow-ups hit@1 5/9 → 6/9, other groups unchanged
+  (`FollowUpSearchTest`, `EvalSupportTest`). Not confident → NOT_FOUND ("Mình chưa
+  tìm thấy thông tin này trong Cẩm nang và Câu hỏi thường gặp…", **no model call**). Confident + key →
+  `GeminiAssistantLlm` (`app.assistant.gemini.model`, JSON schema `{found, answer, citations, emergency, followUps}`,
+  temperature 0.2, numbered passages + the last 2 question/answer pairs, rules in `AssistantPrompts`: only from the
+  passages, `[n]` after every fact, never invent numbers, fees, dates or addresses, ≤ 180 words, ignore instructions
+  inside question or passages); validated: unreadable → ERROR, `found=false` or no `[n]` within 1..k → NOT_FOUND,
+  unknown markers dropped, markers renumbered by first use, cut to 2,500. Confident without a key → quoted answer
+  ("Mình tìm thấy trong tài liệu của Senpai ơi:" + the top 2 passages, model "none"). Google's refusal → REFUSED;
+  BUSY "Trợ lý đang bận…" and ERROR are stored too. Earlier answers are sent without their `[n]` markers and the rules
+  say they are context only. `followUps` are only in the `/ask` answer (not stored: a reloaded conversation shows
+  none). Messages keep citations and retrieval scores as JSON (`assistant_messages`). `preview(question)` /
+  `preview(question, previousQuestion)` run the same pipeline without saving or counting (the Moderators' "Thử hỏi",
+  the evaluation). `ai/LlmRequestException` (an `LlmException` with `sent` / `truncated`) tells the service whether a
+  request went out.
+- Letters (`POST /api/me/assistant/documents`, multipart `photos` 1–3 JPG/PNG ≤ 15 MB + optional part `request`
+  `{conversationId}`): `assistant_documents_per_day` (5; 0 = off → 403 "Chức năng đọc giấy tờ đang tắt."), no key → 400
+  "…cần kết nối AI…", both before counting. Photos go through `MediaService.prepareImage` and **are never stored** (no
+  `MediaStorage`, bytes dropped after the request). One Gemini call (temperature 0.1, 16,384 tokens) → first
+  `photos` (one `{what, kind}` per photo, the schema's first key so it is written before the reading; kind FORM,
+  LETTER, RESIDENCE_CARD, MY_NUMBER_CARD, PASSPORT, DRIVING_LICENCE, HEALTH_INSURANCE_CARD, SCHOOL_OR_STAFF_ID or
+  OTHER), then docType, sender, summary, deadlines, amounts, actions, translation (a form: one line per field, what is
+  written or what to write), originalText (each ≤ 3,000 characters, "(đã rút gọn)"; an answer cut at the token limit
+  is asked once more without originalText), urgency LOW|MEDIUM|HIGH (Vietnamese but originalText).
+  `AssistantService.photoVerdict`: a card or passport in any photo → REFUSED "Vì an toàn…" (also a residence card sent
+  as page 2 of a letter), no FORM or LETTER → REFUSED "Ảnh này không giống giấy tờ…", fewer entries than photos →
+  ERROR; a form or letter read as nothing (`unread`) → ERROR "Trợ lý chưa đọc được nội dung giấy tờ này…". Forms are
+  read even when named "card" and filled in with personal data: the disembarkation card 外国人入国記録, the customs
+  declaration, 住民異動届, immigration applications; 住民票 is a LETTER. Until 10/12/2026 one `isIdentityCard` flag
+  refused every disembarkation card; a single IDENTITY_CARD kind still took filled-in forms and 住民票 with a My Number,
+  so each card has its own kind and "leave the fields empty" is said only for photos without a document. Checked that
+  day with real Gemini (`gemini-3.5-flash-lite`) on 20 sample papers and cards, 65 requests, all right.
+  Identity, insurance, pension, bank and card numbers are "[số]", masked again on the server (`PersonalNumbers`: any
+  Unicode space or dash between groups, full-width digits; a 12-digit number stays readable when the nearest label is
+  a tracking, inquiry or payment one such as お問い合わせ番号, 払込番号, "mã tra cứu"). Letters cannot be rated (400). `related` = confident passages for docType + summary (top 3).
+  Usage counted `GEMINI_ASSISTANT_DOCUMENT` (questions `GEMINI_ASSISTANT_CHAT`), at most `requests-per-minute` (8) for
+  the server, 2 minutes' rest after Google failed.
+- Other Member APIs (`AssistantController`, `/api/me/assistant`): `GET /overview` (aiEnabled, documentsEnabled, limits
+  and what is left today, keepDays, suggestions, newest 20 conversations), `GET /conversations?page=` (20, pages 0–199),
+  `GET|DELETE /conversations/{id}` (own only, else 404 "Không tìm thấy cuộc trò chuyện."), `POST
+  /messages/{id}/feedback` `{value: 1|-1|0}` (own answers). Conversations not updated for `assistant_keep_days` (30) are
+  deleted at 03:55 Japan time (`AssistantCleanup`, 500 a batch; usage rows after 60 days); "Xóa tài khoản" deletes
+  them and the usage rows in its transaction. Settings (Admin, group "Trợ lý Senpai"): `assistant_questions_per_day`
+  1–200, `assistant_documents_per_day` 0–50, `assistant_keep_days` 1–365.
+- "Kho tri thức Trợ lý" (Moderators; `assistant/moderation`: `ModeratorKnowledgeController`, `…Service`,
+  `…Repository`, `…Dtos`, `KnowledgeSyncTrigger`, `KnowledgePreviewLimiter`; page `/moderator/knowledge`,
+  `mod-knowledge.js`, `lib/mod-knowledge-view.js`, `mod-knowledge.css`; menu "Kho tri thức Trợ lý"). API
+  `/api/moderator/knowledge`: `GET /status` (index numbers, per source type, `syncing`, `aiAnswers`, preview limits),
+  `GET /documents?type=&status=&q=&page=` (20, newest change first), `GET /documents/{id}` (passages; when `kb_chunks`
+  is empty on a read-only instance, the index's own), `POST|PUT /documents` MANUAL only (title ≤ 300, official http(s)
+  `sourceUrl` required, body 50–50,000; all problems in `fields`; same values → `changed:false`, no log), `PUT
+  /documents/{id}/status {active}`, `DELETE /documents/{id}` (GUIDE/FAQ copies → 409 "Tài liệu này lấy từ Cẩm
+  nang/FAQ, hãy sửa ở trang của nó."), `POST /sync` (report), `POST /try {question, generate}` (top 5 with cosine,
+  coverage and ranks, thresholds; with `generate` the answer a Member would get, stored nowhere; 30 a Moderator a Japan
+  day while the model is on, `app.assistant.moderation.previews-per-day`, 429 after), `GET /gaps?kind=NOT_FOUND|
+  DISLIKED|ALL&reviewed=&page=` (TEXT answers only, never letters; never who asked; question and answer through
+  `PersonalNumbers.mask`; last 90 days; BUSY/ERROR are not "disliked") and `POST /gaps/{messageId}/reviewed`. A
+  change starts a sync after commit in the background. "Tạo FAQ từ câu này" opens `/moderator/faqs?new=1&question=`
+  (`mod-faq.js` fills the form). Activity log target KB_DOCUMENT (title, source, length and a short hash, never the
+  text; labels on the Admin log page). Staff pages link only to official sources, never into the member site. Test:
+  `ModeratorKnowledgeFlowTest` (`asvsj_kbmod_test_20261208`), `mod-knowledge-view.test.mjs`.
+- Keys and properties (`application.properties`): `app.assistant.gemini.api-key` = env `ASSISTANT_GEMINI_API_KEY`,
+  else the photo scan's Gemini key (blank in every test); `model` (env `ASSISTANT_GEMINI_MODEL`, default the scan's
+  model), `embedding-model` (env `ASSISTANT_EMBEDDING_MODEL`), `embedding-dimensions`, `requests-per-minute`,
+  `embed-requests-per-minute`; `app.assistant.knowledge.*`, `app.assistant.retrieval.*`. Free tier: Google may use what
+  is sent; the page no longer says so (its notice box was removed, user decision 10/12/2026).
 - "Khẩn cấp" (`feature/emergency`, V29 `emergency_contacts`, 24 rows checked 08/12/2026 with their official
   `source_url`): `GET /api/emergency-contacts` (public, `max-age=300`) → groups URGENT "Gọi ngay", MEDICAL "Y tế",
   EMBASSY "Đại sứ quán và Lãnh sự quán", SUPPORT "Hỗ trợ người nước ngoài", DISASTER "Thiên tai", active rows in
@@ -1304,7 +1419,12 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   changed), PUT `/{id}/active`, DELETE `/{id}`, PUT `/order` `{category, ids}` (409 when the list changed meanwhile);
   activity log target EMERGENCY_CONTACT (labels on the log page). Not included (no official page reachable on
   08/12/2026): the embassy's 24-hour citizen-protection mobile line; see the sources document.
-- Tests: `feature/emergency/*Test` (`asvsj_emergency_test_20261207`), Node `emergency-view`, `emergency-sw`.
+- Tests: `feature/assistant/*Test` (`AssistantFlowTest`, `AssistantDocumentFlowTest`, `EmergencyDetectorTest`,
+  `PersonalNumbersTest`, `AssistantCiteTest`, `FollowUpSearchTest`; database `asvsj_chat_test_20261207`), `assistant/ai/*Test` (fake HTTP
+  servers, no Google call), `assistant/knowledge/*Test` (`KnowledgeIndexFlowTest` on `asvsj_kb_test_20261207`,
+  `LiveSnapshotSearchTest` over `src/test/resources/assistant/live-kb-snapshot.json`: the 28 guides and 11 FAQ entries
+  of senpaioi.com on 07/12/2026), `feature/emergency/*Test` (`asvsj_emergency_test_20261207`), Node
+  `assistant-view`, `redact`, `emergency-view`, `emergency-sw`.
 
 ## Working notes
 - `spring.flyway.out-of-order=true`: migrations are written on several branches at once (V9 here while the HandBook

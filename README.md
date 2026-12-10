@@ -88,6 +88,7 @@ Mỗi thư mục con là một chức năng của website.
   - `GuideController.java`: nhận request HTTP liên quan đến hướng dẫn và trả response.
   - `GuideService.java`: xử lý nghiệp vụ guide.
   - `GuideResponse.java`: định nghĩa dữ liệu hướng dẫn trả về qua API.
+- `assistant/`: Trợ lý Senpai, trả lời câu hỏi về đời sống và thủ tục chỉ từ Cẩm nang, FAQ và tài liệu Moderator đã duyệt, kèm nguồn; đọc ảnh giấy tờ tiếng Nhật. `knowledge/` cắt đoạn, tính vector và tìm kiếm (Lucene), `ai/` gọi Gemini; `moderation/` là trang "Kho tri thức" của Moderator. Thiết kế: `docs/assistant/assistant-design.md`. Khóa AI: biến môi trường `ASSISTANT_GEMINI_API_KEY` (không có thì dùng khóa Gemini của phần quét ảnh; không có khóa nào thì Trợ lý chỉ trích nguyên văn đoạn tìm được).
 - `emergency/`: số điện thoại khẩn cấp (trang `/emergency` cho mọi người, Admin quản lý ở `/admin/emergency`).
 
 ### `VietnameseStudentAssistanceApplication.java`

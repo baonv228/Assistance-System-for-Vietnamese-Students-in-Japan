@@ -128,6 +128,21 @@ public class AdminConfigService {
                 "Giới hạn số video một tài khoản mới có thể đăng trong một ngày (0 = không cho đăng video)",
                 0, 10));
 
+        // Nhóm: Trợ lý Senpai (feature/assistant): read on every question
+        SETTING_METADATA.put("assistant_questions_per_day", SettingMeta.applied(
+                "Số câu hỏi Trợ lý tối đa/ngày", "Trợ lý Senpai",
+                "Mỗi thành viên được hỏi Trợ lý Senpai tối đa bấy nhiêu câu một ngày (giờ Nhật)",
+                1, 200));
+        SETTING_METADATA.put("assistant_documents_per_day", SettingMeta.applied(
+                "Số lần đọc giấy tờ tối đa/ngày", "Trợ lý Senpai",
+                "Mỗi thành viên được nhờ Trợ lý đọc ảnh giấy tờ tiếng Nhật tối đa bấy nhiêu lần một ngày"
+                        + " (0 = tắt chức năng đọc giấy tờ)",
+                0, 50));
+        SETTING_METADATA.put("assistant_keep_days", SettingMeta.applied(
+                "Số ngày lưu cuộc trò chuyện với Trợ lý", "Trợ lý Senpai",
+                "Cuộc trò chuyện không có tin mới quá số ngày này thì bị xóa hẳn",
+                1, 365));
+
         // Nhóm: Quản trị & Bảo mật
         SETTING_METADATA.put("max_moderators", SettingMeta.applied(
                 "Số lượng Moderator tối đa", "Quản trị & Bảo mật",

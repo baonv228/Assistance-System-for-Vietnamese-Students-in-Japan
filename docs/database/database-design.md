@@ -10,7 +10,7 @@
 - ⚠️ Nhóm 9 (Học tiếng Nhật) có thể bị thu gọn theo góp ý của hội đồng. Các bảng đánh dấu **(có thể bỏ)**.
 - Chức năng mới (việc làm thêm, hỏi đáp chuyển tới senpai, đăng nhập Facebook…) **chưa** có trong bản này, chờ chốt với giảng viên.
 
-## Tổng quan (55 bảng, 1 view)
+## Tổng quan (61 bảng, 1 view)
 
 | Nhóm | Bảng |
 |---|---|
@@ -27,6 +27,7 @@
 | 11. Cẩm nang | `guide_stages`, `guide_items`, `user_guide_progress`, `saved_guides` (V20) |
 | 12. Thông báo và hệ thống | `notifications`, `system_settings`, `activity_logs`, `api_usage` |
 | 13. Tin nhắn (V14, V15) | `chat_conversations`, `chat_members`, `chat_messages`, `chat_blocks`, `chat_keys`, `chat_message_edits`, `chat_reactions`, `chat_files`, `chat_report_evidence`, `chat_notify_settings`, `push_subscriptions`, `web_push_keys` |
+| 14. Trợ lý Senpai và Khẩn cấp (V30, V29) | `kb_documents`, `kb_chunks`, `assistant_conversations`, `assistant_messages`, `assistant_daily_usage`, `emergency_contacts` |
 
 ---
 
@@ -858,6 +859,90 @@ khóa hoặc đã xóa bị ẩn với người kia (không xóa), mở khóa th
 | blocker_id | BIGINT | PK, FK → users | Người chặn (bỏ chặn được) |
 | blocked_id | BIGINT | PK, FK → users | Người bị chặn; khi còn dòng này, hai người không nhắn được cho nhau |
 | created_at | DATETIME | NN | |
+
+## 14. Trợ lý Senpai và Khẩn cấp (V30, V29)
+
+Trợ lý chỉ trả lời từ kho tri thức đã kiểm duyệt (Cẩm nang, FAQ, tài liệu Moderator viết từ nguồn chính thức), không
+bao giờ từ bài viết cộng đồng. Thiết kế đầy đủ: `docs/assistant/assistant-design.md`. Chỉ mục tìm kiếm (Lucene) nằm
+trong bộ nhớ của server và được dựng lại từ `kb_chunks`.
+
+### `kb_documents` – Tài liệu của kho tri thức
+| Cột | Kiểu | Ràng buộc | Mô tả |
+|---|---|---|---|
+| id | BIGINT | PK | |
+| source_type | VARCHAR(10) | NN, CHECK | `GUIDE` (chép từ Cẩm nang), `FAQ` (chép từ FAQ), `MANUAL` (Moderator viết) |
+| source_id | BIGINT | CHECK | `guide_items.id` / `faq_entries.id`; NULL đúng khi MANUAL. UQ(source_type, source_id) |
+| title | VARCHAR(300) | NN | |
+| link | VARCHAR(500) | | Trang trong Senpai ơi (`/guides/{id}`, `/qa?tab=faq&id=`) |
+| source_url | VARCHAR(2000) | | Nguồn chính thức (bắt buộc với MANUAL) |
+| body | MEDIUMTEXT | | Nội dung của MANUAL (GUIDE/FAQ đọc từ bảng gốc) |
+| status | VARCHAR(10) | NN | `ACTIVE`, `HIDDEN` (không dùng để trả lời) |
+| content_hash | CHAR(64) | NN | SHA-256 nội dung, để biết khi nào cần cắt đoạn lại |
+| created_by, updated_by | BIGINT | FK → users | Moderator (MANUAL) |
+| created_at, updated_at | DATETIME | NN | |
+
+GUIDE/FAQ được đồng bộ tự động (lúc khởi động, 10 phút một lần, sau mỗi thay đổi của Moderator): nguồn bị xóa hoặc
+thôi xuất bản thì dòng bị xóa.
+
+### `kb_chunks` – Đoạn văn để tìm kiếm
+| Cột | Kiểu | Ràng buộc | Mô tả |
+|---|---|---|---|
+| id | BIGINT | PK | |
+| document_id | BIGINT | NN, FK → kb_documents (cascade) | UQ(document_id, chunk_no) |
+| chunk_no | INT | NN | Thứ tự trong tài liệu |
+| heading | VARCHAR(300) | | Tiêu đề mục (Cẩm nang), câu hỏi (FAQ) |
+| content | TEXT | NN | ≤ khoảng 1.200 ký tự |
+| content_hash | CHAR(64) | NN | Đoạn trùng nội dung chỉ được đưa vào chỉ mục một lần |
+| embedding | MEDIUMBLOB | | Vector float32 little-endian (Gemini `gemini-embedding-001`, 768 chiều); NULL khi chưa tính hoặc máy không có khóa |
+| embedding_model, embedding_dims | VARCHAR(100), INT | | Đổi mô hình → tính lại vector |
+
+### `assistant_conversations` – Cuộc trò chuyện với Trợ lý
+| Cột | Kiểu | Ràng buộc | Mô tả |
+|---|---|---|---|
+| id | BIGINT | PK | |
+| user_id | BIGINT | NN, FK → users (cascade) | Chỉ chủ cuộc trò chuyện xem được |
+| title | VARCHAR(200) | NN | Câu hỏi đầu tiên, cắt 80 ký tự |
+| created_at, updated_at | DATETIME | NN | Không cập nhật quá `assistant_keep_days` (30) ngày → xóa lúc 03:55 giờ Nhật |
+
+### `assistant_messages` – Câu hỏi và câu trả lời
+| Cột | Kiểu | Ràng buộc | Mô tả |
+|---|---|---|---|
+| id | BIGINT | PK | |
+| conversation_id | BIGINT | NN, FK (cascade) | ≤ 100 tin một cuộc |
+| role | VARCHAR(10) | NN | `USER`, `ASSISTANT` |
+| kind | VARCHAR(10) | NN | `TEXT` (câu hỏi), `DOCUMENT` (đọc ảnh giấy tờ; ảnh không bao giờ được lưu) |
+| question_id | BIGINT | | Dòng USER mà dòng ASSISTANT trả lời |
+| content | MEDIUMTEXT | NN | Câu hỏi / câu trả lời (DOCUMENT: JSON kết quả đọc, số cá nhân đã che "[số]") |
+| answer_type | VARCHAR(10) | | `ANSWERED`, `NOT_FOUND`, `REFUSED`, `BUSY`, `ERROR` |
+| emergency | BOOLEAN | NN | Câu hỏi nói về tình huống khẩn cấp (trang hiện thẻ số khẩn cấp) |
+| citations | JSON | | Nguồn đã trích: số [n], đoạn, tài liệu, tiêu đề, link, nguồn chính thức |
+| retrieval | JSON | | Mọi đoạn tìm được với điểm và thứ hạng (để đánh giá độ chính xác) |
+| model, latency_ms | VARCHAR(100), INT | | Mô hình đã dùng ("none" khi không có khóa AI), thời gian trả lời |
+| feedback, feedback_at | TINYINT, DATETIME | | 1 (hữu ích) / -1 (chưa đúng) / NULL |
+| reviewed_at, reviewed_by | DATETIME, BIGINT | FK → users | Moderator đã xem câu chưa trả lời được |
+| created_at | DATETIME | NN | |
+
+### `assistant_daily_usage` – Lượt dùng Trợ lý trong ngày (giờ Nhật)
+| Cột | Kiểu | Ràng buộc | Mô tả |
+|---|---|---|---|
+| user_id, usage_date | BIGINT, DATE | PK | |
+| questions | INT | NN | ≤ `assistant_questions_per_day` (30) |
+| documents | INT | NN | ≤ `assistant_documents_per_day` (5; 0 = tắt đọc giấy tờ) |
+
+### `emergency_contacts` – Số khẩn cấp (Admin quản lý, V29)
+| Cột | Kiểu | Ràng buộc | Mô tả |
+|---|---|---|---|
+| id | BIGINT | PK | |
+| category | VARCHAR(10) | NN, CHECK | `URGENT`, `MEDICAL`, `EMBASSY`, `SUPPORT`, `DISASTER` (thứ tự hiển thị) |
+| name | VARCHAR(120) | NN | |
+| phone | VARCHAR(40) | NN | Số hiển thị |
+| dial | VARCHAR(20) | NN, CHECK `^[0-9#*+]{2,20}$` | Số máy gọi (`tel:`) |
+| description, languages, hours, region_note | VARCHAR | | Khi nào gọi, ngôn ngữ, giờ, vùng áp dụng |
+| source_url | VARCHAR(2000) | NN | Trang chính thức đã đọc |
+| verified_on | DATE | NN | Ngày kiểm tra |
+| sort_order, active | INT, BOOLEAN | NN | Thứ tự trong nhóm; ẩn mà không xóa |
+| updated_by | BIGINT | FK → users (SET NULL) | |
+| created_at, updated_at | DATETIME | NN | |
 
 ---
 

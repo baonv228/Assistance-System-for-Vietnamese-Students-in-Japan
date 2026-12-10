@@ -64,7 +64,7 @@ public final class PageAccess {
     static final RequestMatcher MEMBER_API = new OrRequestMatcher(
             any("/api/me/home", "/api/me/for-you", "/api/me/saved", "/api/me/points", "/api/me/interests",
                     "/api/me/feed-preferences", "/api/me/guides/**", "/api/me/coins/**", "/api/me/quests/**",
-                    "/api/me/tag-requests/**", "/api/me/chats/**"),
+                    "/api/me/tag-requests/**", "/api/me/chats/**", "/api/me/assistant/**"),
             new AntPathRequestMatcher("/api/me/profile", HttpMethod.PUT.name()));
 
     private PageAccess() {

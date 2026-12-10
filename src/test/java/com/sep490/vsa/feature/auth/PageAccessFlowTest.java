@@ -99,7 +99,7 @@ class PageAccessFlowTest {
     private static final List<String> MEMBER_API_READS = List.of(
             "/api/me/home", "/api/me/for-you", "/api/me/saved", "/api/me/points", "/api/me/interests",
             "/api/me/guides/progress", "/api/me/coins", "/api/me/tag-requests/compose", "/api/me/chats",
-            "/api/me/chats/counts");
+            "/api/me/chats/counts", "/api/me/assistant/overview", "/api/me/assistant/conversations");
 
     @Autowired
     private MockMvc mvc;
