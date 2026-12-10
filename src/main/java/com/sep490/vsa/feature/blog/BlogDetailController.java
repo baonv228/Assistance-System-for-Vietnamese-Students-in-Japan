@@ -9,6 +9,8 @@ import com.sep490.vsa.feature.blog.BlogDetailDtos.CommentUpdateRequest;
 import com.sep490.vsa.feature.blog.BlogDetailDtos.LikeState;
 import com.sep490.vsa.feature.blog.BlogDetailDtos.ReportRequest;
 import com.sep490.vsa.feature.blog.BlogDetailDtos.SaveState;
+import com.sep490.vsa.feature.blog.BlogDtos.Rating;
+import com.sep490.vsa.feature.blog.BlogDtos.RatingRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -63,6 +65,22 @@ public class BlogDetailController {
         return ApiResponse.ok("OK", actionService.likeBlog(me, KIND, id, false));
     }
 
+    // "Đánh giá từ cộng đồng" (Ratings): body {stars: a JSON whole number 1–5}, read by Ratings.parseStars (anything
+    // else is null, which the service answers with BAD_STARS after the member check); the answer is the new rating of
+    // the post. Posts only: questions are not rated, a question's id answers 404.
+
+    @PutMapping("/api/blogs/{id:\\d+}/rating")
+    public ApiResponse<Rating> rate(@PathVariable long id, @RequestBody(required = false) RatingRequest request,
+                                    @AuthenticationPrincipal AppUserPrincipal me) {
+        Integer stars = Ratings.parseStars(request == null ? null : request.stars());
+        return ApiResponse.ok("Đã lưu đánh giá của bạn.", actionService.rateBlog(me, KIND, id, stars, false));
+    }
+
+    @DeleteMapping("/api/blogs/{id:\\d+}/rating")
+    public ApiResponse<Rating> unrate(@PathVariable long id, @AuthenticationPrincipal AppUserPrincipal me) {
+        return ApiResponse.ok("Đã bỏ đánh giá.", actionService.rateBlog(me, KIND, id, null, true));
+    }
+
     @PostMapping("/api/blogs/{id:\\d+}/save")
     public ApiResponse<SaveState> save(@PathVariable long id, @AuthenticationPrincipal AppUserPrincipal me) {
         return ApiResponse.ok("Đã lưu bài viết.", actionService.saveBlog(me, KIND, id, true));
@@ -99,6 +117,20 @@ public class BlogDetailController {
     @DeleteMapping("/api/comments/{id:\\d+}/like")
     public ApiResponse<LikeState> unlikeComment(@PathVariable long id, @AuthenticationPrincipal AppUserPrincipal me) {
         return ApiResponse.ok("OK", actionService.likeComment(me, id, false));
+    }
+
+    /** Comments under posts, answers and replies under questions; {@code stars} read as for a post. */
+    @PutMapping("/api/comments/{id:\\d+}/rating")
+    public ApiResponse<Rating> rateComment(@PathVariable long id,
+                                           @RequestBody(required = false) RatingRequest request,
+                                           @AuthenticationPrincipal AppUserPrincipal me) {
+        Integer stars = Ratings.parseStars(request == null ? null : request.stars());
+        return ApiResponse.ok("Đã lưu đánh giá của bạn.", actionService.rateComment(me, id, stars, false));
+    }
+
+    @DeleteMapping("/api/comments/{id:\\d+}/rating")
+    public ApiResponse<Rating> unrateComment(@PathVariable long id, @AuthenticationPrincipal AppUserPrincipal me) {
+        return ApiResponse.ok("Đã bỏ đánh giá.", actionService.rateComment(me, id, null, true));
     }
 
     @PostMapping("/api/comments/{id:\\d+}/report")

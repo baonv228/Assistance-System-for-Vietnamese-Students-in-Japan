@@ -10,6 +10,7 @@ import com.sep490.vsa.feature.blog.BlogDtos.PlaceRef;
 import com.sep490.vsa.feature.blog.BlogDtos.TopicRef;
 import com.sep490.vsa.feature.blog.BlogFeedRepository;
 import com.sep490.vsa.feature.blog.FeaturedSnapshotService;
+import com.sep490.vsa.feature.blog.Ratings;
 import com.sep490.vsa.feature.guide.GuideProgressService;
 import com.sep490.vsa.feature.guide.GuideProgressService.State;
 import com.sep490.vsa.feature.home.HomeDtos.EventItem;
@@ -387,6 +388,8 @@ public class HomeService {
         Map<Long, List<Media>> media = blogCards.mediaOf(ids, userId, mediaBaseUrl);
         Set<Long> liked = blogCards.likedBy(userId, ids);
         Set<Long> saved = blogCards.savedBy(userId, ids);
+        Map<Long, Ratings.Sum> ratings = blogCards.ratingsOf(ids);
+        int ratingMin = blogCards.ratingMinCount();
         Map<Long, List<BlogDtos.Tag>> tags = blogCards.tagsOf(
                 new LinkedHashSet<>(ranked.stream().map(RankedPost::authorId).toList()));
         return ranked.stream().map(r -> {
@@ -395,7 +398,8 @@ public class HomeService {
                     p.commentCount(), p.createdAt(), p.reason(), p.reasons(), p.engaged(),
                     new Author(r.authorId(), p.authorName(), r.avatarUrl(), tags.getOrDefault(r.authorId(), List.of())),
                     topics.getOrDefault(p.id(), List.of()), places.getOrDefault(p.id(), List.of()),
-                    media.getOrDefault(p.id(), List.of()), liked.contains(p.id()), saved.contains(p.id()));
+                    media.getOrDefault(p.id(), List.of()), liked.contains(p.id()), saved.contains(p.id()),
+                    Ratings.fromSum(ratings.get(p.id()), ratingMin, null));
         }).toList();
     }
 
@@ -439,7 +443,7 @@ public class HomeService {
                             rs.getString("topic_name"), rs.getInt("like_count"), rs.getInt("comment_count"),
                             rs.getTimestamp("created_at").toInstant(),
                             reasons.isEmpty() ? null : reasons.get(0).label(), List.copyOf(reasons),
-                            rs.getBoolean("engaged"), null, List.of(), List.of(), List.of(), false, false);
+                            rs.getBoolean("engaged"), null, List.of(), List.of(), List.of(), false, false, null);
                     return new RankedPost(post, rs.getLong("author_id"), rs.getString("avatar_url"));
                 });
     }

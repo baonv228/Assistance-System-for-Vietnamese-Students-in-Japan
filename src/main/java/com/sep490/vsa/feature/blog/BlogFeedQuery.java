@@ -20,7 +20,7 @@ public record BlogFeedQuery(String keyword, List<Long> topicIds, Sort sort, int 
     public static final int DEFAULT_SIZE = 10;
     public static final int MAX_SIZE = 30;
 
-    public enum Sort { NEWEST, LIKES, COMMENTS }
+    public enum Sort { NEWEST, LIKES, COMMENTS, RATING }
 
     public static BlogFeedQuery of(String q, List<Long> topicIds, String sort, Integer page, Integer size,
                                    Long viewerId) {

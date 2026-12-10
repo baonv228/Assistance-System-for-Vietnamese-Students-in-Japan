@@ -1,6 +1,7 @@
 package com.sep490.vsa.feature.blog;
 
 import com.sep490.vsa.feature.blog.BlogDtos.PlaceRef;
+import com.sep490.vsa.feature.blog.BlogDtos.Rating;
 import com.sep490.vsa.feature.blog.BlogDtos.Tag;
 import com.sep490.vsa.feature.blog.BlogDtos.TopicRef;
 import com.sep490.vsa.feature.report.ContentReportService.Reason;
@@ -36,21 +37,24 @@ public final class BlogDetailDtos {
      *
      * @param removed the comment was deleted or removed but still has replies: the page shows a placeholder
      * @param best    chosen as "Câu trả lời hay nhất" by the asker (Q&amp;A only)
+     * @param rating  stars given to the comment ({@link Ratings}, with the viewer's own; null on a placeholder)
      */
     public record CommentNode(Long id, Long parentId, Author author, String content, boolean edited, boolean removed,
                               boolean best, boolean mine, boolean liked, int likeCount, Instant createdAt,
-                              List<CommentNode> replies) {
+                              List<CommentNode> replies, Rating rating) {
     }
 
     /**
      * @param status PUBLISHED; PROCESSING, HIDDEN or REJECTED only when the author views their own post
      * @param bestCommentId set on a solved question ("Đã giải quyết")
+     * @param rating stars given to the post ({@link Ratings}), with the viewer's own and the number of each star; null
+     *               for a question, which is not rated (its comments and answers carry their own)
      */
     public record BlogDetail(Long id, String type, String status, boolean pinned, boolean edited, String title,
                              String content, Author author, List<TopicRef> topics, List<PlaceRef> places,
                              List<Media> media, int likeCount, int commentCount, Long bestCommentId,
                              Instant createdAt, Viewer viewer, List<CommentNode> comments,
-                             List<Reason> reportReasons) {
+                             List<Reason> reportReasons, Rating rating) {
     }
 
     public record LikeState(boolean active, int count) {

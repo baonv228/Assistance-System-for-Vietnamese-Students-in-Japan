@@ -204,6 +204,13 @@ public class AdminConfigService {
                 "Điểm tối thiểu bài nổi bật", "Đề xuất & Bản đồ",
                 "Điểm tương tác tối thiểu để bài viết đủ điều kiện xét nổi bật",
                 0, 1000));
+        // "Đánh giá từ cộng đồng" (feature/blog Ratings): from 3, so one or two ratings never show (RT-04); a 1 or 2
+        // stored before is read as 3 (Ratings.minCount)
+        SETTING_METADATA.put("rating_min_count", SettingMeta.applied(
+                "Số lượt đánh giá tối thiểu để hiện điểm sao", "Đề xuất & Bản đồ",
+                "Bài viết, bình luận và câu trả lời chỉ hiện điểm trung bình của cộng đồng khi có từ số lượt đánh giá"
+                        + " này trở lên",
+                3, 20));
         SETTING_METADATA.put("duplicate_warn_radius_m", SettingMeta.notApplied(
                 "Bán kính cảnh báo trùng (mét)", "Đề xuất & Bản đồ",
                 "Khoảng cách tối thiểu giữa 2 địa điểm để phát hiện trùng lặp tiềm năng"));

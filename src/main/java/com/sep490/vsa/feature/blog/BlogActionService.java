@@ -4,6 +4,7 @@ import com.sep490.vsa.common.exception.ApiException;
 import com.sep490.vsa.common.security.AppUserPrincipal;
 import com.sep490.vsa.common.settings.SystemSettings;
 import com.sep490.vsa.common.text.VietnameseText;
+import com.sep490.vsa.feature.auth.AuthRules;
 import com.sep490.vsa.feature.blog.BlogDetailDtos.CommentRequest;
 import com.sep490.vsa.feature.blog.BlogDetailDtos.CommentUpdateRequest;
 import com.sep490.vsa.feature.blog.BlogDetailDtos.LikeState;
@@ -13,6 +14,7 @@ import com.sep490.vsa.feature.blog.BlogDetailRepository.BlogRow;
 import com.sep490.vsa.feature.blog.BlogDetailRepository.CommentRow;
 import com.sep490.vsa.feature.blog.BlogDetailRepository.CommentText;
 import com.sep490.vsa.feature.blog.BlogDetailRepository.Member;
+import com.sep490.vsa.feature.blog.BlogDtos.Rating;
 import com.sep490.vsa.feature.media.MediaService;
 import com.sep490.vsa.feature.moderation.ContentFilter;
 import com.sep490.vsa.feature.notification.NotificationService;
@@ -31,16 +33,18 @@ import java.time.LocalDate;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /**
- * Actions on Post Detail: like, save, comment, report (UC-16), choose the best answer, delete one's own
- * post (UC-13) or comment (UC-15), edit one's own comment or answer (Update Comment / Update Answer). Only signed-in Users (Members) act; Guests are sent to sign in by the page
- * and get 401 from the API. Nobody likes or reports their own content.
+ * Actions on Post Detail: like, save, rate ("Đánh giá từ cộng đồng", {@link Ratings}), comment, report (UC-16),
+ * choose the best answer, delete one's own post (UC-13) or comment (UC-15), edit one's own comment or answer (Update
+ * Comment / Update Answer). Only signed-in Users (Members) act; Guests are sent to sign in by the page and get 401
+ * from the API. Nobody likes, rates or reports their own content.
  * <p>
  * Shared by Blog (kind POST, /api/blogs/...) and Hỏi-Đáp (kind QA, /api/questions/... in feature/qa): every
  * action on the post itself names the kind it expects, and the wrong kind answers "not found" (MSG19).
  * <p>
- * Actions that add, like, save, choose, report or delete lock the post row first (then a comment row, then the
+ * Actions that add, like, rate, save, choose, report or delete lock the post row first (then a comment row, then the
  * user's own rows), so two actions on one post run one after another, always in the same lock order. They read with
  * READ COMMITTED: what an action reads after waiting for a lock includes what the action before it saved. So points
  * are paid or taken back once, two first reports or two likes on one item do not deadlock, and a comment limit
@@ -55,6 +59,8 @@ public class BlogActionService {
 
     static final int COMMENT_MAX = 2000;
     static final String NO_PERMISSION = "Bạn không có quyền thực hiện thao tác này.";          // MSG18
+    /** The only kind whose own stars are given ({@link #rateBlog}): questions are not rated (RT-05). */
+    static final String RATED_KIND = "POST";
 
     /** Replies nest at most this deep (a top-level comment is depth 0). "cần chốt". */
     static final int MAX_REPLY_DEPTH = 20;
@@ -108,6 +114,40 @@ public class BlogActionService {
         }
         int count = repository.setBlogLike(blogId, userId, on, clock.instant());
         return new LikeState(on, count);
+    }
+
+    /**
+     * "Đánh giá từ cộng đồng" ({@link Ratings}): gives, changes ({@code stars} 1–5) or removes ({@code remove}) the
+     * Member's rating of someone else's published post. Questions are not rated (RT-05): any {@code kind} but POST,
+     * and so a question's id, answers "not found" (MSG19).
+     * <p>
+     * Checks in this order: Member (401, MSG18); stars ({@code null} = not a whole number 1–5,
+     * {@link Ratings#BAD_STARS}); the post shown, its row locked first as for a like (404); not one's own post
+     * ({@link Ratings#OWN_CONTENT}); then, only when giving or changing, the mailbox rules ({@link #checkMailbox}) and
+     * the rater's row locked ({@link #lockRater}) before the stars are written. Removing is never refused by the
+     * mailbox rules.
+     *
+     * @return the post's rating as the page shows it, with the bars of each star
+     */
+    public Rating rateBlog(AppUserPrincipal me, String kind, long blogId, Integer stars, boolean remove) {
+        long userId = member(me);
+        if (!remove && !Ratings.validStars(stars)) {
+            throw ApiException.badRequest(Ratings.BAD_STARS);
+        }
+        if (!RATED_KIND.equals(kind)) {
+            // no controller sends QA any more (questions are not rated); kept so a new caller cannot rate a question
+            throw notFound();
+        }
+        BlogRow blog = lockedPublishedBlog(blogId, kind);
+        if (blog.authorId() == userId) {
+            throw ApiException.badRequest(Ratings.OWN_CONTENT);
+        }
+        if (!remove) {
+            checkMailbox(userId, blog.authorId(), () -> repository.otherBlogRaterEmails(blogId, userId));
+            lockRater(userId);
+        }
+        repository.setBlogRating(blogId, userId, remove ? null : stars, clock.instant());
+        return Ratings.fromStars(repository.blogStars(blogId), ratingMinCount(), remove ? null : stars);
     }
 
     /** Saving works on any published post, one's own included ("Đã lưu" in Tôi). The post row is locked first. */
@@ -256,6 +296,75 @@ public class BlogActionService {
             throw ApiException.badRequest("Bạn không thể thích bình luận của chính mình.");
         }
         return new LikeState(on, repository.setCommentLike(commentId, userId, on, clock.instant()));
+    }
+
+    /**
+     * {@link #rateBlog} for a comment, answer or reply shown under a published post or question (answers under a
+     * question are rated, the question itself is not), with the same checks in the same order; the post and then the
+     * comment are locked first, as for a like.
+     */
+    public Rating rateComment(AppUserPrincipal me, long commentId, Integer stars, boolean remove) {
+        long userId = member(me);
+        if (!remove && !Ratings.validStars(stars)) {
+            throw ApiException.badRequest(Ratings.BAD_STARS);
+        }
+        CommentRow comment = lockedShownComment(commentId);
+        if (comment.authorId() == userId) {
+            throw ApiException.badRequest(Ratings.OWN_CONTENT);
+        }
+        if (!remove) {
+            checkMailbox(userId, comment.authorId(), () -> repository.otherCommentRaterEmails(commentId, userId));
+            lockRater(userId);
+        }
+        repository.setCommentRating(commentId, userId, remove ? null : stars, clock.instant());
+        return Ratings.fromSum(repository.commentRating(commentId), ratingMinCount(), remove ? null : stars);
+    }
+
+    private int ratingMinCount() {
+        return Ratings.minCount(settings.getInt(SystemSettings.RATING_MIN_COUNT, Ratings.DEFAULT_MIN_COUNT));
+    }
+
+    /**
+     * RT-02, "one mailbox, one rating", checked only when giving or changing stars. Mailboxes are compared with
+     * {@link AuthRules#mailboxOf} ("+tag" dropped, Gmail dots dropped), in Java:
+     * <ol>
+     *   <li>the rater's mailbox is the author's → {@link Ratings#OWN_CONTENT}, as for one's own content;</li>
+     *   <li>another account of the rater's mailbox already rated this item → {@link Ratings#SAME_MAILBOX}. That
+     *       account counts whatever its status: a locked second account still blocks (its stars come back if it is
+     *       unlocked). A deleted account never matches (its email was replaced).</li>
+     * </ol>
+     * A rater without an email skips both. No extra lock: the item's post row is already locked, so ratings of one
+     * post and of every comment under it run one after another, and the second of two accounts of one mailbox sees
+     * the first one's rating.
+     *
+     * @param otherRaterEmails emails of the item's other raters, read only when the rater has a mailbox
+     */
+    private void checkMailbox(long userId, long authorId, Supplier<List<String>> otherRaterEmails) {
+        String mailbox = AuthRules.mailboxOf(repository.emailOf(userId));
+        if (mailbox == null) {
+            return;
+        }
+        if (mailbox.equals(AuthRules.mailboxOf(repository.emailOf(authorId)))) {
+            throw ApiException.badRequest(Ratings.OWN_CONTENT);
+        }
+        if (otherRaterEmails.get().stream().map(AuthRules::mailboxOf).anyMatch(mailbox::equals)) {
+            throw ApiException.badRequest(Ratings.SAME_MAILBOX);
+        }
+    }
+
+    /**
+     * Right before stars are written, the rater's users row is locked FOR SHARE and read again
+     * ({@link BlogDetailRepository#lockMemberShared}), after the post and comment rows: the order in which the
+     * rating's foreign key would lock it anyway. An Admin lock or "Xóa tài khoản" that already holds the row is waited
+     * for and then seen (MSG18), so "Xóa tài khoản", which deletes the account's ratings after locking that row,
+     * neither leaves a rating behind nor waits for a rating that is waiting for it. A row that cannot be read is left
+     * to the foreign key (accounts are never deleted for good).
+     */
+    private void lockRater(long userId) {
+        Member account = repository.lockMemberShared(userId).orElse(null);
+        if (account != null && (!"USER".equals(account.role()) || !"ACTIVE".equals(account.status()))) {
+            throw new ApiException(HttpStatus.FORBIDDEN, NO_PERMISSION);
+        }
     }
 
     /**

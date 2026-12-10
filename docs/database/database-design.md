@@ -21,7 +21,7 @@
 | 5. Địa điểm và bản đồ | `place_categories`, `category_google_types`, `category_osm_tags`, `places`, `place_history`, `place_closed_reports`, `saved_places`, `place_merges`, `duplicate_dismissals` |
 | 6. Review | `reviews`, `review_media`, `review_likes` |
 | 7. Sự kiện | `events` |
-| 8. Blog | `blog_topics`, `blogs`, `blog_topic_links`, `blog_place_links`, `blog_media`, `blog_likes`, `saved_blogs`, `comments`, `comment_likes`, `featured_snapshots`, `user_interest_topics` (V21) |
+| 8. Blog | `blog_topics`, `blogs`, `blog_topic_links`, `blog_place_links`, `blog_media`, `blog_likes`, `saved_blogs`, `comments`, `comment_likes`, `featured_snapshots`, `user_interest_topics` (V21), `blog_ratings`, `comment_ratings` (V31) |
 | 9. Học tiếng Nhật | `learning_topics`, `phrases`, `phrase_topic_links`, `user_phrase_marks`, `saved_phrases` (V22), `daily_phrases`, `user_daily_quests`, `user_quest_items`, `user_quest_days`, `phrase_answer_log`, `coin_transactions` (V25) (`practice_sentences` bỏ ở V18) |
 | 10. Kiểm duyệt và báo cáo | `reason_options`, `banned_keywords`, `moderation_scans`, `report_cases`, `reports`, `appeals` |
 | 11. Cẩm nang | `guide_stages`, `guide_items`, `user_guide_progress`, `saved_guides` (V20) |
@@ -472,6 +472,22 @@ Thành viên chọn ở trang Tôi hoặc ở nút "Điều chỉnh" của "Dàn
 | user_id | BIGINT | PK, FK → users |
 | created_at | DATETIME | NN |
 
+### `blog_ratings`, `comment_ratings` – "Đánh giá từ cộng đồng" (V31)
+Thành viên chấm 1–5 sao cho bài viết (`blog_ratings`) và cho bình luận, câu trả lời, phản hồi (`comment_ratings`) của người
+khác; mỗi người một lượt cho mỗi nội dung, chấm lại là sửa dòng, "Bỏ đánh giá" là xóa dòng. **Câu hỏi không được chấm**
+(quyết định 10/12/2026). Điểm trung bình không lưu: tính khi đọc, chỉ đếm người chấm đang ACTIVE (tài khoản bị khóa: dòng
+giữ nguyên nhưng không tính). "Xóa tài khoản" xóa các dòng của tài khoản; xóa bài hoặc bình luận thì xóa theo (CASCADE).
+Ứng dụng còn chặn tài khoản cùng hộp thư với tác giả, và chỉ cho một tài khoản của mỗi hộp thư chấm một nội dung.
+Chú thích trong file V31 còn ghi "Đánh giá độ tin cậy", việc chấm câu hỏi và khoảng 1–20: đó là bản 09/12. File đã áp lên
+database chung nên **giữ nguyên**, quy tắc hiện hành ở `docs/contribution/danh-gia-bai-viet-va-binh-luan.md` mục 5.
+
+| Cột | Kiểu | Ràng buộc | Mô tả |
+|---|---|---|---|
+| blog_id / comment_id | BIGINT | PK, FK → blogs / comments (xóa theo) | Nội dung được chấm |
+| user_id | BIGINT | PK, FK → users (xóa theo), có index | Người chấm |
+| stars | TINYINT | NN, CHECK 1–5 | |
+| created_at, updated_at | DATETIME | NN, mặc định lúc ghi | `updated_at` đổi khi chấm lại |
+
 ### `featured_snapshots` – Kết quả xếp hạng Bài nổi bật (hệ thống tự tính)
 Điểm = lượt thích + 2 × bình luận + điểm ưu tiên theo cấp bậc. Tối thiểu 10, mỗi tác giả một bài, lấy top 3.
 
@@ -754,7 +770,7 @@ Nút "Lưu" trên mỗi thẻ ở trang Nhật ngữ; danh sách hiện trong "�
 ### `system_settings` – Cấu hình hệ thống (Admin chỉnh)
 | Cột | Kiểu | Ràng buộc | Mô tả |
 |---|---|---|---|
-| setting_key | VARCHAR(50) | PK | `report_hide_threshold`=5, `false_report_max`=5, `mute_days`=7, `proof_keep_days`=14, `new_account_days`=7, `posts_per_day`=3, `pins_per_day`=2, `videos_per_day`=1, `closed_report_threshold`=5, `removed_keep_days`=30, `log_keep_days`=90, `max_moderators`=3, `password_min_length`=8, `lock_attempts`=5, `lock_minutes`=30, `verify_token_hours`=24, `reset_token_minutes`=30, `featured_top_n`=3, `featured_min_score`=10, `duplicate_warn_radius_m`=200, `merge_suggest_radius_m`=50 |
+| setting_key | VARCHAR(50) | PK | `report_hide_threshold`=5, `false_report_max`=5, `mute_days`=7, `proof_keep_days`=14, `new_account_days`=7, `posts_per_day`=3, `pins_per_day`=2, `videos_per_day`=1, `closed_report_threshold`=5, `removed_keep_days`=30, `log_keep_days`=90, `max_moderators`=3, `password_min_length`=8, `lock_attempts`=5, `lock_minutes`=30, `verify_token_hours`=24, `reset_token_minutes`=30, `featured_top_n`=3, `featured_min_score`=10, `duplicate_warn_radius_m`=200, `merge_suggest_radius_m`=50, `rating_min_count`=3 (V31; số lượt đánh giá tối thiểu để hiện điểm trung bình, Admin đổi trong 3–20) |
 | setting_value | VARCHAR(255) | NN | (`key` và `value` là từ khóa của MySQL nên phải đổi tên) |
 | updated_by | BIGINT | FK → users | |
 | updated_at | DATETIME | NN | |

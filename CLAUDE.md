@@ -632,6 +632,37 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   keyword and link checks as a new one; sets `is_edited`, keeps likes and the best-answer mark, no notification;
   edited in place on the page with "Lưu"/"Hủy", Enter saves, Escape cancels). Page: `/blog/{id}` (file
   `pages/blog-detail.html`).
+- "Đánh giá từ cộng đồng" (user decision 09/12/2026, analysis `docs/contribution/danh-gia-bai-viet-va-binh-luan.md`;
+  review and Phase 1 of 10/12/2026 in `docs/contribution/ra-soat-danh-gia-cong-dong.md`; `feature/blog/Ratings`, V31
+  `blog_ratings`, `comment_ratings`): what Members think of a content, never a verification (the post's block says so
+  in one line; never "độ tin cậy" or a "verified" icon). Members (USER, ACTIVE; staff MSG18, guests 401) give 1–5 stars
+  to published posts, comments, answers and replies of others by active authors. **Questions are not rated** (user
+  decision 10/12/2026: no `/api/questions/{id}/rating`, no `rating` on question cards, null on the question page, no
+  "Đánh giá cao" on Hỏi-Đáp, `sort=RATING` there reads as NEWEST); their answers, comments and replies are.
+  `PUT|DELETE /api/blogs|comments/{id}/rating` `{stars}` → `rating` {average, count, level HIGH ≥ 4.0 | MEDIUM |
+  LOW < 3.0 on the rounded average, needed, mine, distribution}. Checks in order: member → `stars` a JSON whole number
+  1–5 (`Ratings.parseStars`: `4.5`, `5.0`, `"4"`, `true`, null or no body → 400 "Hãy chọn từ 1 đến 5 sao.") → item
+  shown, post row locked then comment row like a like (else, or a question id, 404) → own content, or (giving or
+  changing only) an account of the author's mailbox (`AuthRules.mailboxOf`: "+tag" dropped, Gmail dots too) → 400
+  "Bạn không thể đánh giá nội dung của chính mình." → another account of the rater's mailbox already rated the item (a
+  locked one too) → 400 "Một tài khoản khác dùng cùng hộp thư với bạn đã đánh giá nội dung này." → the rater's users row
+  FOR SHARE (re-checked, so a rating racing "Xóa tài khoản" waits and is refused) → upsert. Removing is never refused by
+  the mailbox rules. Read on every request over raters whose account is ACTIVE (a locked rater drops out, unlocking
+  brings the stars back); "Xóa tài khoản" deletes the account's rating rows. The average (one decimal) shows only from
+  `rating_min_count` ratings (Admin, default 3, 3–20 so the bars never show one person's stars; a stored 1–2 reads as
+  3); `distribution` only on the post page while shown. `rating` is on the Blog cards, the Home's and /for-you's posts,
+  the post page and each comment (null on a placeholder, which loses its ratings). Blog `sort=RATING` ("Đánh giá cao",
+  with a line saying few ratings count near the middle) = (sum + 9) / (count + 3), then count, then newest. Anonymous:
+  nobody, staff included, sees who rated. No points, notifications, comment order, featured score, `edited_at` or
+  Moderator queue from stars yet (Phases 2–4 of the review, "cần chốt"). Page: `lib/rating.js` (block "Đánh giá từ cộng
+  đồng" with the disclaimer, bars and a neutral warning for a LOW post; three sets of star meanings: post, answer,
+  comment/reply; the post cards' score in the top right corner beside "…" (`ratingScore`, user request 10/12/2026:
+  "★ 4,3" over "12 lượt", green / amber / red by level, opens `/blog/{id}#rating`; no stars in the counts line any more;
+  `blog-detail.js` scrolls to `#rating` once drawn); the comment's "Đánh giá" row; after 1–2 stars a "Báo cáo" hint opening the item's
+  report dialog; `createLatestGate`: one rating request per item, its stars and "Bỏ đánh giá" `aria-disabled` meanwhile,
+  only the newest answer drawn); `ui.js showPressed` keeps a pressed `.seg` button in view on phones. Tests:
+  `RatingFlowTest`, `RatingRulesFlowTest`, `RatingRaceFlowTest` (all on `asvsj_rating_test_20261209`), `RatingsTest`,
+  `AuthRulesMailboxOfTest`, `src/test/js/rating.test.mjs`.
 - `blog-detail.js` keeps what is typed in the comment/answer box and each reply box across redraws (likes, map, reply
   or edit boxes, deletes); a sent box is emptied, "Hủy" on a reply drops that reply only, an open reply box stays open.
   A comment like is stored in the post data. "Sửa" on a post shows only for PUBLISHED, PROCESSING, REJECTED. A 401 on a
@@ -1444,6 +1475,13 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
 ## Working notes
 - `spring.flyway.out-of-order=true`: migrations are written on several branches at once (V9 here while the HandBook
   branch has V7/V8), so a database that already ran a higher version still applies a lower one merged later.
+  Two branches once both wrote a V26 (`V26__faq_answers_and_skipped_suggestions.sql` and the banned keywords'
+  collation): Flyway refuses two files of one version, so the team renamed the collation file to
+  `V28__banned_keywords_accent_sensitive_collation.sql` (PR #59) and the assistant's migration became
+  `V30__assistant.sql` (09/12/2026). A database whose history row 26 is the collation file (description "banned
+  keywords accent sensitive collation") fails validation at 26: relabel that row to version 28 / the V28 script (same
+  checksum 283579940), then migrate; V26 creates its tables only `IF NOT EXISTS`. Never use Flyway `repair` for it (it
+  would mark the FAQ file as applied). The shared database was fixed so on 09/12/2026 and is at V31 (next file: V32).
 - `application.properties` points at the shared server MySQL (103.140.249.78/asvsj, also read by senpaioi.com) with
   `spring.flyway.enabled=false`: a merged migration is not applied there by itself. Until it is, every page reading
   the new table answers 500 (V22 `saved_phrases` missing broke Tôi, "Đã lưu" and "Nhật ngữ" on 11/13). After merging

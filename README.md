@@ -60,6 +60,10 @@ Cùng lúc đó app nạp dữ liệu mẫu từ prototype (địa điểm, revi
   **Không sửa file migration đã push**: Flyway sẽ báo lỗi checksum trên máy những người đã chạy file đó.
 - Pull code của người khác về rồi chạy app, Flyway tự chạy các file còn thiếu. Không cần nhắn lệnh SQL cho nhau.
 - Nếu hai người cùng tạo `V2__...`, người merge sau đổi số file của mình thành `V3__...`.
+- `application.properties` đang trỏ cả nhóm vào **MySQL chung** (103.140.249.78/asvsj) với
+  `spring.flyway.enabled=false`, nên Flyway **không** tự chạy ở đó: sau khi merge một file migration mới, một người áp
+  nó lên database chung bằng Flyway (đúng file đó, bật out-of-order), không chạy SQL bằng tay. Từ 09/12/2026 database
+  chung ở **V31**; file mới dùng từ **V32**.
 - Database trên máy chỉ để code thử. Bản deploy dùng một MySQL chung trên cloud, cấu hình qua biến môi
   trường `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`.
 
