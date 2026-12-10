@@ -61,8 +61,8 @@ export async function enablePush() {
     if (permission !== "granted") {
         return permission === "denied" ? "denied" : "off";
     }
-    await navigator.serviceWorker.register(WORKER, { scope: "/" });
-    const registration = await navigator.serviceWorker.ready;
+    // Not serviceWorker.ready: that is the worker of this page, and /emergency has a worker of its own (no push)
+    const registration = await whenActive(await navigator.serviceWorker.register(WORKER, { scope: "/" }));
     const { publicKey } = await apiClient.pushPublicKey();
     const serverKey = fromBase64Url(publicKey);
 
@@ -97,6 +97,31 @@ export async function disablePush() {
         await subscription.unsubscribe().catch(() => false);
     }
     return Notification.permission === "denied" ? "denied" : "off";
+}
+
+/** The registration once it has an active worker (a subscription needs one); a worker that fails rejects. */
+function whenActive(registration) {
+    if (registration.active) {
+        return Promise.resolve(registration);
+    }
+    const worker = registration.installing || registration.waiting;
+    if (!worker) {
+        return Promise.reject(new Error("The service worker is not installed."));
+    }
+    return new Promise((resolve, reject) => {
+        const check = () => {
+            if (worker.state === "activated" || worker.state === "redundant") {
+                worker.removeEventListener("statechange", check);
+                if (worker.state === "activated") {
+                    resolve(registration);
+                } else {
+                    reject(new Error("The service worker could not be installed."));
+                }
+            }
+        };
+        worker.addEventListener("statechange", check);
+        check();
+    });
 }
 
 function fromBase64Url(text) {

@@ -5,6 +5,7 @@
 // No DOM here, so node --test can check it (src/test/js/qa-state.test.mjs).
 
 export const STATUSES = ["ALL", "UNANSWERED", "UNSOLVED", "SOLVED"];
+// Questions are not rated, so there is no "Đánh giá cao" order: an old ?sort=RATING reads as the default, NEWEST
 export const SORTS = ["NEWEST", "LIKES", "ANSWERS"];
 export const TABS = ["community", "faq"];
 export const Q_MAX = 100;

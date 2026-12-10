@@ -65,6 +65,13 @@
             <artifactId>core</artifactId>
             <version>3.5.3</version>
         </dependency>
+        <!-- "Trợ lý Senpai": in-memory vector (HNSW) + keyword (BM25) index of the knowledge base (Apache-2.0, embedded,
+             no server). 9.x because Lucene 10 needs Java 21: see feature/assistant/knowledge -->
+        <dependency>
+            <groupId>org.apache.lucene</groupId>
+            <artifactId>lucene-core</artifactId>
+            <version>9.12.3</version>
+        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>

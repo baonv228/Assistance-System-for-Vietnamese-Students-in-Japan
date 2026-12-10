@@ -166,6 +166,9 @@ public class QaController {
         return ApiResponse.ok("OK", actionService.likeBlog(me, KIND, id, false));
     }
 
+    // No "/{id}/rating": questions are not rated (user decision RT-05); their answers and replies are, through the
+    // shared /api/comments/{id}/rating of BlogDetailController
+
     @PostMapping("/{id:\\d+}/save")
     public ApiResponse<SaveState> save(@PathVariable long id, @AuthenticationPrincipal AppUserPrincipal me) {
         return ApiResponse.ok("Đã lưu câu hỏi.", actionService.saveBlog(me, KIND, id, true));

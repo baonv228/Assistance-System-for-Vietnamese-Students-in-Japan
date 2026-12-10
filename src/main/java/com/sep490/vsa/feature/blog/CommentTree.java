@@ -3,6 +3,7 @@ package com.sep490.vsa.feature.blog;
 import com.sep490.vsa.feature.blog.BlogDetailDtos.Author;
 import com.sep490.vsa.feature.blog.BlogDetailDtos.CommentNode;
 import com.sep490.vsa.feature.blog.BlogDetailRepository.CommentRow;
+import com.sep490.vsa.feature.blog.BlogDtos.Rating;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -38,6 +39,13 @@ final class CommentTree {
      */
     static List<CommentNode> build(List<CommentRow> rows, Long viewerId, Long bestCommentId, boolean question,
                                    int senpaiMinPoints, Set<Long> likedByViewer, Function<CommentRow, Author> author) {
+        return build(rows, viewerId, bestCommentId, question, senpaiMinPoints, likedByViewer, author, r -> null);
+    }
+
+    /** @param rating the stars given to a shown comment ({@link Ratings}); placeholders get none */
+    static List<CommentNode> build(List<CommentRow> rows, Long viewerId, Long bestCommentId, boolean question,
+                                   int senpaiMinPoints, Set<Long> likedByViewer, Function<CommentRow, Author> author,
+                                   Function<CommentRow, Rating> rating) {
         Map<Long, List<CommentRow>> children = new HashMap<>();
         List<CommentRow> roots = new ArrayList<>();
         Map<Long, Long> shownUnder = shownParents(rows);
@@ -56,7 +64,7 @@ final class CommentTree {
                 .thenComparing(r -> question && r.authorPoints() >= senpaiMinPoints ? 0 : 1)
                 .thenComparing(oldestFirst);
 
-        Builder builder = new Builder(children, viewerId, bestCommentId, likedByViewer, author, oldestFirst);
+        Builder builder = new Builder(children, viewerId, bestCommentId, likedByViewer, author, rating, oldestFirst);
         return roots.stream().sorted(topOrder).map(builder::node).filter(n -> n != null).toList();
     }
 
@@ -106,7 +114,8 @@ final class CommentTree {
     }
 
     private record Builder(Map<Long, List<CommentRow>> children, Long viewerId, Long bestCommentId,
-                           Set<Long> liked, Function<CommentRow, Author> author, Comparator<CommentRow> order) {
+                           Set<Long> liked, Function<CommentRow, Author> author,
+                           Function<CommentRow, Rating> rating, Comparator<CommentRow> order) {
 
         /** The node, or null when neither the comment nor any reply below it is visible. */
         CommentNode node(CommentRow r) {
@@ -119,10 +128,11 @@ final class CommentTree {
             boolean mine = viewerId != null && viewerId.equals(r.authorId());
             if (!shown) {
                 return new CommentNode(r.id(), r.parentId(), null, "", false, true, false, false, false, 0,
-                        r.createdAt(), replies);
+                        r.createdAt(), replies, null);
             }
             return new CommentNode(r.id(), r.parentId(), author.apply(r), r.content(), r.edited(), false,
-                    r.id().equals(bestCommentId), mine, liked.contains(r.id()), r.likeCount(), r.createdAt(), replies);
+                    r.id().equals(bestCommentId), mine, liked.contains(r.id()), r.likeCount(), r.createdAt(), replies,
+                    rating.apply(r));
         }
     }
 }

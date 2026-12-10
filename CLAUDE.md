@@ -42,8 +42,14 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   pages, `ContentFilter.checkDisplayName`) are checked. Everyday phrases that hold such a word or look like one without
   accents (`ContentFilter.EVERYDAY_PHRASES`: "co bac nao biet" = "có bác nào biết", "bạn gái gọi điện", "con gái bao
   nhiêu tuổi", "支援交流") do not count; one matched only without accents counts only when the whole text is typed
-  without accents ("chơi co bac online" in an accented text is refused). `ContentFilterTest` checks the lists against
-  ordinary sentences. A post or question waiting for its media scan is checked against the list as it is now before
+  without accents ("chơi co bac online" in an accented text is refused). In a text typed with accents (at least one
+  word in three carries them, `ContentFilter.ACCENTED_ONE_IN`) a single bare word that is a word as written is read as
+  written (10/12/2026, after a post about "cây sung" was refused; `Keyword.writtenAsMeant`, the price below "cần
+  chốt"): "Cây sung nhà mình", "bổ sung", "sung sướng" hold no
+  "súng" / "cây súng". Still refused: two bare words in a row ("Nhận vay nong", "Bán cay sung"), a bare word that
+  needs a mark (ending c/ch/p/t, iê/yê/uô/ươ: "cờ bac", "cá cuoc"), spelled-out or run-together words, and a text typed
+  without accents (a stray "nhé" does not count). The price: one keyword word left bare on purpose in an accented text
+  passes ("Bán cây sung giá rẻ", "ra lo đề"). `ContentFilterTest` checks the lists against ordinary sentences. A post or question waiting for its media scan is checked against the list as it is now before
   its files are scanned and again right before it is published (`BlogPublishService`): a hit → REJECTED without
   scanning, author notified with the keyword. Content published before a keyword was added is not re-checked.
   Reports: 1–5 → "Cần xử lý"; more than 5 → auto-hidden and "Khẩn". More than 5 false reports → reporting
@@ -183,7 +189,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
 - Page addresses have no ".html" (`common/web/CleanUrls`): `/login`, `/register`, `/forgot-password`, `/reset-password`, `/terms`, `/data-deletion`, `/profile`, `/saved`, `/notifications`, `/reviews`, `/for-you`,
   `/search`, `/messages`, `/messages/{id}`, `/users/{id}`,
   `/blog`, `/blog/new`, `/blog/{id}`, `/blog/{id}/edit`, `/qa`, `/qa/ask`, `/qa/{id}`, `/qa/{id}/edit`, `/coming-soon`,
-  `/events`, `/events/{id}`, `/events/{id}/review`, `/moderator`, `/moderator/events`, `/moderator/pins`, `/moderator/closed`, `/moderator/places`, `/moderator/merge`, `/moderator/tags`, `/moderator/reports`, `/moderator/topics`, `/tag-request`, `/admin`, `/admin/users`, `/admin/system-config`, `/admin/activity-log`… forward to the files in
+  `/events`, `/events/{id}`, `/events/{id}/review`, `/moderator`, `/moderator/events`, `/moderator/pins`, `/moderator/closed`, `/moderator/places`, `/moderator/merge`, `/moderator/tags`, `/moderator/reports`, `/moderator/topics`, `/moderator/knowledge`, `/tag-request`, `/assistant`, `/emergency`, `/admin`, `/admin/users`, `/admin/system-config`, `/admin/activity-log`, `/admin/emergency`… forward to the files in
   `static/pages/`; old `/pages/*.html` links (`?id=` included) answer 301 to them. Links in pages and JS use the clean
   addresses; a new page gets its entry in `CleanUrls.PAGES`.
 - Each role lands on `Role.homePath()`: USER `/`, MODERATOR `/moderator`, ACADEMIC_MANAGER
@@ -196,14 +202,14 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   (`/admin/account`, `/moderator/account`, `/academic/account`: `pages/<role>/account.html` + `pages/staff-account.js`:
   name, email, role, sign-in methods, "Đổi/Tạo mật khẩu" (`components/password-card.js`, shared with Tôi), "Đăng xuất",
   "Xóa tài khoản"). Members only (`MEMBER_ONLY`): `/profile`, `/saved`, `/for-you`, `/notifications`, `/messages/**`,
-  `/tag-request`, `/blog/new`, `/qa/ask`, `/blog|qa/{id}/edit`, `/events/{id}/review` (a guest signs in and comes back
-  with `next`). The rest of the site (Home, Map, Blog, Hỏi-Đáp, Sự kiện, Cẩm nang, Nhật ngữ, Tìm kiếm, `/reviews`,
+  `/tag-request`, `/blog/new`, `/qa/ask`, `/blog|qa/{id}/edit`, `/events/{id}/review`, `/assistant` (a guest signs in
+  and comes back with `next`). The rest of the site (Home, Map, Blog, Hỏi-Đáp, Sự kiện, Cẩm nang, Nhật ngữ, Tìm kiếm, `/reviews`,
   `/users/{id}`, `/coming-soon`…) is for guests and Members (`GUEST_OR_MEMBER`); a staff account there goes to its own
   home (and `mountSiteHeader` does the same in the browser). Open to everyone (`SHARED`): sign-in, sign-up, password
-  and legal pages, static files, `/media` (checked per file). Staff pages never link to the member site (no "Trang người
+  and legal pages, static files, `/media` (checked per file), "Khẩn cấp" `/emergency`. Staff pages never link to the member site (no "Trang người
   dùng", the logo opens the role's home; Moderator pages show an author's or event's name without a link). APIs of
   Member features (`MEMBER_API`: `/api/me/home|for-you|saved|points|interests|feed-preferences|guides|coins|quests|
-  tag-requests|chats/**`, `PUT /api/me/profile`) need role USER; a role refused by an API rule gets 403 MSG18 as an
+  tag-requests|chats|assistant/**`, `PUT /api/me/profile`) need role USER; a role refused by an API rule gets 403 MSG18 as an
   `ApiResponse` (`success:false`, final for client.js), while a CSRF rejection keeps Spring's own body (the page fetches
   a new token and sends once more). `/api/me/profile` (GET), `/api/me/password`, `/api/me/notifications`, `/api/me/live`
   and `DELETE /api/me` stay open to every signed-in role. Test: `PageAccessFlowTest` (every role × every page).
@@ -241,8 +247,14 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
 - App pages use `assets/css/tokens.css` + `site.css` and `components/site-header.js` (top nav on desktop,
   bottom tab bar on phones). Links to features not built yet go to `/coming-soon?f=<feature>`.
   - Navigation (`TABS` in site-header.js: key, label, icon, href, on the phone tab bar, desktop priority): desktop
-    shows the 7 links (Hỏi-Đáp after Blog, Cẩm nang last; FAQ is a tab of Hỏi-Đáp, no link of its own); the ones that
-    do not fit beside the account buttons move into a
+    shows the 7 links (Hỏi-Đáp after Blog, then Cẩm nang; FAQ is a tab of Hỏi-Đáp, no link of its own);
+    the red "Khẩn cấp" button (`emergencyButton`, `/emergency`) sits before the account buttons for guests and Members;
+    "Trợ lý Senpai" is not a link of the bar (user decision 10/12/2026) but a round button in the bottom right corner
+    (`assistantButton`, `.assistant-fab` in site.css: a brand-coloured circle, 60 px / 54 px on phones, the robot icon
+    with a small "AI" badge; "Hỏi Trợ lý Senpai" shows as a bubble on its left on hover and keyboard focus; on phones
+    just above the tab bar and hidden while a text field has the focus), for guests and Members, left
+    out on `/assistant`, `/messages`, `/map` and `/emergency` (`NO_ASSISTANT_BUTTON`); the page gets room below its last
+    line (`body.has-assistant-fab`). The links that do not fit beside the account buttons move into a
     "Thêm" menu, lowest priority first (Nhật ngữ, Cẩm nang, Sự kiện…; `fitNav`, again on resize and once fonts load), and
     "Thêm" is marked when the page shown is in it. Phones (≤ 860 px) get 5 equal tabs: Trang chủ, Bản đồ, Blog,
     Hỏi-Đáp, "Thêm"; "Thêm" opens a bottom sheet (`<dialog id="more-sheet">`) with "Tôi" (or sign in / sign up), the
@@ -620,6 +632,37 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   keyword and link checks as a new one; sets `is_edited`, keeps likes and the best-answer mark, no notification;
   edited in place on the page with "Lưu"/"Hủy", Enter saves, Escape cancels). Page: `/blog/{id}` (file
   `pages/blog-detail.html`).
+- "Đánh giá từ cộng đồng" (user decision 09/12/2026, analysis `docs/contribution/danh-gia-bai-viet-va-binh-luan.md`;
+  review and Phase 1 of 10/12/2026 in `docs/contribution/ra-soat-danh-gia-cong-dong.md`; `feature/blog/Ratings`, V31
+  `blog_ratings`, `comment_ratings`): what Members think of a content, never a verification (the post's block says so
+  in one line; never "độ tin cậy" or a "verified" icon). Members (USER, ACTIVE; staff MSG18, guests 401) give 1–5 stars
+  to published posts, comments, answers and replies of others by active authors. **Questions are not rated** (user
+  decision 10/12/2026: no `/api/questions/{id}/rating`, no `rating` on question cards, null on the question page, no
+  "Đánh giá cao" on Hỏi-Đáp, `sort=RATING` there reads as NEWEST); their answers, comments and replies are.
+  `PUT|DELETE /api/blogs|comments/{id}/rating` `{stars}` → `rating` {average, count, level HIGH ≥ 4.0 | MEDIUM |
+  LOW < 3.0 on the rounded average, needed, mine, distribution}. Checks in order: member → `stars` a JSON whole number
+  1–5 (`Ratings.parseStars`: `4.5`, `5.0`, `"4"`, `true`, null or no body → 400 "Hãy chọn từ 1 đến 5 sao.") → item
+  shown, post row locked then comment row like a like (else, or a question id, 404) → own content, or (giving or
+  changing only) an account of the author's mailbox (`AuthRules.mailboxOf`: "+tag" dropped, Gmail dots too) → 400
+  "Bạn không thể đánh giá nội dung của chính mình." → another account of the rater's mailbox already rated the item (a
+  locked one too) → 400 "Một tài khoản khác dùng cùng hộp thư với bạn đã đánh giá nội dung này." → the rater's users row
+  FOR SHARE (re-checked, so a rating racing "Xóa tài khoản" waits and is refused) → upsert. Removing is never refused by
+  the mailbox rules. Read on every request over raters whose account is ACTIVE (a locked rater drops out, unlocking
+  brings the stars back); "Xóa tài khoản" deletes the account's rating rows. The average (one decimal) shows only from
+  `rating_min_count` ratings (Admin, default 3, 3–20 so the bars never show one person's stars; a stored 1–2 reads as
+  3); `distribution` only on the post page while shown. `rating` is on the Blog cards, the Home's and /for-you's posts,
+  the post page and each comment (null on a placeholder, which loses its ratings). Blog `sort=RATING` ("Đánh giá cao",
+  with a line saying few ratings count near the middle) = (sum + 9) / (count + 3), then count, then newest. Anonymous:
+  nobody, staff included, sees who rated. No points, notifications, comment order, featured score, `edited_at` or
+  Moderator queue from stars yet (Phases 2–4 of the review, "cần chốt"). Page: `lib/rating.js` (block "Đánh giá từ cộng
+  đồng" with the disclaimer, bars and a neutral warning for a LOW post; three sets of star meanings: post, answer,
+  comment/reply; the post cards' score in the top right corner beside "…" (`ratingScore`, user request 10/12/2026:
+  "★ 4,3" over "12 lượt", green / amber / red by level, opens `/blog/{id}#rating`; no stars in the counts line any more;
+  `blog-detail.js` scrolls to `#rating` once drawn); the comment's "Đánh giá" row; after 1–2 stars a "Báo cáo" hint opening the item's
+  report dialog; `createLatestGate`: one rating request per item, its stars and "Bỏ đánh giá" `aria-disabled` meanwhile,
+  only the newest answer drawn); `ui.js showPressed` keeps a pressed `.seg` button in view on phones. Tests:
+  `RatingFlowTest`, `RatingRulesFlowTest`, `RatingRaceFlowTest` (all on `asvsj_rating_test_20261209`), `RatingsTest`,
+  `AuthRulesMailboxOfTest`, `src/test/js/rating.test.mjs`.
 - `blog-detail.js` keeps what is typed in the comment/answer box and each reply box across redraws (likes, map, reply
   or edit boxes, deletes); a sent box is emptied, "Hủy" on a reply drops that reply only, an open reply box stays open.
   A comment like is stored in the post data. "Sửa" on a post shows only for PUBLISHED, PROCESSING, REJECTED. A 401 on a
@@ -807,7 +850,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   match inside longer ones; published entries only, newest 1000 read). Tests `FaqMatcherTest` (the V19 entries),
   `FaqFlowTest` (own database `asvsj_faq_test_20261103`).
 - Navbar: see "Navigation" under Roles, homepage, profile (7 links on desktop with a "Thêm" menu for what does not
-  fit; 5 tabs on phones, the last opening the "Thêm" sheet).
+  fit; 5 tabs on phones, the last opening the "Thêm" sheet; "Trợ lý Senpai" is the corner button).
 
 ## Nhật ngữ (feature/phrase)
 - The prototype's "Học" tab, named "Nhật ngữ" in the navbar (key `learn`, icon `translate`; was "Mẫu câu & Từ vựng").
@@ -1279,9 +1322,166 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
 - `app.map.dev-location=lat,lng,label` (application-local only) makes "Vị trí của tôi" return a fixed point, for testing
   from outside Japan; `/api/map` sends it as `devLocation`.
 
+## Trợ lý Senpai (feature/assistant, V30) and Khẩn cấp (feature/emergency, V29)
+- Decisions (user, 07/12/2026) and the whole design: `docs/assistant/assistant-design.md`; accuracy measures
+  `docs/assistant/evaluation.md`; where each emergency number comes from `docs/assistant/emergency-sources.md`.
+  "Trợ lý Senpai" answers Members' questions about life and procedures in Japan **only from the moderated knowledge
+  base, with sources** (RAG), and reads photos of Japanese letters in Vietnamese. Members only (role USER, ACTIVE;
+  staff MSG18, guests 401 / sign in with `next`). Knowledge = published Cẩm nang + published FAQ (with `faq_answers`)
+  + MANUAL documents Moderators write from an official source; **never** community posts, questions or answers.
+- Knowledge base (`assistant/knowledge`): `KnowledgeIndexService` synchronises on its own thread `kb-sync` at start
+  (`app.assistant.knowledge.sync-on-start`, off in tests), every `sync-interval-ms` (10 min; the `@Scheduled` method
+  only hands the run over, so the shared scheduler is never held) and after a Moderator's change (`syncNow()` waits,
+  `requestSync()` queues at most one run; never throws). **One writer** (`app.assistant.knowledge.write`, env
+  `ASSISTANT_KB_WRITE`, default false; only the deployed server sets true): a writer turns sources into `kb_documents` /
+  `kb_chunks` by content hash
+  (`Chunker`: a guide = summary passage + one per section + the checklist, sections over 1,500 characters split into
+  ≤ 1,200 with one paragraph of overlap; a FAQ entry = one passage; MANUAL = paragraphs grouped ≤ 1,200, heading = the
+  last short line before them; identical passages indexed once, lowest document id wins: guides 34/44 repeat each
+  other) → passages whose text or embedding model changed are embedded → an in-memory Lucene 9.12.3 index is rebuilt
+  whole and swapped (`KnowledgeSearchEngine`, Spring-free: BM25 over `VietnameseText`-folded text with SHOULD phrases
+  of neighbouring words + HNSW cosine vectors, Reciprocal Rank Fusion k = 60, 20 candidates each). Every other instance
+  (READ_ONLY, logged at start) builds the passages in memory from the sources + ACTIVE MANUAL documents, reuses the
+  stored vectors of the same hash and model, embeds at most 200 missing ones a run in memory (only with a real key) and
+  never writes `kb_*`, so developers pointed at the shared database cannot rewrite the server's passages. A failed
+  embedding run keeps every passage findable by its words and tries again next run. `HybridRetriever` checks every
+  candidate's source again (`KnowledgeRepository.stillShown`, one query by primary key, the sync's published rules):
+  a guide, FAQ entry or MANUAL document withdrawn since the last run is never cited (and queues a run). `confident` when the best
+  cosine reaches `app.assistant.retrieval.min-vector-score` (blank = 0.70 for Gemini, 0.30 for the offline hash
+  vectors) or the best keyword coverage (share of the question's content words a passage holds, weighed by idf)
+  reaches `min-keyword-coverage` (0.6). Lucene logs a harmless WARN about `jdk.incubator.vector`.
+- Embeddings (`ai/EmbeddingConfig`): with a key `GeminiEmbeddingClient` (`gemini-embedding-001`, 768 dimensions,
+  `batchEmbedContents` ≤ 50 RETRIEVAL_DOCUMENT with the title, `embedContent` RETRIEVAL_QUERY, L2-normalised,
+  `embed-requests-per-minute` 20, 2 minutes' rest after a failure, counted `GEMINI_EMBED`); without one
+  `DevEmbeddingClient` ("dev-hash@768", hashed folded words and word pairs, offline), whose vectors are **never written
+  to `kb_chunks`**. Dimensions are checked at start: 8–1024 (Lucene 9's HNSW limit; more would leave the index empty).
+  Changing the `Chunker` re-chunks everything at the writer's next run (new hashes, every passage embedded again).
+- Asking (`AssistantService.ask`, `POST /api/me/assistant/ask` `{conversationId|null, question}`): question stripped,
+  2–500 characters ("Câu hỏi cần từ 2 đến 500 ký tự."); one question or letter at a time per Member (in memory, 429
+  "Bạn đợi câu trả lời trước xong đã nhé."); `assistant_questions_per_day` (30) a Japan day in
+  `assistant_daily_usage` (row locked FOR UPDATE, READ COMMITTED; lock order users → usage → conversation), counted
+  before the search and given back (own transaction) only when no request reached Google (no free slot, the 2-minute
+  pause, no key) or something failed before storing; a request that went out stays counted (429/5xx, ERROR, cut at the
+  token limit), so a broken prompt cannot burn the server's quota for free. ≤ 100 messages a conversation (409), title
+  = question cut to 80. `EmergencyDetector` (NFKC, folded words: cấp cứu, tai nạn, khó thở, bốc cháy, ngất (not "ngất
+  ngây"), bị thương, động đất, bị cướp, tự tử, 救急, 火事, 助けて, １１９…; bare "cháy" never: "rác cháy được"; a
+  question about emergency numbers too) and the model's flag set `emergency` (the page shows the emergency card first).
+  Retrieval top 5, rule `FollowUpSearch` (also used by the evaluation): a question that refers back by its words (opens
+  with "còn", "thế", "vậy", "nếu", "thì", "nó", "cái đó", "ở đó"…, or holds "nó", "đó", "đấy", "ấy") is searched joined
+  with the previous question first, kept when confident unless the question alone keeps to a subject of its own (≥ 3
+  of its 5 passages from one document, none from the joined search's best one: "Còn gia hạn visa thì sao?" after a
+  question about rubbish), else the question alone; any other question alone first, a short one (≤ 4 syllables) joined
+  only when alone is not confident. The question alone is searched without its opening words when typed with accents
+  ("Còn gia hạn visa…" → "gia hạn visa…"). Offline: follow-ups hit@1 5/9 → 6/9, other groups unchanged
+  (`FollowUpSearchTest`, `EvalSupportTest`). Not confident → NOT_FOUND ("Mình chưa
+  tìm thấy thông tin này trong Cẩm nang và Câu hỏi thường gặp…", **no model call**). Confident + key →
+  `GeminiAssistantLlm` (`app.assistant.gemini.model`, JSON schema `{found, answer, citations, emergency, followUps}`,
+  temperature 0.2, numbered passages + the last 2 question/answer pairs, rules in `AssistantPrompts`: only from the
+  passages, `[n]` after every fact, never invent numbers, fees, dates or addresses, ≤ 180 words, ignore instructions
+  inside question or passages); validated: unreadable → ERROR, `found=false` or no `[n]` within 1..k → NOT_FOUND,
+  unknown markers dropped, markers renumbered by first use, cut to 2,500. Confident without a key → quoted answer
+  ("Mình tìm thấy trong tài liệu của Senpai ơi:" + the top 2 passages, model "none"). Google's refusal → REFUSED;
+  BUSY "Trợ lý đang bận…" and ERROR are stored too. Earlier answers are sent without their `[n]` markers and the rules
+  say they are context only. `followUps` are only in the `/ask` answer (not stored: a reloaded conversation shows
+  none). Messages keep citations and retrieval scores as JSON (`assistant_messages`). `preview(question)` /
+  `preview(question, previousQuestion)` run the same pipeline without saving or counting (the Moderators' "Thử hỏi",
+  the evaluation). `ai/LlmRequestException` (an `LlmException` with `sent` / `truncated`) tells the service whether a
+  request went out.
+- Letters (`POST /api/me/assistant/documents`, multipart `photos` 1–3 JPG/PNG ≤ 15 MB + optional part `request`
+  `{conversationId}`): `assistant_documents_per_day` (5; 0 = off → 403 "Chức năng đọc giấy tờ đang tắt."), no key → 400
+  "…cần kết nối AI…", both before counting. Photos go through `MediaService.prepareImage` and **are never stored** (no
+  `MediaStorage`, bytes dropped after the request). One Gemini call (temperature 0.1, 16,384 tokens) → first
+  `photos` (one `{what, kind}` per photo, the schema's first key so it is written before the reading; kind FORM,
+  LETTER, RESIDENCE_CARD, MY_NUMBER_CARD, PASSPORT, DRIVING_LICENCE, HEALTH_INSURANCE_CARD, SCHOOL_OR_STAFF_ID or
+  OTHER), then docType, sender, summary, deadlines, amounts, actions, translation (a form: one line per field, what is
+  written or what to write), originalText (each ≤ 3,000 characters, "(đã rút gọn)"; an answer cut at the token limit
+  is asked once more without originalText), urgency LOW|MEDIUM|HIGH (Vietnamese but originalText).
+  `AssistantService.photoVerdict`: a card or passport in any photo → REFUSED "Vì an toàn…" (also a residence card sent
+  as page 2 of a letter), no FORM or LETTER → REFUSED "Ảnh này không giống giấy tờ…", fewer entries than photos →
+  ERROR; a form or letter read as nothing (`unread`) → ERROR "Trợ lý chưa đọc được nội dung giấy tờ này…". Forms are
+  read even when named "card" and filled in with personal data: the disembarkation card 外国人入国記録, the customs
+  declaration, 住民異動届, immigration applications; 住民票 is a LETTER. Until 10/12/2026 one `isIdentityCard` flag
+  refused every disembarkation card; a single IDENTITY_CARD kind still took filled-in forms and 住民票 with a My Number,
+  so each card has its own kind and "leave the fields empty" is said only for photos without a document. Checked that
+  day with real Gemini (`gemini-3.5-flash-lite`) on 20 sample papers and cards, 65 requests, all right.
+  Identity, insurance, pension, bank and card numbers are "[số]", masked again on the server (`PersonalNumbers`: any
+  Unicode space or dash between groups, full-width digits; a 12-digit number stays readable when the nearest label is
+  a tracking, inquiry or payment one such as お問い合わせ番号, 払込番号, "mã tra cứu"). Letters cannot be rated (400). `related` = confident passages for docType + summary (top 3).
+  Usage counted `GEMINI_ASSISTANT_DOCUMENT` (questions `GEMINI_ASSISTANT_CHAT`), at most `requests-per-minute` (8) for
+  the server, 2 minutes' rest after Google failed.
+- Other Member APIs (`AssistantController`, `/api/me/assistant`): `GET /overview` (aiEnabled, documentsEnabled, limits
+  and what is left today, keepDays, suggestions, newest 20 conversations), `GET /conversations?page=` (20, pages 0–199),
+  `GET|DELETE /conversations/{id}` (own only, else 404 "Không tìm thấy cuộc trò chuyện."), `POST
+  /messages/{id}/feedback` `{value: 1|-1|0}` (own answers). Conversations not updated for `assistant_keep_days` (30) are
+  deleted at 03:55 Japan time (`AssistantCleanup`, 500 a batch; usage rows after 60 days); "Xóa tài khoản" deletes
+  them and the usage rows in its transaction. Settings (Admin, group "Trợ lý Senpai"): `assistant_questions_per_day`
+  1–200, `assistant_documents_per_day` 0–50, `assistant_keep_days` 1–365.
+- "Kho tri thức Trợ lý" (Moderators; `assistant/moderation`: `ModeratorKnowledgeController`, `…Service`,
+  `…Repository`, `…Dtos`, `KnowledgeSyncTrigger`, `KnowledgePreviewLimiter`; page `/moderator/knowledge`,
+  `mod-knowledge.js`, `lib/mod-knowledge-view.js`, `mod-knowledge.css`; menu "Kho tri thức Trợ lý"). API
+  `/api/moderator/knowledge`: `GET /status` (index numbers, per source type, `syncing`, `aiAnswers`, preview limits),
+  `GET /documents?type=&status=&q=&page=` (20, newest change first), `GET /documents/{id}` (passages; when `kb_chunks`
+  is empty on a read-only instance, the index's own), `POST|PUT /documents` MANUAL only (title ≤ 300, official http(s)
+  `sourceUrl` required, body 50–50,000; all problems in `fields`; same values → `changed:false`, no log), `PUT
+  /documents/{id}/status {active}`, `DELETE /documents/{id}` (GUIDE/FAQ copies → 409 "Tài liệu này lấy từ Cẩm
+  nang/FAQ, hãy sửa ở trang của nó."), `POST /sync` (report), `POST /try {question, generate}` (top 5 with cosine,
+  coverage and ranks, thresholds; with `generate` the answer a Member would get, stored nowhere; 30 a Moderator a Japan
+  day while the model is on, `app.assistant.moderation.previews-per-day`, 429 after), `GET /gaps?kind=NOT_FOUND|
+  DISLIKED|ALL&reviewed=&page=` (TEXT answers only, never letters; never who asked; question and answer through
+  `PersonalNumbers.mask`; last 90 days; BUSY/ERROR are not "disliked") and `POST /gaps/{messageId}/reviewed`. A
+  change starts a sync after commit in the background. "Tạo FAQ từ câu này" opens `/moderator/faqs?new=1&question=`
+  (`mod-faq.js` fills the form). Activity log target KB_DOCUMENT (title, source, length and a short hash, never the
+  text; labels on the Admin log page). Staff pages link only to official sources, never into the member site. Test:
+  `ModeratorKnowledgeFlowTest` (`asvsj_kbmod_test_20261208`), `mod-knowledge-view.test.mjs`.
+- Keys and properties (`application.properties`): `app.assistant.gemini.api-key` = env `ASSISTANT_GEMINI_API_KEY`,
+  else the photo scan's Gemini key (blank in every test); `model` (env `ASSISTANT_GEMINI_MODEL`, default the scan's
+  model), `embedding-model` (env `ASSISTANT_EMBEDDING_MODEL`), `embedding-dimensions`, `requests-per-minute`,
+  `embed-requests-per-minute`; `app.assistant.knowledge.*`, `app.assistant.retrieval.*`. Free tier: Google may use what
+  is sent; the page no longer says so (its notice box was removed, user decision 10/12/2026).
+- Page `/assistant` (`pages/assistant.html`, `assistant.js`, `assistant.css`, `lib/assistant-view.js` for the pure
+  parts, `lib/redact.js`): conversations (side column ≥ 960 px, a sheet on phones), greeting + suggestion chips (no
+  notice box since 10/12/2026: accuracy, Google free tier, keep days, 110/119 were removed, user decision), Enter sends on desktop (Ctrl+Enter on touch screens), answers with `[n]` links to "Nguồn" (title › heading →
+  the guide or FAQ entry; the official source as an outside link), follow-up chips, 👍/👎, NOT_FOUND actions "Đặt câu
+  hỏi cho cộng đồng" (`/qa/ask?title=`, `blog-write.js` fills the title) and "Tìm trong FAQ", the emergency card
+  (URGENT numbers) above an emergency answer, "Còn N câu hôm nay", a note in quoted mode. "Đọc giấy tờ": the photos are
+  shrunk (≤ 1600 px, JPEG 0.9) and the Member can black out boxes (up to 40 a photo) before sending; the draft is kept
+  in sessionStorage `asvsj.assistantDraft`. `?q=` fills the box (never sent by itself). Entry points: the round
+  "Trợ lý Senpai" button in the bottom right corner of the member pages (see "Navigation"), "Hỏi Trợ lý Senpai" card on the member Home (GET form to `/assistant?q=`), button next to "Đặt câu hỏi" on Hỏi-Đáp
+  (carries the search text).
+- "Khẩn cấp" (`feature/emergency`, V29 `emergency_contacts`, 24 rows checked 08/12/2026 with their official
+  `source_url`): `GET /api/emergency-contacts` (public, `max-age=300`) → groups URGENT "Gọi ngay", MEDICAL "Y tế",
+  EMBASSY "Đại sứ quán và Lãnh sự quán", SUPPORT "Hỗ trợ người nước ngoài", DISASTER "Thiên tai", active rows in
+  `sort_order`. Page `/emergency` (everyone, staff with a bar "Về trang quản lý"): big 110 / 119 `tel:` buttons, "Đưa
+  cho người xung quanh xem" (Japanese phrases full screen), the groups with source and check date. Its own worker
+  `static/emergency-sw.js` (scope `/emergency`, so the rest of the site never goes through it; `sw.js` stays push
+  only, and `lib/push.js` subscribes on the registration of `/sw.js`, never `serviceWorker.ready`) keeps the page, its
+  files, fonts (≤ 20, never opaque answers) and the last list: network first, the saved copy on a network failure, a
+  4xx/5xx or after 4 s; a page opened from the saved copy takes its files from it too. The "đã lưu" line shows only
+  when the worker reports a saved copy of every file (one kept before counts, so a page opened offline still says so)
+  and says browsers may delete it (Safari after 7 days without a visit); a page or list served from the saved copy
+  shows the bar "Chưa kết nối được máy chủ Senpai ơi, đây là bản lưu trên máy…" (the worker's answer `fromCopy`).
+  Admin writes lock the whole list (`EmergencyRepository.lockAll`, id order) first, so crossed moves never deadlock. Admin page `/admin/emergency` (`adminEmergency.js`,
+  menu "Số khẩn cấp"): `/api/admin/emergency-contacts` GET, POST (201), PUT `/{id}` (`changed:false` when nothing
+  changed), PUT `/{id}/active`, DELETE `/{id}`, PUT `/order` `{category, ids}` (409 when the list changed meanwhile);
+  activity log target EMERGENCY_CONTACT (labels on the log page). Not included (no official page reachable on
+  08/12/2026): the embassy's 24-hour citizen-protection mobile line; see the sources document.
+- Tests: `feature/assistant/*Test` (`AssistantFlowTest`, `AssistantDocumentFlowTest`, `EmergencyDetectorTest`,
+  `PersonalNumbersTest`, `AssistantCiteTest`, `FollowUpSearchTest`; database `asvsj_chat_test_20261207`), `assistant/ai/*Test` (fake HTTP
+  servers, no Google call), `assistant/knowledge/*Test` (`KnowledgeIndexFlowTest` on `asvsj_kb_test_20261207`,
+  `LiveSnapshotSearchTest` over `src/test/resources/assistant/live-kb-snapshot.json`: the 28 guides and 11 FAQ entries
+  of senpaioi.com on 07/12/2026), `feature/emergency/*Test` (`asvsj_emergency_test_20261207`), Node
+  `assistant-view`, `redact`, `emergency-view`, `emergency-sw`.
+
 ## Working notes
 - `spring.flyway.out-of-order=true`: migrations are written on several branches at once (V9 here while the HandBook
   branch has V7/V8), so a database that already ran a higher version still applies a lower one merged later.
+  Two branches once both wrote a V26 (`V26__faq_answers_and_skipped_suggestions.sql` and the banned keywords'
+  collation): Flyway refuses two files of one version, so the team renamed the collation file to
+  `V28__banned_keywords_accent_sensitive_collation.sql` (PR #59) and the assistant's migration became
+  `V30__assistant.sql` (09/12/2026). A database whose history row 26 is the collation file (description "banned
+  keywords accent sensitive collation") fails validation at 26: relabel that row to version 28 / the V28 script (same
+  checksum 283579940), then migrate; V26 creates its tables only `IF NOT EXISTS`. Never use Flyway `repair` for it (it
+  would mark the FAQ file as applied). The shared database was fixed so on 09/12/2026 and is at V31 (next file: V32).
 - `application.properties` points at the shared server MySQL (103.140.249.78/asvsj, also read by senpaioi.com) with
   `spring.flyway.enabled=false`: a merged migration is not applied there by itself. Until it is, every page reading
   the new table answers 500 (V22 `saved_phrases` missing broke Tôi, "Đã lưu" and "Nhật ngữ" on 11/13). After merging
@@ -1295,6 +1495,19 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   records a later decision than the SRS, the test follows CLAUDE.md and says so. `UseCaseTestBase` holds the only
   `@MockBean` (the photo scanner) so all classes share one Spring context; rows are scoped by `token()`, and tests that
   read whole-database rankings ("Senpai viết nhiều", "Senpai giải đáp nhiều") lock their accounts at the end.
+- Keyword collision report (offline, test scope only: `feature/moderation/KeywordCollisionReport` +
+  `feature/moderation/collisions/`): for every Vietnamese banned keyword it lists harmless readings that collide with
+  it (same letters without accents, or a compound running into the keyword: "số đề tài", "bạn gái gọi") and asks the
+  real `ContentFilter.findKeyword` what happens to each, today and once the phrase is added to `EVERYDAY_PHRASES`.
+  Run on demand: `mvn -o test -Dtest=KeywordCollisionReport -Dcollisions.report=true
+  [-Dcollisions.dict=tools/dict/Viet74K.txt] [-Dcollisions.keywords=extra.txt]` → `target/keyword-collisions/report.md`
+  + `report.csv`. Word lists go in `tools/dict/` (git-ignored: third-party licences, Viet74K is GPL); without one the
+  tool only uses the repository's own text and misses most compounds. It never changes the filter: a person decides
+  each row. No row is free: under the filter's rule an accented everyday phrase also lets every text typed without
+  accents that holds its letters through, so "thêm được, có đánh đổi" rows show that cost ("Cái giá"), and phrases
+  holding a keyword word for word (or sharing letters with one) are "cần người đọc quyết định". The tool's own tests
+  run in every `mvn test` on frozen fixtures (`src/test/resources/moderation/collisions/`, V1/V5/V6), never on docs
+  or pages; on the live folders they only check invariants (and skip, not fail, on a migration the reader refuses).
 - `common/web/ProxiedHttpsRedirect` (before Spring Security): a GET/HEAD that a proxy or tunnel marks
   `X-Forwarded-Proto: http` answers 301 to the same page at `https://<host>` (the http port dropped), because Web Crypto,
   the microphone and Web Push only work on https pages; requests straight to the server (localhost, the LAN address)

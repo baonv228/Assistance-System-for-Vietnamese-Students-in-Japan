@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Khẩn cấp – Senpai ơi</title>
+    <meta name="description" content="Số khẩn cấp ở Nhật Bản: cảnh sát 110, cứu hỏa và cấp cứu 119, Đại sứ quán, Tổng Lãnh sự quán Việt Nam và các đường dây hỗ trợ người nước ngoài, kèm câu tiếng Nhật để gọi và nhờ giúp đỡ.">
+    <link rel="icon" href="/assets/img/icon.svg" type="image/svg+xml">
+    <meta name="theme-color" content="#C2456E">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Bricolage+Grotesque:opsz,wght@12..96,600..800&display=swap">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,400..600,0..1,0&display=block">
+    <link rel="stylesheet" href="/assets/css/tokens.css">
+    <link rel="stylesheet" href="/assets/css/site.css">
+    <link rel="stylesheet" href="/assets/css/emergency.css">
+</head>
+<body class="app">
+<!-- "Khẩn cấp": for everyone (guests, Members, staff), also offline once opened (static/emergency-sw.js, scope
+     "/emergency", keeps this page, its files and the last list of numbers). 110 and 119 are written here, not read from the server, so they show even
+     when nothing else loads. The numbers below them come from GET /api/emergency-contacts (kept by the Admin). -->
+<main class="page narrow empage" id="emergency">
+    <header class="em-head">
+        <h1><span class="ic" aria-hidden="true">emergency</span>Khẩn cấp</h1>
+        <p class="em-lead">Gặp nguy hiểm, tai nạn, cháy hoặc người bị thương nặng: <strong>gọi ngay</strong>. Gọi 110 và
+            119 miễn phí, 24 giờ, ở mọi nơi trên nước Nhật.</p>
+    </header>
+
+    <p class="em-offline" id="offline" role="status" hidden></p>
+
+    <div class="em-call" role="group" aria-label="Gọi ngay">
+        <a class="em-big police" href="tel:110">
+            <span class="em-num">110</span>
+            <span class="em-what"><b>Cảnh sát</b><span>Tai nạn giao thông, tội phạm, nguy hiểm</span></span>
+            <span class="ic em-phone" aria-hidden="true">call</span>
+        </a>
+        <a class="em-big fire" href="tel:119">
+            <span class="em-num">119</span>
+            <span class="em-what"><b>Cứu hỏa · Cấp cứu</b><span>Cháy, bị thương, ốm nặng đột ngột</span></span>
+            <span class="ic em-phone" aria-hidden="true">call</span>
+        </a>
+    </div>
+
+    <button class="btn em-show" type="button" id="show-phrases" aria-haspopup="dialog" aria-controls="phrases">
+        <span class="ic" aria-hidden="true">record_voice_over</span>Đưa cho người xung quanh xem
+    </button>
+
+    <section class="card em-howto" aria-labelledby="howto-title">
+        <h2 id="howto-title">Khi gọi 119 hoặc 110</h2>
+        <ol>
+            <li>Nói trước: <b lang="ja">「火事です」</b> <i>Kaji desu</i> (có cháy) hay <b lang="ja">「救急です」</b>
+                <i>Kyūkyū desu</i> (cần cấp cứu). Gọi 110: nói chuyện gì xảy ra, khi nào, ở đâu.</li>
+            <li>Nói địa chỉ (hoặc tòa nhà, ga gần nhất) và tên của bạn, bình tĩnh và chậm.</li>
+            <li>Trả lời câu hỏi của tổng đài viên. Không nói được tiếng Nhật thì nói <b lang="ja">「日本語が話せません」</b>
+                <i>Nihongo ga hanasemasen</i>; cảnh sát có thể nối thêm người phiên dịch.</li>
+            <li>Điện thoại công cộng: nếu có nút đỏ khẩn cấp, bấm mạnh nút đó rồi gọi.</li>
+        </ol>
+        <p class="em-src">Nguồn: <a href="https://www.pref.aichi.jp/syakaikatsudo/tabunka/information/emergency/"
+            target="_blank" rel="noopener">pref.aichi.jp</a> · Kiểm tra ngày 08/12/2026</p>
+    </section>
+
+    <p class="note" id="summary" aria-live="polite">Đang tải danh sách số…</p>
+    <p class="alert error" id="failure" role="alert" hidden></p>
+    <div id="groups"></div>
+
+    <section class="card em-more" aria-labelledby="more-title">
+        <h2 id="more-title">Tìm hiểu thêm</h2>
+        <ul class="em-links" id="links"></ul>
+        <p class="note em-savenote" id="save-note">Hãy ghi lại hoặc chụp màn hình những số quan
+            trọng. Khi có mạng, trang này thử lưu một bản trên máy để mở được cả khi mất mạng.</p>
+    </section>
+</main>
+
+<dialog class="em-dialog" id="phrases" aria-labelledby="phrases-title">
+    <div class="em-dlg-in">
+        <div class="em-dlg-head">
+            <h2 id="phrases-title">Đưa cho người xung quanh xem</h2>
+            <button class="btn sm" type="button" data-close><span class="ic" aria-hidden="true">close</span>Đóng</button>
+        </div>
+        <p class="note">Bấm vào một câu để phóng to câu đó. Câu tiếng Nhật ở trên, cách đọc và nghĩa ở dưới.</p>
+        <div class="em-fields">
+            <label class="em-field"><span>Địa chỉ của bạn (tiếng Nhật nếu được)</span>
+                <input class="input" id="address" type="text" maxlength="120" autocomplete="street-address"
+                       placeholder="Ví dụ: 東京都新宿区西新宿2-8-1"></label>
+            <label class="em-field"><span>Ga gần nhất</span>
+                <input class="input" id="station" type="text" maxlength="60" autocomplete="off"
+                       placeholder="Ví dụ: 新宿 hoặc Shinjuku"></label>
+            <label class="em-remember"><input type="checkbox" id="remember"> Nhớ địa chỉ trên máy này</label>
+        </div>
+        <div id="phrase-list"></div>
+    </div>
+    <div class="em-zoom" id="zoom" hidden>
+        <button class="em-zoom-in" type="button" id="zoom-close" aria-label="Thu nhỏ, quay lại danh sách câu">
+            <span class="em-ja" lang="ja" id="zoom-ja"></span>
+            <span class="em-romaji" id="zoom-romaji"></span>
+            <span class="em-vi" id="zoom-vi"></span>
+            <span class="note">Bấm để quay lại</span>
+        </button>
+    </div>
+</dialog>
+<script type="module" src="/assets/js/pages/emergency.js"></script>
+</body>
+</html>

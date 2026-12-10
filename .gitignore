@@ -13,3 +13,6 @@ docs/testing
 
 # Uploaded photos and videos (app.media.local-dir)
 uploads/
+
+# Word lists for the keyword collision report (KeywordCollisionReport); third-party licences (Viet74K: GPL), never committed
+tools/dict/
