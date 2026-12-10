@@ -10,7 +10,7 @@ import { mountSiteHeader, showSiteNotice } from "../components/site-header.js";
 import { faqItem } from "../lib/faq-ui.js";
 import { bindFeedCards, feedCard, feedSkeleton } from "../lib/feed-card.js";
 import { communityHref, faqHref, qaQuery, Q_MAX, readQaState } from "../lib/qa-state.js";
-import { avatar, esc, ic, loginUrl, tagChips } from "../lib/ui.js";
+import { avatar, esc, ic, loginUrl, showPressed, tagChips } from "../lib/ui.js";
 
 const ROUTES = {
     ask: "/qa/ask",
@@ -109,6 +109,7 @@ function syncControls() {
     els.filters.querySelectorAll(".seg").forEach((group) => {
         const current = state[group.dataset.group];
         group.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.value === current)));
+        showPressed(group);
     });
     els.topicList.querySelectorAll("input").forEach((box) => {
         box.checked = state.topicIds.includes(Number(box.value));
@@ -575,5 +576,9 @@ els.ask.href = user ? ROUTES.ask : ROUTES.login(ROUTES.ask);     // Guests sign 
 if (user) addAssistantButton();
 bindControls();
 bindFeedCards(els.list, { kind: "QA", find: (id) => shown.get(id), notify: showSiteNotice });
+// An order the list does not have (an old ?sort=RATING: questions are no longer rated) shows the newest first; the
+// address is tidied to say so
+const askedSort = new URLSearchParams(location.search).get("sort");
+if (askedSort !== null && askedSort !== state.sort) writeUrl(false);
 syncControls();
 await start();

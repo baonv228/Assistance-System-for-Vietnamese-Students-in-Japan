@@ -72,6 +72,9 @@ async function request(path, options = {}, retried = false) {
 }
 
 const post = (path, body) => request(path, { method: "POST", body: JSON.stringify(body ?? {}) });
+/** PUT {stars} to give or change a rating, DELETE (stars null) to remove it. */
+const rate = (path, stars) => stars == null ? request(path, { method: "DELETE" })
+    : request(path, { method: "PUT", body: JSON.stringify({ stars }) });
 
 export const apiClient = {
     faqs: (params = {}) => request(`/faqs?${toQuery(params)}`),
@@ -290,6 +293,10 @@ export const apiClient = {
     reportBlog: (id, body) => post(`/blogs/${id}/report`, body),
     commentBlog: (id, body) => post(`/blogs/${id}/comments`, body),
     likeComment: (id, on) => request(`/comments/${id}/like`, { method: on ? "POST" : "DELETE" }),
+    // "Đánh giá từ cộng đồng" of posts and of comments, answers and replies (questions are not rated): stars 1–5 gives
+    // or changes the rating, null removes it; the answer is the new `rating`
+    rateBlog: (id, stars) => rate(`/blogs/${id}/rating`, stars),
+    rateComment: (id, stars) => rate(`/comments/${id}/rating`, stars),
     reportComment: (id, body) => post(`/comments/${id}/report`, body),
     deleteComment: (id) => request(`/comments/${id}`, { method: "DELETE" }),
     updateComment: (id, content) => request(`/comments/${id}`, { method: "PUT", body: JSON.stringify({ content }) }),
