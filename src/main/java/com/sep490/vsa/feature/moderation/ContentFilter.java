@@ -434,11 +434,20 @@ public class ContentFilter {
      * </ul>
      */
     static Optional<String> findKeyword(String text, List<Keyword> keywords) {
+        return findKeyword(text, keywords, EVERYDAY);
+    }
+
+    /**
+     * {@link #findKeyword(String, List)} with {@code everydayPhrases} (made by {@link #prepare}) in place of
+     * {@link #EVERYDAY_PHRASES}. Used by the keyword collision report in the tests, which tries what adding a phrase to
+     * the list would change; the server always uses the list above.
+     */
+    static Optional<String> findKeyword(String text, List<Keyword> keywords, List<Keyword> everydayPhrases) {
         if (text == null || text.isBlank() || keywords.isEmpty()) {
             return Optional.empty();
         }
         Words words = Words.of(text);
-        Everyday everyday = Everyday.in(words);
+        Everyday everyday = Everyday.in(words, everydayPhrases);
         for (Keyword keyword : keywords) {
             if (keyword.foundIn(words, everyday)) {
                 return Optional.of(keyword.text());
@@ -456,10 +465,10 @@ public class ContentFilter {
      */
     record Everyday(List<int[]> wordRanges, List<int[]> joinedRanges) {
 
-        static Everyday in(Words text) {
+        static Everyday in(Words text, List<Keyword> phrases) {
             List<int[]> wordRanges = new ArrayList<>();
             List<int[]> joinedRanges = new ArrayList<>();
-            for (Keyword phrase : EVERYDAY) {
+            for (Keyword phrase : phrases) {
                 if (phrase.unspaced()) {
                     for (int at = text.joined().indexOf(phrase.joined()); at >= 0;
                          at = text.joined().indexOf(phrase.joined(), at + 1)) {

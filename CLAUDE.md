@@ -1301,6 +1301,19 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   records a later decision than the SRS, the test follows CLAUDE.md and says so. `UseCaseTestBase` holds the only
   `@MockBean` (the photo scanner) so all classes share one Spring context; rows are scoped by `token()`, and tests that
   read whole-database rankings ("Senpai viết nhiều", "Senpai giải đáp nhiều") lock their accounts at the end.
+- Keyword collision report (offline, test scope only: `feature/moderation/KeywordCollisionReport` +
+  `feature/moderation/collisions/`): for every Vietnamese banned keyword it lists harmless readings that collide with
+  it (same letters without accents, or a compound running into the keyword: "số đề tài", "bạn gái gọi") and asks the
+  real `ContentFilter.findKeyword` what happens to each, today and once the phrase is added to `EVERYDAY_PHRASES`.
+  Run on demand: `mvn -o test -Dtest=KeywordCollisionReport -Dcollisions.report=true
+  [-Dcollisions.dict=tools/dict/Viet74K.txt] [-Dcollisions.keywords=extra.txt]` → `target/keyword-collisions/report.md`
+  + `report.csv`. Word lists go in `tools/dict/` (git-ignored: third-party licences, Viet74K is GPL); without one the
+  tool only uses the repository's own text and misses most compounds. It never changes the filter: a person decides
+  each row. No row is free: under the filter's rule an accented everyday phrase also lets every text typed without
+  accents that holds its letters through, so "thêm được, có đánh đổi" rows show that cost ("Cái giá"), and phrases
+  holding a keyword word for word (or sharing letters with one) are "cần người đọc quyết định". The tool's own tests
+  run in every `mvn test` on frozen fixtures (`src/test/resources/moderation/collisions/`, V1/V5/V6), never on docs
+  or pages; on the live folders they only check invariants (and skip, not fail, on a migration the reader refuses).
 - `common/web/ProxiedHttpsRedirect` (before Spring Security): a GET/HEAD that a proxy or tunnel marks
   `X-Forwarded-Proto: http` answers 301 to the same page at `https://<host>` (the http port dropped), because Web Crypto,
   the microphone and Web Push only work on https pages; requests straight to the server (localhost, the LAN address)

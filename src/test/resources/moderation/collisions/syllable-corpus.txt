@@ -1,0 +1,65 @@
+# Frozen Vietnamese text for VietSyllablesTest (corpus recall and round trip), read together with the knowledge-base
+# snapshot src/test/resources/assistant/live-kb-snapshot.json. Every word holding a Vietnamese letter (a tone or
+# vowel mark, or the letter d with a stroke) must be a valid syllable whose accents spellings() can add back, so no
+# foreign word, name with foreign spelling or abbreviation may be written here. Written for this test, not copied.
+# It replaces the sample data, V19 and the banned-keyword migrations the test read before (files under src/main that
+# teammates edit): the lines below hold every word those files added to the snapshot on 09/12/2026, everyday chat,
+# interjections, rare but real rimes and both tone placements of oa, oe, uy. Lines starting with "#" are left out.
+Chị ơi, chiều nay em mời chị đi ăn phở ở quán gần chợ nhé, buổi tối ở đây mát lắm ạ.
+Bữa cơm đầu tiên ở Nhật làm em bỡ ngỡ, cái gì cũng lạ và hơi đắt, không rẻ như ở quê.
+Mùa hè năm nay nóng quá, quầy hàng bán quạt cầm tay ở góc phố lúc nào cũng đông.
+Cuối tuần bọn mình đi ngắm hoa anh đào, rồi ghé chùa và đền cổ bên cạnh làng.
+Bạn của nó bị sốt, đau đầu và suýt xỉu ở nhà ga, may có người đỡ kịp.
+Đừng mua bùa may mắn trên mạng, toàn là lừa đảo cả.
+Mình thử nhắn tin hỏi phòng tuyển sinh mãi mà chưa ai trả lời, chắc họ đang nghỉ ngơi.
+Lần trước mình gửi hồ sơ bị lỗi, nhớ kiểm tra cấu trúc tên tệp cho cẩn thận.
+Đọc kinh nghiệm của các anh chị đi trước, mình thấy rất cảm ơn mọi người.
+Chủ nhà dặn đồ ăn thừa thì bỏ vào hũ có nắp, đĩa vỡ thì gói kỹ rồi mới vứt.
+Ở tầng bảy của toà nhà có phòng múa và phòng hát, mỗi phòng chỉ có một ổ cắm điện.
+Hôm nay lớp mình bầu lớp trưởng, ai cũng hâm mộ bạn Hoàng vì bạn ấy nhiệt tình.
+Mình hay mua gà rán và đồ ăn vặt bán lẻ ở cửa hàng tiện lợi dưới lầu ký túc xá.
+Ông chủ quán người Thái rất hiền, bữa nào cũng cho thêm đá vào cốc nước.
+Đất ở đây là đất thổ cư, đừng bắn pháo hoa trong khu dân cư nhé.
+Cái chuông cửa bị hỏng nút bấm, cứ mỗi phút lại kêu một lần, nghe rất khó chịu.
+Thầy dặn bài luận phải nộp trước thứ sáu, ai nộp muộn sẽ bị trừ điểm.
+Nhớ ước lượng chi phí cẩn thận, tỉ giá yên tháng này lên xuống thất thường, một tỷ đồng không còn nhiều như trước.
+Cảnh báo lừa đảo: có nhóm gạ gẫm du học sinh chơi xổ số, lô đề, xóc đĩa, xì dách, mạt chược, cờ bạc và cá cược
+bóng đá ăn tiền, có người còn rủ đến sòng bạc hay theo kèo nhà cái, đừng nghe theo.
+Mại dâm, gái điếm hay gái gọi đều là phạm pháp, bị dụ dỗ thì hãy tố giác với cảnh sát.
+Đi qua bãi đất trống lúc đêm khuya nên cẩn thận, kẻ xấu có thể ẩn nấp ở đó.
+Bạn ấy nói giọng dữ lắm nhưng thật ra rất tốt bụng, đừng hiểu lầm nhé.
+Chơi cờ với bạn bè cuối tuần là cách nghỉ ngơi rất vui.
+Mình đứng ở ngã tư một lúc, ngoái lại thì đã thấy bạn đi xa rồi.
+Nếu đồ dùng trong phòng bị hư, đừng quên báo cáo lại cho người quản lý.
+Ai nhắc nhở mình nộp phí trước ngày diễn ra hội chợ với.
+Đồ nhẹ thì mang theo người, đồ nặng thì gửi đường biển cho rẻ.
+Rõ ràng là tháng này mình tiêu nhiều hơn tháng trước.
+Ừm, để mình nghĩ thêm đã. Hừm, cái giá này hơi cao thật đấy.
+Con đường lên núi ngoằn ngoèo, đi mỏi cả khuỷu tay lẫn đầu gối, có lúc suýt khuỵu xuống.
+Đêm khuya trời lạnh, mình huơ tay ra hiệu, bạn kia cũng hươ tay chào lại.
+Nghe một tiếng huỵch, cái thùng phuy đổ xuống, ai cũng giật mình.
+Xe buýt số tám đi qua chùa, giá vé khoảng hai trăm yên.
+Hồi mới sang, thuở ấy mình viết chữ nguệch ngoạc lắm, giờ đã khá hơn nhiều.
+Có người viết hòa, có người viết hoà; khỏe hay khoẻ, thủy hay thuỷ, họa hay hoạ đều đọc như nhau.
+Cái xoong này mua ở cửa hàng đồ cũ, quai hơi lỏng nhưng vẫn nấu được.
+Quần soóc và áo phông là đủ cho mùa hè, nhưng nhớ mang theo áo khoác mỏng.
+Giữ gìn sức khỏe, nhớ uống đủ nước và ngủ đủ giấc.
+Cái giếng ở nhà ngoại mình sâu hoắm, hồi nhỏ không dám lại gần.
+Con chó ngoạm chiếc dép rồi chạy mất, trông nó oách lắm.
+Tiếng sóng vỗ oàm oạp vào mạn thuyền suốt đêm.
+Đừng ẵm em bé ra ngoài khi trời quá lạnh.
+Lúc xếp hàng ở quầy, nhớ quặp chặt túi xách cho khỏi rơi.
+Bạn ấy khuấy cốc cà phê rồi ngồi bâng khuâng nhìn ra cửa sổ.
+Ủy ban phường có quầy hỗ trợ người nước ngoài, nhớ mang theo thẻ cư trú.
+Yêu nhau thì cứ nhắn tin, đừng để mọi chuyện yên lặng mãi.
+Ngoài trời gió thổi mạnh, lá cây xoay tròn trên vỉa hè.
+Bạn hỏi gì thì cứ hỏi, ở đây ai cũng sẵn lòng giúp.
+Tháng giêng âm lịch, cả nhà quây quần bên mâm cơm ngày Tết.
+Nếu bị móc túi hay bị cướp, hãy gọi cảnh sát ngay.
+Tiệm bánh mì của cô Huỳnh ở gần ga, bánh mì kẹp thịt nướng thơm phức.
+Chuyến tàu cuối cùng chạy lúc nửa đêm, lỡ chuyến thì phải đi xe rất đắt.
+Quả quýt ở quê ngọt hơn, nhưng quýt ở đây to và mọng nước.
+Mình quyết định học tiếp lên cao học, khuyên các em cứ nghiêng về ngành mình thích.
+Người ta thường nói ăn quả nhớ kẻ trồng cây, nên mình luôn biết ơn gia đình.
+Trường gửi thư mời nhập học, nhớ đọc kỹ từng mục rồi mới ký tên.
+Khi đi khám bệnh, nhớ mang thẻ bảo hiểm và sổ tay thuốc theo người.

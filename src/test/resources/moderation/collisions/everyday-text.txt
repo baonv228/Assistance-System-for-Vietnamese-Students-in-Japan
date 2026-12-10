@@ -1,0 +1,139 @@
+# Ordinary Vietnamese for the keyword collision tests (FrozenInputs): frequency material, never a dictionary.
+# Together with kb-text.txt (the text of the assistant's knowledge-base snapshot, copied once) it is the frozen
+# corpus of the tests that pin what the finder reads, so a teammate's commit to docs/ or the pages cannot change
+# them. The snapshot is formal guide prose; these lines add the words of everyday talk it lacks (pronouns, particles,
+# chat between students, a small team's notes about its website). Written for these tests, not copied from the
+# repository; they hold none of the phrases the tests look for (ContentFilter.EVERYDAY_PHRASES and the readings the
+# review tests name), and no line the filter refuses. Lines starting with "#" are left out. Do not edit: what the
+# tests pin (readings, tiers, the oracle recall) depends on these counts.
+Chào cả nhà, mình mới sang Nhật được hai tuần, còn nhiều thứ chưa biết lắm.
+Sáng nay mình đi tàu điện đến trường, tàu đông quá nên phải đứng suốt.
+Bạn ơi, ga gần nhà bạn tên là gì vậy? Mình định qua chơi cuối tuần này.
+Tối qua mình nấu canh chua với cá, ăn ngon mà rẻ hơn đi ăn ngoài nhiều.
+Siêu thị gần nhà mình sau tám giờ tối hay giảm giá đồ ăn, ai ở gần thì ghé nhé.
+Mình đang tìm việc làm thêm ở quán ăn, chủ quán nói tuần sau phỏng vấn.
+Tháng này tiền điện tăng vì trời lạnh, mình phải bật máy sưởi cả ngày.
+Em gái mình ở nhà nhắn tin hỏi bao giờ mình về Tết, mình chưa trả lời được.
+Ở trường có lớp tiếng Nhật buổi chiều, thầy giáo dạy rất dễ hiểu.
+Hôm nay trời mưa to, mình quên mang ô nên ướt hết cả áo.
+Cái máy giặt chung ở khu nhà mình bị hư từ hôm qua, chưa ai sửa.
+Nó kêu rất to rồi dừng hẳn, chắc phải gọi người quản lý đến xem.
+Bạn cùng phòng của mình nấu phở rất ngon, cuối tuần nào cũng mời mọi người sang ăn.
+Mình mới mua một cái nồi cơm điện cũ trên mạng, giá chỉ bằng một nửa đồ mới.
+Đi khám ở bệnh viện nhớ mang thẻ bảo hiểm và thẻ cư trú theo nhé.
+Hôm trước mình bị sốt, bác sĩ ở phòng khám gần trường hỏi rất kỹ và cho thuốc.
+Bác chủ nhà rất hiền, hay cho mình rau trong vườn.
+Mình đi làm thêm ở cửa hàng tiện lợi, ca đêm thì lương cao hơn ca ngày một chút.
+Lương tháng này về muộn mấy hôm nên mình phải tiêu tiết kiệm.
+Số lượng khách buổi tối đông hơn buổi sáng nhiều, có hôm bận không kịp nghỉ.
+Bạn nào biết chỗ đổi tiền mà tỷ giá tốt không? Mình cần gửi tiền về cho bố mẹ.
+Nhờ mọi người gợi ý giúp mình vài món dễ nấu cho người mới sang nhé.
+Cảm ơn bạn đã gợi ý, mình làm thử món trứng chiên với cơm rồi, rất nhanh.
+Ở đây đổ rác phải phân loại kỹ, rác cháy được và rác không cháy được bỏ vào ngày khác nhau.
+Mình quên lịch đổ rác nên bị hàng xóm nhắc, lần sau phải xem kỹ hơn.
+Cuối tuần này cả lớp đi ngắm hoa anh đào ở công viên, ai muốn đi cùng thì báo mình nhé.
+Đi xe đạp ban đêm nhớ bật đèn, cảnh sát hay dừng xe hỏi lắm.
+Mình mới làm thẻ ngân hàng, nhân viên nói chậm nên mình nghe hiểu được hết.
+Hôm nay mình nộp bài báo cáo cuối kỳ, làm cả tuần mới xong.
+Thầy bảo bài báo cáo phải viết bằng tiếng Nhật, ít nhất năm trang.
+Bạn đã gửi báo cáo tuần cho cô chủ nhiệm chưa? Hạn là thứ sáu đấy.
+Con cáo trong truyện cổ tích rất khôn, em mình thích nghe kể chuyện đó lắm.
+Mình muốn học lên cao học, nhưng còn phải thi tiếng Nhật trình độ cao hơn.
+Núi Phú Sĩ cao lắm, mùa hè mới leo được, mùa đông thì đóng đường.
+Hôm qua mình đi bộ lên đồi xem pháo hoa, đông người mà vui.
+Mình hay mua đồ ở cửa hàng một trăm yên, rẻ mà dùng được lâu.
+Áo khoác mùa đông ở đây đắt, nên mua lúc giảm giá cuối mùa.
+Bạn mình đi làm ở nhà máy, việc khá nặng nhưng được nghỉ hai ngày một tuần.
+Việc làm thêm nhẹ nhàng nhất mình từng làm là phát tờ rơi ở ga.
+Mình bị đau lưng vì bê hàng nặng, phải nghỉ mấy hôm.
+Mai mình có buổi phỏng vấn xin học bổng, hồi hộp quá.
+Ai có kinh nghiệm viết đơn xin học bổng thì chỉ mình với nhé.
+Tối nay mình gọi điện cho mẹ, mẹ hỏi ăn uống có đủ không.
+Gọi video về nhà buổi tối thì rẻ nhất, dùng mạng wifi ở nhà là được.
+Bạn ấy gọi cho mình lúc nửa đêm vì bị lạc đường, may mà điện thoại còn pin.
+Mình gửi gói hàng về Việt Nam qua bưu điện, mất khoảng một tuần.
+Gói cước điện thoại giá rẻ dùng được ba gigabyte mỗi tháng, đủ cho mình.
+Hôm nay đi cắt tóc, gội đầu xong thấy nhẹ cả người.
+Cái gối ở ký túc xá cứng quá, mình phải mua cái mới.
+Mình thích ăn gỏi cuốn, ở đây khó mua bánh tráng nên ít khi làm.
+Ở Nhật đi đâu cũng phải xếp hàng, nhưng mọi người rất trật tự.
+Lần đầu đi tàu Shinkansen, mình thấy nó chạy êm mà nhanh thật.
+Mình học tiếng Nhật mỗi ngày một tiếng, nghe nhạc Nhật cũng thấy dễ nhớ từ hơn.
+Bạn có biết chỗ nào bán gạo ngon mà không đắt không?
+Mình ở Saitama, đi lên Tokyo mất khoảng bốn mươi phút.
+Chiều nay có ai rảnh đi thư viện học cùng mình không?
+Tuần sau trường mình có lễ hội, lớp mình bán chả giò, mời mọi người đến ủng hộ nhé.
+Món chả giò bán hết sạch trong hai tiếng, ai cũng khen ngon.
+Thứ bảy này mình bận đi làm, chủ nhật mới rảnh.
+Cô giáo dạy tiếng Nhật của mình rất vui tính, hay kể chuyện về quê cô ấy.
+Chị gái của bạn mình cũng đang du học ở Osaka, ngành điều dưỡng.
+Em trai mình năm nay thi đại học, cả nhà đều lo cho nó.
+Ông bà ở quê khỏe không? Mình nhớ ông bà lắm.
+Mình đọc trên mạng thấy cách gia hạn visa khá rắc rối, phải chuẩn bị giấy tờ sớm.
+Đến cục xuất nhập cảnh từ sáng sớm cho đỡ phải chờ lâu.
+Bạn nhớ mang theo ảnh thẻ, kích thước đúng như hướng dẫn.
+Mình chuyển nhà sang phường khác, phải đến ủy ban báo địa chỉ mới trong mười bốn ngày.
+Tiền nhà ở đây gồm tiền đặt cọc, tiền lễ và phí môi giới, lúc đầu tốn khá nhiều.
+Phòng mình nhỏ nhưng gần ga, đi học tiện lắm.
+Ai cần bàn học cũ thì nhắn mình, mình chuyển nhà nên cho lại.
+Cái bàn này còn tốt, chỉ hơi xước ở góc.
+Tối nay trời trong, ra ban công ngắm sao đẹp lắm.
+Bạn nhớ khóa cửa trước khi đi ngủ nhé, dạo này hay có trộm.
+Hôm qua có động đất nhỏ, mình giật mình tỉnh dậy nhưng không sao.
+Ở trường có buổi tập sơ tán khi có động đất, mọi người nên tham gia.
+Mình chuẩn bị sẵn túi đồ khẩn cấp gồm nước, đèn pin, đồ ăn khô.
+Mùa hè ở đây nóng và ẩm, nhớ uống đủ nước.
+Mùa thu lá đỏ đẹp lắm, mình chụp được nhiều ảnh.
+Mình định đi Kyoto vào mùa thu, ai có kinh nghiệm thì cho mình xin lịch trình nhé.
+Đi xe buýt đêm thì rẻ hơn tàu nhiều, nhưng ngồi lâu hơi mệt.
+Mình làm thêm ở quán sushi, học được cách chào khách bằng tiếng Nhật.
+Quản lý quán nói mình làm tốt, tháng sau tăng giờ làm.
+Giờ làm thêm của du học sinh không được quá hai mươi tám giờ một tuần đâu nhé.
+Bạn nào đi làm thêm nhớ giữ phiếu lương để sau này khai thuế.
+Cuối năm công ty gửi giấy tờ thuế, mình chưa hiểu lắm nên hỏi chị khóa trên.
+Chị ấy chỉ cho mình từng bước, cảm ơn chị nhiều lắm.
+Nhóm mình đang làm một trang web giúp du học sinh mới sang Nhật.
+Mỗi tuần nhóm họp một lần để xem tiến độ và chia việc.
+Bạn Đức phụ trách phần bản đồ, bạn Hùng làm phần đăng nhập.
+Mình viết phần hướng dẫn, còn thiếu mấy bài về thủ tục ở ủy ban.
+Thầy hướng dẫn góp ý là giao diện trên điện thoại còn hơi chật.
+Tuần này mỗi người viết báo cáo ngắn về phần mình làm, gửi trước tối thứ năm nhé.
+Báo cáo tuần trước mình nộp muộn, tuần này phải nộp sớm.
+Mình đọc lại báo cáo của nhóm, thấy còn mấy lỗi chính tả.
+Nếu thấy bài viết nào sai thông tin thì bấm báo cáo, người kiểm duyệt sẽ xem.
+Người kiểm duyệt đọc báo cáo rồi quyết định giữ hay gỡ bài.
+Trang web có phần gợi ý bài viết theo khu vực bạn sống.
+Phần gợi ý này mới làm, mọi người dùng thử rồi góp ý giúp nhóm nhé.
+Nếu gợi ý không đúng thì bạn chỉnh lại khu vực trong trang cá nhân.
+Nhóm cần thêm người thử ứng dụng trên điện thoại, ai rảnh thì giúp nhé.
+Mình thử trên điện thoại cũ thấy chạy hơi chậm, chắc do ảnh nặng.
+Ảnh tải lên được nén lại cho nhẹ, nên trang mở nhanh hơn trước.
+Bạn nhớ lưu bài trước khi đóng trang nhé, không là mất hết.
+Phần bình luận đã sửa xong lỗi, giờ trả lời được rồi.
+Mai nhóm mình trình bày với thầy, ai cũng hơi lo.
+Buổi trình bày diễn ra suôn sẻ, thầy khen phần bản đồ làm tốt.
+Cả nhóm đi ăn lẩu mừng xong việc, vui lắm.
+Ăn lẩu mùa đông là nhất, nhất là khi trời có tuyết.
+Năm nay tuyết rơi sớm, đường trơn nên đi xe đạp phải cẩn thận.
+Bạn có lạnh không? Mình có thừa một cái khăn quàng, cho bạn mượn nhé.
+Tết này mình không về được, ở lại ăn Tết với các bạn bên này.
+Mọi người góp tiền mua đồ gói bánh chưng, vui như ở nhà.
+Gói bánh chưng khó hơn mình nghĩ, lá dong bên này cũng hiếm.
+Sáng mùng một cả nhóm đi chùa cầu may mắn cho năm mới.
+Năm mới chúc mọi người sức khỏe, học tập tốt và đỗ kỳ thi tiếng Nhật.
+Mình đăng ký thi năng lực tiếng Nhật vào tháng bảy, đang ôn ngữ pháp.
+Ai có sách ôn thi cũ thì bán lại cho mình nhé, mình trả giá tốt.
+Học từ vựng mỗi ngày mười từ, sau ba tháng thấy tiến bộ rõ.
+Nghe người Nhật nói nhanh mình vẫn chưa theo kịp, phải luyện thêm.
+Xem phim Nhật có phụ đề cũng là một cách học hay.
+Mình hay nói chuyện với bác bảo vệ ở trường để luyện nói.
+Bác ấy kể ngày xưa từng làm việc ở Việt Nam mấy năm.
+Hàng xóm của mình là một cô người Nhật, rất tốt bụng.
+Cô ấy chỉ mình cách phân loại rác và cách dùng máy giặt chung.
+Lần trước mình làm nem rán mời cô ấy, cô ấy khen ngon mãi.
+Bạn có biết số điện thoại khẩn cấp ở Nhật không? Gọi một trăm mười cho cảnh sát.
+Gọi một trăm mười chín khi cần xe cứu thương hoặc có cháy.
+Có việc gấp mà không nói được tiếng Nhật thì nhờ người xung quanh giúp.
+Mình lưu số của đại sứ quán trong điện thoại cho chắc.
+Hôm nay mình mệt quá, ngủ sớm đây, mai nói chuyện tiếp nhé.
+Chúc cả nhà ngủ ngon, mai lại đi học đi làm vui vẻ.
