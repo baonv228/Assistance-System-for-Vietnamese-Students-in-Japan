@@ -50,7 +50,7 @@ export async function mountSiteHeader(active) {
             </div>
         </nav>
         <span class="grow"></span>
-        <div class="site-account">${accountHtml(user, active)}</div>`;
+        <div class="site-account">${emergencyButton(active)}${accountHtml(user, active)}</div>`;
     document.body.prepend(header);
     addSkipLink();
     fitNav(header);
@@ -81,6 +81,17 @@ export async function mountSiteHeader(active) {
         startLive();
     }
     return user;
+}
+
+/**
+ * The red "Khẩn cấp" button (pages/emergency.html: 110 / 119, the help numbers, phrases to show), for guests and
+ * Members alike, on desktop and phones. Its label shows where the account names show (wide screens); elsewhere the
+ * icon alone, with the name for screen readers.
+ */
+function emergencyButton(active) {
+    // Narrower below 392 px (padding 12 px down to 4 px at 376 px and less), so the Member's buttons keep the bar's right
+    // padding on phones; the label shows only where the bar shows names (the .who rules of site.css)
+    return `<a class="btn sm dan solid em-btn" href="/emergency" style="padding-inline: clamp(4px, calc(50vw - 184px), 12px)" title="Khẩn cấp: số gọi cứu hộ, cảnh sát, cấp cứu" aria-label="Khẩn cấp" ${current("emergency", active)}>${ic("emergency")}<span class="who">Khẩn cấp</span></a>`;
 }
 
 function accountHtml(user, active) {

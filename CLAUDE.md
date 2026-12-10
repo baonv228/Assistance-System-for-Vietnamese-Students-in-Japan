@@ -189,7 +189,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
 - Page addresses have no ".html" (`common/web/CleanUrls`): `/login`, `/register`, `/forgot-password`, `/reset-password`, `/terms`, `/data-deletion`, `/profile`, `/saved`, `/notifications`, `/reviews`, `/for-you`,
   `/search`, `/messages`, `/messages/{id}`, `/users/{id}`,
   `/blog`, `/blog/new`, `/blog/{id}`, `/blog/{id}/edit`, `/qa`, `/qa/ask`, `/qa/{id}`, `/qa/{id}/edit`, `/coming-soon`,
-  `/events`, `/events/{id}`, `/events/{id}/review`, `/moderator`, `/moderator/events`, `/moderator/pins`, `/moderator/closed`, `/moderator/places`, `/moderator/merge`, `/moderator/tags`, `/moderator/reports`, `/moderator/topics`, `/tag-request`, `/admin`, `/admin/users`, `/admin/system-config`, `/admin/activity-log`… forward to the files in
+  `/events`, `/events/{id}`, `/events/{id}/review`, `/moderator`, `/moderator/events`, `/moderator/pins`, `/moderator/closed`, `/moderator/places`, `/moderator/merge`, `/moderator/tags`, `/moderator/reports`, `/moderator/topics`, `/tag-request`, `/emergency`, `/admin`, `/admin/users`, `/admin/system-config`, `/admin/activity-log`, `/admin/emergency`… forward to the files in
   `static/pages/`; old `/pages/*.html` links (`?id=` included) answer 301 to them. Links in pages and JS use the clean
   addresses; a new page gets its entry in `CleanUrls.PAGES`.
 - Each role lands on `Role.homePath()`: USER `/`, MODERATOR `/moderator`, ACADEMIC_MANAGER
@@ -206,7 +206,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   with `next`). The rest of the site (Home, Map, Blog, Hỏi-Đáp, Sự kiện, Cẩm nang, Nhật ngữ, Tìm kiếm, `/reviews`,
   `/users/{id}`, `/coming-soon`…) is for guests and Members (`GUEST_OR_MEMBER`); a staff account there goes to its own
   home (and `mountSiteHeader` does the same in the browser). Open to everyone (`SHARED`): sign-in, sign-up, password
-  and legal pages, static files, `/media` (checked per file). Staff pages never link to the member site (no "Trang người
+  and legal pages, static files, `/media` (checked per file), "Khẩn cấp" `/emergency`. Staff pages never link to the member site (no "Trang người
   dùng", the logo opens the role's home; Moderator pages show an author's or event's name without a link). APIs of
   Member features (`MEMBER_API`: `/api/me/home|for-you|saved|points|interests|feed-preferences|guides|coins|quests|
   tag-requests|chats/**`, `PUT /api/me/profile`) need role USER; a role refused by an API rule gets 403 MSG18 as an
@@ -247,8 +247,9 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
 - App pages use `assets/css/tokens.css` + `site.css` and `components/site-header.js` (top nav on desktop,
   bottom tab bar on phones). Links to features not built yet go to `/coming-soon?f=<feature>`.
   - Navigation (`TABS` in site-header.js: key, label, icon, href, on the phone tab bar, desktop priority): desktop
-    shows the 7 links (Hỏi-Đáp after Blog, Cẩm nang last; FAQ is a tab of Hỏi-Đáp, no link of its own); the ones that
-    do not fit beside the account buttons move into a
+    shows the 7 links (Hỏi-Đáp after Blog, Cẩm nang last; FAQ is a tab of Hỏi-Đáp, no link of its own);
+    the red "Khẩn cấp" button (`emergencyButton`, `/emergency`) sits before the account buttons for guests and Members;
+    the links that do not fit beside the account buttons move into a
     "Thêm" menu, lowest priority first (Nhật ngữ, Cẩm nang, Sự kiện…; `fitNav`, again on resize and once fonts load), and
     "Thêm" is marked when the page shown is in it. Phones (≤ 860 px) get 5 equal tabs: Trang chủ, Bản đồ, Blog,
     Hỏi-Đáp, "Thêm"; "Thêm" opens a bottom sheet (`<dialog id="more-sheet">`) with "Tôi" (or sign in / sign up), the
@@ -1284,6 +1285,26 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
     constants (`PlaceMergeService`, `PinModerationService`).
 - `app.map.dev-location=lat,lng,label` (application-local only) makes "Vị trí của tôi" return a fixed point, for testing
   from outside Japan; `/api/map` sends it as `devLocation`.
+
+## Khẩn cấp (feature/emergency, V29)
+- "Khẩn cấp" (`feature/emergency`, V29 `emergency_contacts`, 24 rows checked 08/12/2026 with their official
+  `source_url`): `GET /api/emergency-contacts` (public, `max-age=300`) → groups URGENT "Gọi ngay", MEDICAL "Y tế",
+  EMBASSY "Đại sứ quán và Lãnh sự quán", SUPPORT "Hỗ trợ người nước ngoài", DISASTER "Thiên tai", active rows in
+  `sort_order`. Page `/emergency` (everyone, staff with a bar "Về trang quản lý"): big 110 / 119 `tel:` buttons, "Đưa
+  cho người xung quanh xem" (Japanese phrases full screen), the groups with source and check date. Its own worker
+  `static/emergency-sw.js` (scope `/emergency`, so the rest of the site never goes through it; `sw.js` stays push
+  only, and `lib/push.js` subscribes on the registration of `/sw.js`, never `serviceWorker.ready`) keeps the page, its
+  files, fonts (≤ 20, never opaque answers) and the last list: network first, the saved copy on a network failure, a
+  4xx/5xx or after 4 s; a page opened from the saved copy takes its files from it too. The "đã lưu" line shows only
+  when the worker reports a saved copy of every file (one kept before counts, so a page opened offline still says so)
+  and says browsers may delete it (Safari after 7 days without a visit); a page or list served from the saved copy
+  shows the bar "Chưa kết nối được máy chủ Senpai ơi, đây là bản lưu trên máy…" (the worker's answer `fromCopy`).
+  Admin writes lock the whole list (`EmergencyRepository.lockAll`, id order) first, so crossed moves never deadlock. Admin page `/admin/emergency` (`adminEmergency.js`,
+  menu "Số khẩn cấp"): `/api/admin/emergency-contacts` GET, POST (201), PUT `/{id}` (`changed:false` when nothing
+  changed), PUT `/{id}/active`, DELETE `/{id}`, PUT `/order` `{category, ids}` (409 when the list changed meanwhile);
+  activity log target EMERGENCY_CONTACT (labels on the log page). Not included (no official page reachable on
+  08/12/2026): the embassy's 24-hour citizen-protection mobile line; see the sources document.
+- Tests: `feature/emergency/*Test` (`asvsj_emergency_test_20261207`), Node `emergency-view`, `emergency-sw`.
 
 ## Working notes
 - `spring.flyway.out-of-order=true`: migrations are written on several branches at once (V9 here while the HandBook

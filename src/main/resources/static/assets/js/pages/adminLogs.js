@@ -33,6 +33,12 @@ async function main() {
                 <option value="KEYWORD_ADD">Thêm từ khóa cấm (KEYWORD_ADD)</option>
                 <option value="KEYWORD_UPDATE">Sửa từ khóa cấm (KEYWORD_UPDATE)</option>
                 <option value="KEYWORD_DELETE">Xóa từ khóa cấm (KEYWORD_DELETE)</option>
+                <option value="EMERGENCY_CONTACT_CREATED">Thêm số khẩn cấp (EMERGENCY_CONTACT_CREATED)</option>
+                <option value="EMERGENCY_CONTACT_UPDATED">Sửa số khẩn cấp (EMERGENCY_CONTACT_UPDATED)</option>
+                <option value="EMERGENCY_CONTACT_SHOWN">Hiện số khẩn cấp (EMERGENCY_CONTACT_SHOWN)</option>
+                <option value="EMERGENCY_CONTACT_HIDDEN">Ẩn số khẩn cấp (EMERGENCY_CONTACT_HIDDEN)</option>
+                <option value="EMERGENCY_CONTACT_REORDERED">Sắp xếp số khẩn cấp (EMERGENCY_CONTACT_REORDERED)</option>
+                <option value="EMERGENCY_CONTACT_DELETED">Xóa số khẩn cấp (EMERGENCY_CONTACT_DELETED)</option>
             </select>
 
             <button type="button" class="btn sm" id="refreshLogsBtn">
@@ -230,6 +236,12 @@ function formatAction(action) {
         case "KEYWORD_ADD": return "Thêm từ cấm";
         case "KEYWORD_UPDATE": return "Sửa từ cấm";
         case "KEYWORD_DELETE": return "Xóa từ cấm";
+        case "EMERGENCY_CONTACT_CREATED": return "Thêm số khẩn cấp";
+        case "EMERGENCY_CONTACT_UPDATED": return "Sửa số khẩn cấp";
+        case "EMERGENCY_CONTACT_SHOWN": return "Hiện số khẩn cấp";
+        case "EMERGENCY_CONTACT_HIDDEN": return "Ẩn số khẩn cấp";
+        case "EMERGENCY_CONTACT_REORDERED": return "Sắp xếp số khẩn cấp";
+        case "EMERGENCY_CONTACT_DELETED": return "Xóa số khẩn cấp";
         default: return action;
     }
 }
@@ -242,6 +254,12 @@ function getActionBadgeClass(action) {
         case "KEYWORD_ADD": return "ok";
         case "KEYWORD_UPDATE": return "lan";
         case "KEYWORD_DELETE": return "crit";
+        case "EMERGENCY_CONTACT_CREATED": return "ok";
+        case "EMERGENCY_CONTACT_UPDATED":
+        case "EMERGENCY_CONTACT_SHOWN":
+        case "EMERGENCY_CONTACT_REORDERED": return "lan";
+        case "EMERGENCY_CONTACT_HIDDEN": return "warn";
+        case "EMERGENCY_CONTACT_DELETED": return "crit";
         default: return "";
     }
 }

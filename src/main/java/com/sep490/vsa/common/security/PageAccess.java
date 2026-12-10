@@ -38,12 +38,12 @@ public final class PageAccess {
 
     static final RequestMatcher SHARED = any(
             "/login", "/register", "/complete-signup", "/forgot-password", "/reset-password", "/terms",
-            "/data-deletion",
+            "/data-deletion", "/emergency",
             "/pages/login.html", "/pages/register.html", "/pages/complete-signup.html",
             "/pages/forgot-password.html", "/pages/reset-password.html", "/pages/terms.html",
-            "/pages/data-deletion.html",
+            "/pages/data-deletion.html", "/pages/emergency.html",
             "/assets/**", "/components/**", "/media/**", "/favicon.ico", "/apple-touch-icon.png",
-            "/manifest.webmanifest", "/sw.js", "/error", "/oauth2/**", "/login/oauth2/**");
+            "/manifest.webmanifest", "/sw.js", "/emergency-sw.js", "/error", "/oauth2/**", "/login/oauth2/**");
 
     static final RequestMatcher ADMIN = any("/admin", "/admin/**", "/pages/admin/**");
     static final RequestMatcher MODERATOR = any("/moderator", "/moderator/**", "/pages/moderator/**");

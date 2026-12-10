@@ -813,8 +813,8 @@ button.card:hover, a.card:hover { border-color: var(--brand); }
     .staff-top .logo-txt { display: none; }
     .staff-top .site-account .btn.sm { padding: 0 9px; }
 }
-/* the logo's name leaves room for "Tin nhắn", the bell and "Đăng xuất" on the smallest phones */
-@media (max-width: 360px) {
+/* the logo's name leaves room for "Khẩn cấp", "Tin nhắn", the bell and "Đăng xuất" on the smallest phones */
+@media (max-width: 372px) {
     .logo .logo-name { display: none; }
 }
 @media (max-width: 320px) {

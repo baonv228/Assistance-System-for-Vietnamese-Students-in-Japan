@@ -56,6 +56,8 @@ public final class CleanUrls {
         PAGES.put("/forgot-password", "/pages/forgot-password.html");
         PAGES.put("/reset-password", "/pages/reset-password.html");
         PAGES.put("/events", "/pages/events.html");
+        PAGES.put("/emergency", "/pages/emergency.html");
+        PAGES.put("/admin/emergency", "/pages/admin/emergency.html");
 
         PAGES.put("/moderator", "/pages/moderator/index.html");
         PAGES.put("/moderator/events", "/pages/moderator/events.html");

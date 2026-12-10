@@ -181,6 +181,10 @@ export const apiClient = {
     nearestArea: (lat, lng) => request(`/areas/nearest?${toQuery({ lat, lng })}`),
     area: (id) => request(`/areas/${encodeURIComponent(id)}`),
 
+    // "Liên hệ khẩn cấp" (public) → { groups: [{ category, label, contacts: [{ id, name, phone, dial, description,
+    // languages, hours, regionNote, sourceUrl, verifiedOn }] }], updatedAt }
+    emergencyContacts: () => request("/emergency-contacts"),
+
     // Notifications (bell panel + "Thông báo"). page → { items, hasMore, unread } (unreadOnly: tab "Chưa đọc");
     // summary → { unread, latestId, processing, fresh: notifications after `after`, newest first, unseen: unread
     // after `seen` = the number on the bell }; readNotification(id) / readNotifications(upToId) → { unread }

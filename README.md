@@ -88,6 +88,7 @@ Mỗi thư mục con là một chức năng của website.
   - `GuideController.java`: nhận request HTTP liên quan đến hướng dẫn và trả response.
   - `GuideService.java`: xử lý nghiệp vụ guide.
   - `GuideResponse.java`: định nghĩa dữ liệu hướng dẫn trả về qua API.
+- `emergency/`: số điện thoại khẩn cấp (trang `/emergency` cho mọi người, Admin quản lý ở `/admin/emergency`).
 
 ### `VietnameseStudentAssistanceApplication.java`
 Class khởi động Spring Boot. Không đặt nghiệp vụ riêng của feature vào class này.

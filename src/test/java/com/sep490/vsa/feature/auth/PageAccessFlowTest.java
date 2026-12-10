@@ -77,16 +77,16 @@ class PageAccessFlowTest {
     /** Everyone, signed in or not. */
     private static final List<String> SHARED = List.of(
             "/login", "/login?next=%2Fsaved", "/register", "/complete-signup", "/forgot-password",
-            "/reset-password", "/terms", "/terms?doc=privacy", "/data-deletion",
+            "/reset-password", "/terms", "/terms?doc=privacy", "/data-deletion", "/emergency",
             "/assets/css/site.css", "/assets/js/components/staff-desk.js", "/assets/js/pages/staff-account.js",
-            "/manifest.webmanifest", "/sw.js", "/apple-touch-icon.png");
+            "/manifest.webmanifest", "/sw.js", "/emergency-sw.js", "/apple-touch-icon.png");
     private static final Map<String, String> HOME = Map.of(
             "USER", "/", "MODERATOR", "/moderator", "ACADEMIC_MANAGER", "/academic", "ADMIN", "/admin");
     private static final List<String> STAFF_ROLES = List.of("MODERATOR", "ACADEMIC_MANAGER", "ADMIN");
 
     static {
         STAFF.put("ADMIN", List.of("/admin", "/admin/users", "/admin/users/1", "/admin/system-config",
-                "/admin/activity-log", "/admin/account"));
+                "/admin/activity-log", "/admin/emergency", "/admin/account"));
         STAFF.put("MODERATOR", List.of("/moderator", "/moderator/tags", "/moderator/reports", "/moderator/closed",
                 "/moderator/pins", "/moderator/events", "/moderator/guides", "/moderator/faq-suggestions",
                 "/moderator/faqs", "/moderator/places", "/moderator/places?id=1", "/moderator/merge",
