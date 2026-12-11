@@ -149,7 +149,8 @@ public final class BannedKeywordSource {
             }
         }
         migrations.sort(Comparator.comparing(Migration::version, BannedKeywordSource::compareVersions)
-                .thenComparing(Migration::name).thenComparing(m -> m.file().toString()));
+                .thenComparing((Migration a, Migration b) -> a.name().compareTo(b.name()))
+                .thenComparing((Migration a, Migration b) -> a.file().toString().compareTo(b.file().toString())));
         return migrations;
     }
 
