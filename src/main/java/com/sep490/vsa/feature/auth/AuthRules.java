@@ -6,9 +6,9 @@ import java.util.Locale;
 /**
  * Limits of the sign-up and login flows. Where the Admin has a setting (table system_settings), the value here is
  * only its default: {@link AuthService} and {@link RegistrationService} read the setting on every request and fall
- * back to these when it is missing or not a number.
+ * back to these when it is missing or not a number. Public only for {@link #mailboxOf}.
  */
-final class AuthRules {
+public final class AuthRules {
 
     static final int CODE_DIGITS = 6;
     /** Defaults of email_code_minutes, email_code_attempts, email_code_resend_seconds and register_ticket_minutes. */
@@ -44,9 +44,9 @@ final class AuthRules {
     }
 
     /**
-     * The mailbox a (normalized) address delivers to, used only to count codes: the account keeps the email exactly as
-     * typed. A "+tag" is dropped for every domain, and for Gmail the dots too: "a.b+x@gmail.com", "ab+y@gmail.com" and
-     * "ab@googlemail.com" are all "ab@gmail.com".
+     * The mailbox a (normalized) address delivers to, used to count codes (and, through {@link #mailboxOf}, by the
+     * rating rules): the account keeps the email exactly as typed. A "+tag" is dropped for every domain, and for Gmail
+     * the dots too: "a.b+x@gmail.com", "ab+y@gmail.com" and "ab@googlemail.com" are all "ab@gmail.com".
      */
     static String mailbox(String email) {
         int at = email.lastIndexOf('@');
@@ -64,6 +64,16 @@ final class AuthRules {
             domain = "gmail.com";
         }
         return local + "@" + domain;
+    }
+
+    /**
+     * The mailbox an account's email delivers to ({@link #mailbox} of the trimmed, lower-case address), for rules that
+     * treat accounts of one mailbox as one person (feature/blog Ratings: "An.Nguyen+x@GoogleMail.com" and
+     * "annguyen@gmail.com" are one mailbox, "a.b@example.com" and "ab@example.com" are not). Null for a null or blank
+     * email.
+     */
+    public static String mailboxOf(String email) {
+        return email == null || email.isBlank() ? null : mailbox(normalizeEmail(email));
     }
 
     /** An Admin setting kept inside the range the code and the columns can take. */

@@ -1,5 +1,6 @@
 package com.sep490.vsa.feature.blog;
 
+import com.sep490.vsa.common.settings.SystemSettings;
 import com.sep490.vsa.feature.blog.BlogDetailDtos.Media;
 import com.sep490.vsa.feature.blog.BlogDtos.Author;
 import com.sep490.vsa.feature.blog.BlogDtos.PlaceRef;
@@ -44,9 +45,11 @@ public class BlogFeedRepository {
             AND %s""".formatted(ActiveAuthors.of("b"));
 
     private final NamedParameterJdbcTemplate jdbc;
+    private final SystemSettings settings;
 
-    public BlogFeedRepository(NamedParameterJdbcTemplate jdbc) {
+    public BlogFeedRepository(NamedParameterJdbcTemplate jdbc, SystemSettings settings) {
         this.jdbc = jdbc;
+        this.settings = settings;
     }
 
     /** One row of {@code blogs} joined with its author, before topics, places and tags are attached. */
@@ -74,6 +77,7 @@ public class BlogFeedRepository {
             case NEWEST -> "b.is_pinned DESC, b.created_at DESC, b.id DESC";
             case LIKES -> "b.like_count DESC, b.created_at DESC, b.id DESC";
             case COMMENTS -> "b.comment_count DESC, b.created_at DESC, b.id DESC";
+            case RATING -> Ratings.blogOrder();
         };
         return jdbc.query(SELECT_ROW + " WHERE " + where + " ORDER BY " + order + " LIMIT :limit OFFSET :offset",
                 params, BlogFeedRepository::row);
@@ -236,6 +240,27 @@ public class BlogFeedRepository {
         }
         return new HashSet<>(jdbc.query("SELECT blog_id FROM blog_likes WHERE user_id = :userId AND blog_id IN (:ids)",
                 Map.of("userId", userId, "ids", blogIds), (rs, i) -> rs.getLong(1)));
+    }
+
+    /** Ratings of active accounts for these posts (or questions) that have any ({@link Ratings}). */
+    public Map<Long, Ratings.Sum> ratingsOf(Collection<Long> blogIds) {
+        Map<Long, Ratings.Sum> result = new HashMap<>();
+        if (blogIds.isEmpty()) {
+            return result;
+        }
+        jdbc.query("SELECT r.blog_id, COUNT(*), SUM(r.stars) FROM blog_ratings r WHERE r.blog_id IN (:ids) AND "
+                        + Ratings.ACTIVE_RATER + " GROUP BY r.blog_id", Map.of("ids", blogIds), (ResultSet rs) -> {
+                    while (rs.next()) {
+                        result.put(rs.getLong(1), new Ratings.Sum(rs.getInt(2), rs.getLong(3)));
+                    }
+                    return null;
+                });
+        return result;
+    }
+
+    /** Ratings an item needs before its average shows: the Admin setting {@code rating_min_count}, kept within 3–20. */
+    public int ratingMinCount() {
+        return Ratings.minCount(settings.getInt(SystemSettings.RATING_MIN_COUNT, Ratings.DEFAULT_MIN_COUNT));
     }
 
     /** Which of these posts (or questions) the user saved ("Đã lưu"); empty for a guest. */

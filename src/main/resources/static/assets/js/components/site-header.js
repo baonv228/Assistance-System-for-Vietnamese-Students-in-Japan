@@ -20,7 +20,14 @@ const TABS = [
     ["qa", "Hỏi-Đáp", "contact_support", "/qa", true, 6],
     ["guide", "Cẩm nang", "menu_book", "/guides", false, 4]
     // "Câu hỏi thường gặp" (FAQ) is a tab of Hỏi-Đáp (/qa?tab=faq)
+    // "Trợ lý Senpai" is the round button in the bottom right corner (assistantButton), not a link of the bar
 ];
+
+/**
+ * Pages without the "Trợ lý Senpai" corner button: the assistant itself, and pages whose own controls sit in the bottom
+ * right corner (the message box of "Tin nhắn", the Map's tools and credit) or that must stay plain ("Khẩn cấp").
+ */
+const NO_ASSISTANT_BUTTON = new Set(["assistant", "messages", "map", "emergency"]);
 
 const current = (key, active) => (key === active ? 'aria-current="page"' : "");
 const link = ([key, label, icon, href, , priority], active) =>
@@ -50,7 +57,7 @@ export async function mountSiteHeader(active) {
             </div>
         </nav>
         <span class="grow"></span>
-        <div class="site-account">${accountHtml(user, active)}</div>`;
+        <div class="site-account">${emergencyButton(active)}${accountHtml(user, active)}</div>`;
     document.body.prepend(header);
     addSkipLink();
     fitNav(header);
@@ -65,6 +72,10 @@ export async function mountSiteHeader(active) {
     document.body.append(tabbar, moreSheet(user, active));
     document.body.classList.add("has-tabbar");
     tabbar.querySelector(".tab-more").addEventListener("click", openSheet);
+    if (!NO_ASSISTANT_BUTTON.has(active)) {
+        document.body.append(assistantButton());
+        document.body.classList.add("has-assistant-fab");
+    }
 
     header.querySelector("[data-logout]")?.addEventListener("click", logout);
     // Back to this page after signing in. Read again when pressed: list pages keep their filters in the address and
@@ -81,6 +92,30 @@ export async function mountSiteHeader(active) {
         startLive();
     }
     return user;
+}
+
+/**
+ * The red "Khẩn cấp" button (pages/emergency.html: 110 / 119, the help numbers, phrases to show), for guests and
+ * Members alike, on desktop and phones. Its label shows where the account names show (wide screens); elsewhere the
+ * icon alone, with the name for screen readers.
+ */
+function emergencyButton(active) {
+    // Narrower below 392 px (padding 12 px down to 4 px at 376 px and less), so the Member's buttons keep the bar's right
+    // padding on phones; the label shows only where the bar shows names (the .who rules of site.css)
+    return `<a class="btn sm dan solid em-btn" href="/emergency" style="padding-inline: clamp(4px, calc(50vw - 184px), 12px)" title="Khẩn cấp: số gọi cứu hộ, cảnh sát, cấp cứu" aria-label="Khẩn cấp" ${current("emergency", active)}>${ic("emergency")}<span class="who">Khẩn cấp</span></a>`;
+}
+
+/**
+ * "Trợ lý Senpai" (/assistant) as a round button in the bottom right corner, above the phone tab bar, for guests and
+ * Members (a guest is sent to sign in and comes back): the robot with an "AI" badge. Its name "Hỏi Trợ lý Senpai" shows
+ * as a bubble on its left on hover and keyboard focus, and is always there for screen readers.
+ */
+function assistantButton() {
+    const button = document.createElement("a");
+    button.className = "assistant-fab";
+    button.href = "/assistant";
+    button.innerHTML = `${ic("smart_toy")}<span class="assistant-fab-ai" aria-hidden="true">AI</span><span class="assistant-fab-label">Hỏi Trợ lý Senpai</span>`;
+    return button;
 }
 
 function accountHtml(user, active) {

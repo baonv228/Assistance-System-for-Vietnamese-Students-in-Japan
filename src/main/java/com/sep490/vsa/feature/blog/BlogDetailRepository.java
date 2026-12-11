@@ -14,8 +14,10 @@ import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -245,6 +247,121 @@ public class BlogDetailRepository {
         return (int) count("SELECT like_count FROM comments WHERE id = ?", commentId);
     }
 
+    // ---------------------------------------------------------------- ratings ("Đánh giá từ cộng đồng", see Ratings)
+
+    /** Gives or changes ({@code stars} 1–5) the user's rating of the post, or removes it (null). */
+    public void setBlogRating(long blogId, long userId, Integer stars, Instant now) {
+        if (stars == null) {
+            jdbc.update("DELETE FROM blog_ratings WHERE blog_id = ? AND user_id = ?", blogId, userId);
+            return;
+        }
+        Timestamp at = Timestamp.from(now);
+        jdbc.update("""
+                INSERT INTO blog_ratings (blog_id, user_id, stars, created_at, updated_at) VALUES (?, ?, ?, ?, ?)
+                ON DUPLICATE KEY UPDATE stars = ?, updated_at = ?""", blogId, userId, stars, at, at, stars, at);
+    }
+
+    /** The same for a comment, answer or reply. */
+    public void setCommentRating(long commentId, long userId, Integer stars, Instant now) {
+        if (stars == null) {
+            jdbc.update("DELETE FROM comment_ratings WHERE comment_id = ? AND user_id = ?", commentId, userId);
+            return;
+        }
+        Timestamp at = Timestamp.from(now);
+        jdbc.update("""
+                INSERT INTO comment_ratings (comment_id, user_id, stars, created_at, updated_at) VALUES (?, ?, ?, ?, ?)
+                ON DUPLICATE KEY UPDATE stars = ?, updated_at = ?""", commentId, userId, stars, at, at, stars, at);
+    }
+
+    /** How many active accounts gave the post each number of stars (stars → ratings; missing = none). */
+    public Map<Integer, Integer> blogStars(long blogId) {
+        Map<Integer, Integer> result = new HashMap<>();
+        jdbc.query("SELECT r.stars, COUNT(*) FROM blog_ratings r WHERE r.blog_id = ? AND " + Ratings.ACTIVE_RATER
+                + " GROUP BY r.stars", (ResultSet rs) -> {
+                    while (rs.next()) {
+                        result.put(rs.getInt(1), rs.getInt(2));
+                    }
+                    return null;
+                }, blogId);
+        return result;
+    }
+
+    /** The user's own stars for the post, or null. */
+    public Integer myBlogStars(long blogId, long userId) {
+        return jdbc.query("SELECT stars FROM blog_ratings WHERE blog_id = ? AND user_id = ?",
+                (rs, i) -> rs.getInt(1), blogId, userId).stream().findFirst().orElse(null);
+    }
+
+    /** Ratings of active accounts for each comment, answer and reply of the post that has any. */
+    public Map<Long, Ratings.Sum> commentRatings(long blogId) {
+        Map<Long, Ratings.Sum> result = new HashMap<>();
+        jdbc.query("""
+                SELECT r.comment_id, COUNT(*), SUM(r.stars) FROM comment_ratings r JOIN comments c ON c.id = r.comment_id
+                WHERE c.blog_id = ? AND %s GROUP BY r.comment_id""".formatted(Ratings.ACTIVE_RATER), (ResultSet rs) -> {
+                    while (rs.next()) {
+                        result.put(rs.getLong(1), new Ratings.Sum(rs.getInt(2), rs.getLong(3)));
+                    }
+                    return null;
+                }, blogId);
+        return result;
+    }
+
+    /** The user's own stars for the comments of the post (comment id → stars). */
+    public Map<Long, Integer> myCommentStars(long blogId, long userId) {
+        Map<Long, Integer> result = new HashMap<>();
+        jdbc.query("""
+                SELECT r.comment_id, r.stars FROM comment_ratings r JOIN comments c ON c.id = r.comment_id
+                WHERE c.blog_id = ? AND r.user_id = ?""", (ResultSet rs) -> {
+                    while (rs.next()) {
+                        result.put(rs.getLong(1), rs.getInt(2));
+                    }
+                    return null;
+                }, blogId, userId);
+        return result;
+    }
+
+    /** Ratings of active accounts for one comment. */
+    public Ratings.Sum commentRating(long commentId) {
+        return jdbc.queryForObject("SELECT COUNT(*), COALESCE(SUM(r.stars), 0) FROM comment_ratings r "
+                        + "WHERE r.comment_id = ? AND " + Ratings.ACTIVE_RATER,
+                (rs, i) -> new Ratings.Sum(rs.getInt(1), rs.getLong(2)), commentId);
+    }
+
+    /** The account's email as stored; null when it has none or the row is missing. */
+    public String emailOf(long userId) {
+        return jdbc.query("SELECT email FROM users WHERE id = ?", (rs, i) -> rs.getString(1), userId)
+                .stream().findFirst().orElse(null);
+    }
+
+    /**
+     * Emails of the other accounts that rated the post, whatever their status (a locked account's stars do not count
+     * but its row is still there). Read after the post row is locked, so ratings of the post run one after another.
+     */
+    public List<String> otherBlogRaterEmails(long blogId, long exceptUserId) {
+        return jdbc.query("""
+                SELECT u.email FROM blog_ratings r JOIN users u ON u.id = r.user_id
+                WHERE r.blog_id = ? AND r.user_id <> ?""", (rs, i) -> rs.getString(1), blogId, exceptUserId);
+    }
+
+    /** {@link #otherBlogRaterEmails} for a comment, answer or reply. */
+    public List<String> otherCommentRaterEmails(long commentId, long exceptUserId) {
+        return jdbc.query("""
+                SELECT u.email FROM comment_ratings r JOIN users u ON u.id = r.user_id
+                WHERE r.comment_id = ? AND r.user_id <> ?""", (rs, i) -> rs.getString(1), commentId, exceptUserId);
+    }
+
+    /**
+     * {@link #member} with a shared lock on the users row until the transaction ends. A rating takes it after the post
+     * (and comment) row and before it writes, the order its foreign key would lock the row in anyway: a lock or "Xóa
+     * tài khoản" of the rater already holding the row is waited for and then seen, so no rating row of a deleted
+     * account is written after its ratings were deleted.
+     */
+    public Optional<Member> lockMemberShared(long userId) {
+        return jdbc.query("SELECT role, status, created_at FROM users WHERE id = ? FOR SHARE",
+                (rs, i) -> new Member(rs.getString(1), rs.getString(2), instant(rs.getTimestamp(3))), userId)
+                .stream().findFirst();
+    }
+
     public void setSaved(long blogId, long userId, boolean on, Instant now) {
         if (on) {
             jdbc.update("INSERT IGNORE INTO saved_blogs (blog_id, user_id, created_at) VALUES (?, ?, ?)",
@@ -326,6 +443,7 @@ public class BlogDetailRepository {
         jdbc.update("UPDATE comments SET status = 'REMOVED', content = '', removed_at = ? WHERE id = ?",
                 Timestamp.from(now), commentId);
         jdbc.update("DELETE FROM comment_likes WHERE comment_id = ?", commentId);
+        jdbc.update("DELETE FROM comment_ratings WHERE comment_id = ?", commentId);
         jdbc.update("UPDATE comments SET like_count = 0 WHERE id = ?", commentId);
     }
 

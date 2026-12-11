@@ -62,6 +62,8 @@
 .seg button:hover { color: var(--ink); background: var(--surface-2); }
 .seg button[aria-pressed="true"] { background: var(--brand-soft); color: var(--brand-text); }
 .seg button:focus-visible { outline: none; box-shadow: var(--focus); }
+/* blog.html: why "Đánh giá cao" orders the posts as it does, shown only while it is chosen (blog.js) */
+.sort-hint { flex-basis: 100%; margin: 0; text-align: end; overflow-wrap: anywhere; }
 
 .dd { position: relative; }
 .dd summary { list-style: none; }
@@ -512,6 +514,7 @@ html.pm-lock { overflow: hidden; }
     .blog-head .row { width: 100%; }
     .blog-head .btn { flex: 1; }
     .blog-filters .grow { display: none; }
+    .sort-hint { text-align: start; }
 }
 
 /* ---------------- "…" of a post, as on Facebook (lib/post-menu.js): the cards of the lists and the post page ---- */
@@ -616,3 +619,153 @@ html.pm-lock { overflow: hidden; }
 }
 .post-report-dlg textarea:focus { outline: none; border-color: var(--brand); box-shadow: var(--focus); }
 .post-report-dlg .row.end { justify-content: flex-end; }
+
+/* ---------------- "Đánh giá từ cộng đồng": 1–5 stars of posts and comments (lib/rating.js) ----------------
+   Post cards (Blog, Home, /for-you) show the chip; the post page (blog-detail.js) shows the block and the stars of
+   each comment, answer and reply (questions themselves are not rated). Stars are the lantern colour, as on the Map's
+   place reviews. */
+.rating-chip { display: inline-flex; align-items: center; gap: 3px; color: var(--muted); white-space: nowrap; }
+.rating-chip .ic { font-size: 18px; color: var(--lantern); font-variation-settings: 'FILL' 1, 'wght' 500, 'GRAD' 0, 'opsz' 24; }
+.rating-chip b { color: var(--ink); font-weight: 700; }
+.rating-chip.high b { color: var(--ok); }
+.rating-chip.low b { color: var(--crit); }
+.rating-chip.pending .ic { color: var(--muted); font-variation-settings: 'FILL' 0, 'wght' 500, 'GRAD' 0, 'opsz' 24; }
+
+/* the score in the top right corner of a post card, beside "…" (rating.js ratingScore): "★ 4,3" over "12 lượt",
+   about as tall as the avatar; amber, green when rated high, red when rated low, like the post page's badge */
+.fbp-flags { align-items: center; }
+.fbp-score {
+    display: inline-grid;
+    justify-items: center;
+    align-content: center;
+    gap: 1px;
+    min-width: 58px;
+    min-height: 40px;
+    padding: 3px 10px;
+    border: 1px solid rgba(232, 163, 60, .35);
+    border-radius: 12px;
+    background: var(--lantern-soft);
+    color: var(--lantern-text);
+    text-decoration: none;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.fs-avg { display: inline-flex; align-items: center; gap: 2px; font-size: 17px; }
+.fs-avg b { font-weight: 800; }
+.fs-avg .ic { font-size: 18px; color: var(--lantern); font-variation-settings: 'FILL' 1, 'wght' 500, 'GRAD' 0, 'opsz' 24; }
+.fs-count { font-size: 11.5px; font-weight: 600; opacity: .85; }
+.fbp-score.high { background: var(--ok-soft); color: var(--ok); border-color: rgba(46, 125, 91, .3); }
+.fbp-score.low { background: var(--crit-soft); color: var(--crit); border-color: rgba(179, 38, 30, .3); }
+.fbp-score:hover { box-shadow: 0 1px 4px rgba(47, 62, 110, .18); }
+.fbp-score:hover .fs-count { text-decoration: underline; }
+.fbp-head .fbp-score:focus-visible { outline: none; box-shadow: var(--focus); border-radius: 12px; }
+@media (max-width: 360px) {
+    .fbp-score { padding-inline: 7px; }             /* "1.234 lượt" stays beside the name at 320 px */
+}
+/* the card's score and the post page's badge open the block below the sticky top bar */
+.rating-box { scroll-margin-top: 76px; }
+
+.stars-meter { position: relative; display: inline-flex; line-height: 1; vertical-align: middle; }
+.stars-meter > span { display: inline-flex; white-space: nowrap; }
+.stars-meter .ic { font-size: 20px; font-variation-settings: 'FILL' 1, 'wght' 500, 'GRAD' 0, 'opsz' 24; }
+.sm-base { color: var(--line); }
+.sm-fill { position: absolute; inset: 0 auto 0 0; overflow: hidden; color: var(--lantern); }
+
+.rating-box { display: grid; gap: 10px; padding-top: 14px; border-top: 1px solid var(--line); }
+.rating-box h2 { display: flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 700; }
+.rating-box h2 .ic { font-size: 19px; color: var(--brand); }
+/* right under the title: the stars are members' opinions, not a check of the information */
+.rating-disclaimer { margin: -4px 0 0; overflow-wrap: anywhere; }
+.rating-warn { margin: 0; }
+.rating-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.rating-summary { display: grid; gap: 10px; }
+.rating-score { display: flex; align-items: center; gap: 12px; }
+.rating-avg { font-size: 40px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+.rating-meta { display: grid; gap: 3px; justify-items: start; font-size: 13.5px; color: var(--muted); }
+.rating-level { font-weight: 700; }
+.rating-level.high { color: var(--ok); }
+.rating-level.mid { color: var(--warn); }
+.rating-level.low { color: var(--crit); }
+.rating-bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.rating-bars li { display: grid; grid-template-columns: 30px minmax(0, 1fr) 28px; align-items: center; gap: 8px; }
+.rb-star { display: inline-flex; align-items: center; gap: 2px; font-variant-numeric: tabular-nums; }
+.rb-star .ic { font-size: 14px; color: var(--lantern); font-variation-settings: 'FILL' 1, 'wght' 500, 'GRAD' 0, 'opsz' 24; }
+.rb-bar { height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.rb-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--lantern); }
+.rb-n { text-align: right; font-variant-numeric: tabular-nums; }
+.rating-wait { display: flex; align-items: flex-start; gap: 6px; margin: 0; color: var(--muted); font-size: 14px; }
+.rating-wait .ic { font-size: 19px; flex: none; }
+.rating-mine { display: grid; gap: 6px; justify-items: start; padding: 12px; border-radius: 12px; background: var(--surface-2); }
+.rating-ask { font-weight: 600; font-size: 14.5px; }
+.rating-own { align-self: center; margin: 0; }
+
+/* five star buttons: the chosen one and those before it are lit; while the pointer is on them, the stars up to it */
+.star-input { display: inline-flex; gap: 2px; }
+.star-btn {
+    display: inline-grid;
+    place-items: center;
+    min-width: 40px;
+    min-height: 40px;
+    padding: 2px;
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    cursor: pointer;
+}
+.star-btn .ic { font-size: 30px; color: var(--muted); font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24; }
+.star-btn.on .ic { color: var(--lantern); font-variation-settings: 'FILL' 1, 'wght' 400, 'GRAD' 0, 'opsz' 24; }
+@media (hover: hover) {
+    .star-input:hover .star-btn .ic { color: var(--muted); font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24; }
+    .star-input .star-btn:hover .ic, .star-input .star-btn:has(~ .star-btn:hover) .ic {
+        color: var(--lantern); font-variation-settings: 'FILL' 1, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+    }
+}
+.star-btn:focus-visible { outline: none; box-shadow: var(--focus); }
+.star-btn:disabled, .star-btn[aria-disabled="true"] { cursor: progress; opacity: .6; }
+/* while the item's rating request runs, its stars and "Bỏ đánh giá" wait (RT-03): aria-disabled, so they keep the
+   focus; they look like disabled buttons */
+.star-box.busy .btn[aria-disabled="true"] { opacity: .55; }
+.star-box.busy .star-input, .star-box.busy .btn:disabled, .star-box.busy .btn[aria-disabled="true"] { cursor: progress; }
+.star-hint { min-height: 1.4em; margin: 0; font-size: 13.5px; }
+/* after 1–2 stars: a serious mistake goes to the Moderators through the item's report dialog */
+.rating-report {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    max-width: 100%;
+    margin: 2px 0 0;
+    font-size: 13.5px;
+    color: var(--muted);
+}
+.rating-report > span { min-width: 0; overflow-wrap: anywhere; }
+.comment-rate .rating-report { flex-basis: 100%; }
+
+.rating-slot { display: contents; }
+a.badge.rating-badge { text-decoration: none; background: var(--lantern-soft); color: var(--lantern-text); }
+.rating-badge .ic { color: var(--lantern); font-variation-settings: 'FILL' 1, 'wght' 500, 'GRAD' 0, 'opsz' 24; }
+a.badge.rating-badge.high { background: var(--ok-soft); color: var(--ok); }
+a.badge.rating-badge.low { background: var(--crit-soft); color: var(--crit); }
+.rating-badge .rb-sep { opacity: .6; }
+
+/* a comment's stars: its average next to "Thích", "Đánh giá" opens the row of stars under it */
+.comment-actions .rating-chip { padding: 0 6px; font-size: 13px; }
+.comment-actions .rating-chip .ic { font-size: 16px; }
+.rate-btn.on .ic { color: var(--lantern); font-variation-settings: 'FILL' 1, 'wght' 500, 'GRAD' 0, 'opsz' 24; }
+.comment-rate {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 8px;
+    padding: 8px 10px;
+    border-radius: 12px;
+    background: var(--surface-2);
+}
+.comment-rate .rating-ask { flex-basis: 100%; font-size: 13.5px; }
+.comment-rate .star-btn { min-width: 36px; min-height: 36px; }
+.comment-rate .star-btn .ic { font-size: 25px; }
+
+@media (max-width: 640px) {
+    .rating-grid { grid-template-columns: minmax(0, 1fr); }
+}

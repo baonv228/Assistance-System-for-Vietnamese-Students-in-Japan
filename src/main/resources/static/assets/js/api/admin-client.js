@@ -144,6 +144,29 @@ export const adminClient = {
         method: "DELETE"
     }),
 
+    // Số khẩn cấp (trang /admin/emergency; trang công khai /emergency đọc GET /api/emergency-contacts)
+    getEmergencyContacts: () => adminRequest("/emergency-contacts"),
+    createEmergencyContact: (contact) => adminRequest("/emergency-contacts", {
+        method: "POST",
+        body: JSON.stringify(contact)
+    }),
+    updateEmergencyContact: (id, contact) => adminRequest(`/emergency-contacts/${id}`, {
+        method: "PUT",
+        body: JSON.stringify(contact)
+    }),
+    setEmergencyContactActive: (id, active) => adminRequest(`/emergency-contacts/${id}/active`, {
+        method: "PUT",
+        body: JSON.stringify({ active })
+    }),
+    deleteEmergencyContact: (id) => adminRequest(`/emergency-contacts/${id}`, {
+        method: "DELETE"
+    }),
+    // ids: mọi số của nhóm, kể cả số đang ẩn, theo thứ tự mới
+    reorderEmergencyContacts: (category, ids) => adminRequest("/emergency-contacts/order", {
+        method: "PUT",
+        body: JSON.stringify({ category, ids })
+    }),
+
     // Activity Logs
     getLogs: ({ page = 1, size = 20, action = "" } = {}) => {
         const params = new URLSearchParams();

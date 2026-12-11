@@ -90,8 +90,9 @@ async function renderMember(notice = "") {
                 ${welcomeCard(home)}
                 ${safely(() => forYouSection(home, notice), forYouFallback)}
             </div>
-            <aside class="mh-side" aria-label="Cẩm nang, tiếng Nhật, review và sự kiện cho bạn">
+            <aside class="mh-side" aria-label="Cẩm nang, Trợ lý Senpai, tiếng Nhật, review và sự kiện cho bạn">
                 ${side(() => guideWidget(home))}
+                ${side(assistantWidget)}
                 ${side(() => phraseWidget(home.phrase))}
                 ${side(() => reviewWidget(home))}
                 ${side(() => eventWidget(home.events))}
@@ -101,6 +102,7 @@ async function renderMember(notice = "") {
         </div>`;
     bindSpeak(listenQuest(home.phrase));
     bindSearch();
+    bindAskAssistant();
     bindForYou(home);
 }
 
@@ -491,6 +493,39 @@ const searchForm = () => `<form class="site-search home-search" role="search" ac
                placeholder="Tìm địa điểm, bài viết, sự kiện…">
         <button class="btn pri sm" type="submit">Tìm</button>
     </form>`;
+
+/** Examples under "Hỏi Trợ lý Senpai": each opens /assistant with the question typed in, never sent by itself. */
+const ASSISTANT_IDEAS = ["Mới sang Nhật cần làm thủ tục gì?", "Mất thẻ cư trú thì phải làm sao?"];
+
+/**
+ * "Hỏi Trợ lý Senpai" (Members): a question box that opens /assistant?q= with the question typed in (the member reads
+ * it and presses "Gửi" there), two examples and a link to the assistant.
+ */
+function assistantWidget() {
+    const ideas = ASSISTANT_IDEAS.map((q) =>
+        `<li><a class="mh-ask-idea" href="/assistant?${new URLSearchParams({ q })}">${ic("chat_bubble")}<span>${esc(q)}</span></a></li>`).join("");
+    return widget("smart_toy", "Hỏi Trợ lý Senpai", `<p class="mh-meta">Hỏi về thủ tục và đời sống ở Nhật: Senpai trả lời
+            từ Cẩm nang và Câu hỏi thường gặp, kèm nguồn để bạn kiểm tra.</p>
+        <form class="site-search mh-ask" action="/assistant" method="get" data-ask-assistant>
+            <label class="sr-only" for="mh-ask-q">Câu hỏi cho Trợ lý Senpai</label>
+            <input id="mh-ask-q" name="q" type="text" maxlength="500" autocomplete="off" enterkeyhint="go"
+                   placeholder="Bạn muốn hỏi gì?">
+            <button class="btn sm pri" type="submit" title="Hỏi Trợ lý Senpai">${ic("arrow_forward")}<span class="sr-only">Hỏi Trợ lý Senpai</span></button>
+        </form>
+        <ul class="mh-ask-ideas" aria-label="Gợi ý câu hỏi">${ideas}</ul>`,
+        headLink("/assistant", "Mở", "Mở Trợ lý Senpai"));
+}
+
+/** An empty question opens the assistant without "?q=". */
+function bindAskAssistant() {
+    const form = main.querySelector("[data-ask-assistant]");
+    form?.addEventListener("submit", (event) => {
+        if (!form.querySelector("input").value.trim()) {
+            event.preventDefault();
+            location.assign("/assistant");
+        }
+    });
+}
 
 /** An empty box is not sent: the focus stays in it. */
 function bindSearch() {

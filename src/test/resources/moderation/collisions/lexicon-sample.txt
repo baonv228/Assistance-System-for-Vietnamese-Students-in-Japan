@@ -1,0 +1,65 @@
+﻿bổ sung
+# Từ điển mẫu cho LexiconTest: từ và cụm từ tiếng Việt có thật, thêm vài dòng lạ để thử cách đọc.
+# Mỗi dòng một mục; chỉ lấy phần trước dấu TAB đầu tiên; dòng bắt đầu bằng # là chú thích.
+
+bạn gái
+bạn
+bàn
+bán
+bàn bạc
+con gái
+gọi điện
+đám cưới
+đám giỗ
+đàm phán
+mưa dầm
+mưa dầm dề
+dầm dề
+đăm đắm
+khách sạn	danh từ	hotel
+phở bò 	danh từ
+bao nhiêu
+bao giờ
+cái gì
+cái_gì
+
+# cùng một từ, hai cách đặt dấu (kiểu cũ và kiểu mới)
+hòa bình
+hoà bình
+khoẻ mạnh
+khỏe mạnh
+thuỷ điện
+ô-tô
+ô tô
+Hà Nội
+có
+có đi có lại
+có thể
+cô bác
+bác sĩ
+ngày mai
+mai mốt
+nhà thờ
+xin chào
+cảm ơn
+ăn cây nào rào cây nấy
+một hai ba bốn năm sáu bảy
+bạn gái
+   lo lắng   
+covid-19
+123
+xin chào!
+...
+ありがとう
+internet
+#không phải mục
+   
+		cột thừa
+bánh mì
+tiếng Nhật
+du học sinh
+thẻ cư trú
+trường học
+đi chợ
+nào
+biết

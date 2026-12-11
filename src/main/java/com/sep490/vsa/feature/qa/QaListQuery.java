@@ -28,6 +28,12 @@ public record QaListQuery(String keyword, List<Long> topicIds, Status status, So
 
     public enum Sort { NEWEST, LIKES, ANSWERS }
 
+    /**
+     * "Đánh giá cao", which Hỏi-Đáp no longer offers (questions are not rated, user decision RT-05): an address or app
+     * that still sends it gets the default order instead of an error. Any other unknown sort is still refused.
+     */
+    static final String REMOVED_RATING_SORT = "RATING";
+
     public static QaListQuery of(String q, List<Long> topicIds, String status, String sort, Integer page, Integer size,
                                  Long viewerId) {
         String raw = q == null ? "" : q.strip();
@@ -35,11 +41,12 @@ public record QaListQuery(String keyword, List<Long> topicIds, Status status, So
             throw ApiException.badRequest("Từ khóa tìm kiếm tối đa " + KEYWORD_MAX + " ký tự.");
         }
         String folded = VietnameseText.fold(raw);
+        boolean removedSort = sort != null && REMOVED_RATING_SORT.equals(sort.strip().toUpperCase(Locale.ROOT));
         return new QaListQuery(
                 folded.isEmpty() ? null : folded,
                 topicIds == null ? List.of() : topicIds.stream().filter(id -> id != null && id > 0).distinct().toList(),
                 parse(Status.class, status, Status.ALL),
-                parse(Sort.class, sort, Sort.NEWEST),
+                removedSort ? Sort.NEWEST : parse(Sort.class, sort, Sort.NEWEST),
                 page == null ? 0 : Math.max(0, page),
                 size == null ? DEFAULT_SIZE : Math.min(MAX_SIZE, Math.max(1, size)),
                 viewerId);

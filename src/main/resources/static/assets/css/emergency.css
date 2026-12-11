@@ -1,0 +1,224 @@
+/* "Khẩn cấp" (/emergency, pages/emergency.html + pages/emergency.js). Loads after tokens.css and site.css. Big tap
+   targets, high contrast, readable at 320 px; the phrase dialog fills the screen. */
+
+.empage { gap: 16px; }
+.em-head { display: grid; gap: 6px; }
+.em-head h1 { display: flex; align-items: center; gap: 8px; font-size: 30px; color: var(--crit); }
+.em-head h1 .ic { font-size: 32px; }
+.em-lead { font-size: 16px; }
+
+.em-offline {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+    padding: 10px 14px;
+    border-radius: 10px;
+    background: var(--warn-soft);
+    color: var(--warn);
+    font-weight: 600;
+}
+.em-offline[hidden] { display: none; }
+
+/* ---------------- 110 / 119 ---------------- */
+.em-call { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+body.app a.em-big {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+    min-height: 96px;
+    padding: 14px 18px;
+    border-radius: 18px;
+    color: #fff;
+    text-decoration: none;
+    box-shadow: 0 6px 18px rgba(47, 62, 110, .18);
+}
+.em-big.police { background: #1F3A8A; }
+.em-big.fire { background: var(--crit); }
+.em-big:hover { filter: brightness(1.08); }
+.em-big:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+.em-num { font-family: var(--font-display); font-size: 52px; font-weight: 800; line-height: 1; letter-spacing: -.02em; }
+.em-what { display: grid; gap: 2px; min-width: 0; }
+.em-what b { font-size: 18px; }
+.em-what span { font-size: 13.5px; opacity: .92; }
+.em-phone { font-size: 30px; }
+
+.btn.em-show {
+    min-height: 52px;
+    font-size: 16px;
+    border-color: var(--ink);
+    color: var(--ink);
+}
+
+/* ---------------- how to call ---------------- */
+.em-howto ol { margin: 0; padding-left: 22px; display: grid; gap: 6px; }
+.em-howto b[lang="ja"] { font-family: var(--font-ja); }
+.em-src { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+body.app .em-src a { color: var(--brand-text); font-weight: 600; }
+
+/* ---------------- groups of numbers ---------------- */
+#groups { display: grid; gap: 22px; }
+.em-group { display: grid; gap: 10px; }
+.em-group h2 { font-size: 20px; }
+.em-contacts { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.em-contact {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 12px;
+    align-items: center;
+    padding: 14px 16px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+}
+.em-c-body { display: grid; gap: 6px; min-width: 0; }
+.em-c-body h3 { font-size: 16.5px; overflow-wrap: anywhere; }
+.em-c-desc { font-size: 14px; overflow-wrap: anywhere; }
+.em-facts { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--muted); }
+.em-facts li { display: flex; gap: 4px; align-items: flex-start; min-width: 0; overflow-wrap: anywhere; }
+.em-facts .ic { font-size: 16px; vertical-align: -3px; }
+body.app a.btn.em-dial {
+    min-height: 48px;
+    padding: 0 16px;
+    background: var(--ok);
+    border-color: var(--ok);
+    color: #fff;
+    font-size: 16px;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+body.app a.btn.em-dial:hover { background: #256A4C; }
+.em-nodial { font-weight: 700; font-size: 16px; }
+
+/* ---------------- more ---------------- */
+.em-links { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+body.app a.em-link {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--surface-2);
+    color: var(--ink);
+    font-weight: 600;
+    text-decoration: none;
+}
+body.app a.em-link:hover { background: var(--brand-soft); }
+.em-link .ic { color: var(--brand); }
+.em-link:focus-visible { outline: none; box-shadow: var(--focus); }
+
+/* ---------------- "Đưa cho người xung quanh xem" ---------------- */
+dialog.em-dialog {
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: var(--bg);
+    color: var(--ink);
+}
+dialog.em-dialog::backdrop { background: rgba(20, 24, 40, .5); }
+.em-dlg-in {
+    max-width: 860px;
+    margin: 0 auto;
+    padding: 16px 16px calc(32px + env(safe-area-inset-bottom));
+    display: grid;
+    gap: 14px;
+}
+.em-dlg-head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 0;
+    background: var(--bg);
+}
+.em-dlg-head h2 { font-size: 20px; min-width: 0; }
+.em-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.em-field { display: grid; gap: 4px; font-size: 13.5px; font-weight: 600; min-width: 0; }
+.em-field input {
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    font-size: 16px;
+    font-weight: 400;
+}
+.em-field input:focus { outline: none; border-color: var(--brand); box-shadow: var(--focus); }
+.em-remember { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; font-size: 14px; }
+.em-pgroup { display: grid; gap: 8px; }
+.em-pgroup h3 { font-size: 16px; color: var(--muted); }
+.em-phrases { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.em-phrase {
+    width: 100%;
+    display: grid;
+    gap: 4px;
+    padding: 14px 16px;
+    border: 2px solid var(--line);
+    border-radius: 16px;
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.em-phrase:hover { border-color: var(--brand); }
+.em-phrase:focus-visible { outline: none; box-shadow: var(--focus); border-color: var(--brand); }
+.em-phrase.blank .em-ja { color: var(--muted); }
+.em-ja { font-family: var(--font-ja); font-size: 28px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.em-romaji { font-size: 15px; color: var(--brand-text); font-style: italic; overflow-wrap: anywhere; }
+.em-vi { font-size: 15px; overflow-wrap: anywhere; }
+
+/* one phrase alone, as big as the screen allows */
+.em-zoom {
+    position: fixed;
+    inset: 0;
+    z-index: 2;
+    display: grid;
+    background: #fff;
+}
+.em-zoom[hidden] { display: none; }
+.em-zoom-in {
+    display: grid;
+    align-content: center;
+    gap: 18px;
+    padding: 24px;
+    border: 0;
+    background: none;
+    color: var(--ink);
+    font: inherit;
+    text-align: center;
+    cursor: pointer;
+}
+.em-zoom-in:focus-visible { outline: none; box-shadow: inset var(--focus); }
+.em-zoom .em-ja { font-size: clamp(34px, 10vw, 84px); line-height: 1.25; }
+.em-zoom .em-romaji { font-size: clamp(18px, 4vw, 28px); }
+.em-zoom .em-vi { font-size: clamp(17px, 3.6vw, 24px); }
+
+@media (max-width: 560px) {
+    .em-call { grid-template-columns: minmax(0, 1fr); }
+    body.app a.em-big { min-height: 84px; }
+    .em-num { font-size: 46px; }
+    .em-contact { grid-template-columns: minmax(0, 1fr); }
+    body.app a.btn.em-dial { width: 100%; }
+    .em-fields { grid-template-columns: minmax(0, 1fr); }
+    .em-ja { font-size: 24px; }
+    .em-head h1 { font-size: 26px; }
+}
+@media (max-width: 360px) {
+    body.app a.em-big { padding: 12px 14px; gap: 10px; }
+    .em-num { font-size: 40px; }
+    .em-phone { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .em-big:hover { filter: none; }
+}

@@ -169,7 +169,9 @@ public class ProfileService {
      * As the "Xóa tài khoản" box says: the profile is anonymized (area, stage and chosen interest topics included),
      * the points and the "xu" go to 0, the identity tags are revoked,
      * pending tag requests are closed (REJECTED, "Tài khoản đã xóa") and every tag proof photo is discarded (file
-     * removed after commit). The daily quests, their done days and the log of flash card answers are deleted. Point,
+     * removed after commit). The daily quests, their done days and the log of flash card answers are deleted, so are the
+     * conversations with Trợ lý Senpai and its daily counters and the stars the account gave to posts, comments and
+     * answers. Point,
      * xu and tag history rows stay. The chat encryption key is revoked and the Web Push
      * subscriptions are deleted; its live update streams close after the commit.
      * <p>
@@ -214,6 +216,17 @@ public class ProfileService {
         jdbc.update("DELETE FROM user_daily_quests WHERE user_id = ?", userId);
         jdbc.update("DELETE FROM user_quest_days WHERE user_id = ?", userId);
         jdbc.update("DELETE FROM phrase_answer_log WHERE user_id = ?", userId);
+        // "Trợ lý Senpai": the conversations (their messages go by cascade) and the daily counters; after the users row
+        // is locked, the order of every assistant write (AssistantService)
+        jdbc.update("DELETE FROM assistant_conversations WHERE user_id = ?", userId);
+        jdbc.update("DELETE FROM assistant_daily_usage WHERE user_id = ?", userId);
+        // "Đánh giá từ cộng đồng" (RT-10): the stars the account gave. They no longer count (deleted is not active)
+        // and can never count again, so nothing is kept. After the users row is locked: a rating locks the post (and
+        // comment) row, then this users row FOR SHARE before it writes (BlogActionService.lockRater), so a rating sent
+        // at this moment is either written before the lock above is granted (and deleted here) or waits for this
+        // commit and is then refused, holding no rating row these statements need (no deadlock)
+        jdbc.update("DELETE FROM blog_ratings WHERE user_id = ?", userId);
+        jdbc.update("DELETE FROM comment_ratings WHERE user_id = ?", userId);
         user.anonymize(now);
         // Write the DELETED status now, so the recount (plain SQL in this transaction) sees it
         users.flush();

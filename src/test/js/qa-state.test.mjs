@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { communityHref, faqHref, qaQuery, Q_MAX, readQaState }
+import { communityHref, faqHref, qaQuery, Q_MAX, readQaState, SORTS }
     from "../../main/resources/static/assets/js/lib/qa-state.js";
 
 const DEFAULTS = {
@@ -49,6 +49,16 @@ test("unknown or broken values fall back instead of failing", () => {
     assert.equal(readQaState("?tab=faq&id=" + "9".repeat(16)).faqId, null);
     assert.equal(readQaState("?page=abc").page, 1);
     assert.equal(readQaState(`?q=${"x".repeat(150)}`).q.length, Q_MAX);
+});
+
+test("questions are not rated: no \"Đánh giá cao\" order, an old ?sort=RATING shows the newest first", () => {
+    assert.deepEqual(SORTS, ["NEWEST", "LIKES", "ANSWERS"]);
+    const old = readQaState("?q=visa&sort=RATING&page=2");
+    assert.deepEqual(old, { ...DEFAULTS, q: "visa", page: 2 });
+    // the address written back no longer carries it
+    assert.equal(qaQuery(old), "q=visa&page=2");
+    assert.equal(qaQuery(readQaState("?sort=RATING")), "");
+    assert.equal(readQaState("?sort=rating").sort, "NEWEST");
 });
 
 test("links to the FAQ tab and back to the community questions", () => {
