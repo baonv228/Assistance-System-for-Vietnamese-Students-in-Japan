@@ -27,6 +27,10 @@ import java.util.Map;
  *       ({@code AuthRules.mailboxOf}: "+tag" dropped, Gmail dots dropped) is the author's ({@link #OWN_CONTENT}) or
  *       another account of that mailbox already rated the item ({@link #SAME_MAILBOX}). Removing one's stars is never
  *       refused for it.</li>
+ *   <li>Order of the comments and answers of a post or question ({@code CommentOrder}, decision of 11/12/2026,
+ *       {@code docs/contribution/xep-hang-binh-luan.md}): after the best answer, a top-level comment with more
+ *       ratings of {@link #HELPFUL_FROM} stars or more comes first, counted only once its average shows
+ *       ({@link #helpfulForOrder}); rank, points and likes never count.</li>
  * </ul>
  */
 public final class Ratings {
@@ -39,6 +43,11 @@ public final class Ratings {
     static final double LOW_UNDER = 3.0;
     static final int PRIOR_COUNT = 3;
     static final int PRIOR_STARS = 3;
+    /**
+     * A rating of this many stars or more counts as "helpful" for the order of comments (BR-CR-01): the 4★ of an
+     * answer reads "Đúng và hữu ích" and that of a comment "Bổ sung hữu ích" ({@code static/assets/js/lib/rating.js}).
+     */
+    static final int HELPFUL_FROM = 4;
 
     public static final String BAD_STARS = "Hãy chọn từ 1 đến 5 sao.";
     public static final String OWN_CONTENT = "Bạn không thể đánh giá nội dung của chính mình.";
@@ -51,8 +60,31 @@ public final class Ratings {
     private Ratings() {
     }
 
-    /** Ratings of active accounts for one item: how many, and their stars added up. */
-    public record Sum(int count, long sum) {
+    /**
+     * Ratings of active accounts for one item: how many, their stars added up, and how many gave
+     * {@link #HELPFUL_FROM} stars or more (read only for the comments of the post page; 0 elsewhere).
+     */
+    public record Sum(int count, long sum, int helpful) {
+
+        /** Without the helpful count (post cards, one comment after rating it). */
+        public Sum(int count, long sum) {
+            this(count, sum, 0);
+        }
+    }
+
+    /**
+     * What a comment brings to the order of comments and answers (BR-CR-01..03): its ratings of {@link #HELPFUL_FROM}
+     * stars or more, but 0 until its average shows ({@code count >= minCount}, as in {@link #of}), so one or two
+     * ratings never move a comment and its place tells nothing the page hides (RT-04).
+     *
+     * @param sum      the comment's ratings of active accounts, or null when it has none
+     * @param minCount {@code rating_min_count} as read ({@link #minCount})
+     */
+    public static int helpfulForOrder(Sum sum, int minCount) {
+        if (sum == null || !(sum.count() > 0 && sum.count() >= minCount)) {
+            return 0;
+        }
+        return sum.helpful();
     }
 
     /** The rating of the post page: from the number of ratings of each star (stars → ratings), with the bars. */

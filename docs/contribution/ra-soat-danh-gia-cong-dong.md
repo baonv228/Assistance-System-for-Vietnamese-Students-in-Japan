@@ -478,7 +478,7 @@ khai. Chỉ thiết kế chi tiết khi có dữ liệu thật.
 | **1. Core Rating Correctness** | RT-01, RT-03, RT-04, RT-05 (theo chốt), RT-09, RT-10 (theo chốt), RT-11, RT-12, RT-08 (phần Phase 1), tài liệu; commit V31 nguyên văn cùng code (RT-13) | Chốt Q-A/Q-B, RT-10 | 1–1,5 ngày | Thấp |
 | **2. Validity, Anti-abuse, Moderation** | R1/R2 (RT-02), Option A `edited_at` (RT-06), hàng chờ thấp (RT-07), test | Phase 1; áp V32 lên database chung bằng Flyway (cần đồng ý) | 3–4 ngày | Trung bình (migration database chung, trang Moderator mới) |
 | **3. Contribution Point** | Mốc chất lượng (C.7) | Phase 2 (R1/R2 để không cày bằng tài khoản phụ); một tháng dữ liệu | 1,5–2 ngày | Trung bình (điểm cho quyền lợi thật) |
-| **4. Ranking & Recommendation** | Câu trả lời ≥ 4,0 lên trước "Senpai tin cậy"; điểm sao trong "Bài nổi bật"; hồ sơ công khai | Dữ liệu thật | 1–2 ngày | Thấp–trung bình |
+| **4. Ranking & Recommendation** | Câu trả lời ≥ 4,0 lên trước "Senpai tin cậy"; điểm sao trong "Bài nổi bật"; hồ sơ công khai. Phần xếp câu trả lời đã thay ngày 11/12/2026 bằng `xep-hang-binh-luan.md`: hay nhất → số lượt 4–5★ khi đủ `rating_min_count` lượt → cũ trước, cấp bậc không tham gia | Dữ liệu thật | 1–2 ngày | Thấp–trung bình |
 
 Thứ tự làm Phase 1: (1) test thất bại trước cho `stars` và ngưỡng → (2) backend → (3) frontend nhãn và khóa nhóm sao →
 (4) Q-B nếu được chọn → (5) chạy `RatingFlowTest`, các test hồi quy ở A.4, Node, kiểm tra trên trình duyệt ở 320/375/768/1024/
