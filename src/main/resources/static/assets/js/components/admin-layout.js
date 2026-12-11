@@ -11,7 +11,8 @@ const NAV_ITEMS = [
     { key: "dashboard", label: "Tổng quan", icon: "space_dashboard", path: "/admin" },
     { key: "users", label: "Người dùng & Vai trò", icon: "group", path: "/admin/users" },
     { key: "config", label: "Cấu hình & Từ khóa", icon: "tune", path: "/admin/system-config" },
-    { key: "logs", label: "Nhật ký hoạt động", icon: "history", path: "/admin/activity-log" }
+    { key: "logs", label: "Nhật ký hoạt động", icon: "history", path: "/admin/activity-log" },
+    { key: "emergency", label: "Số khẩn cấp", icon: "emergency", path: "/admin/emergency" }
 ];
 
 let currentUserData = null;
@@ -20,7 +21,7 @@ let currentUserData = null;
  * Khởi tạo giao diện trang quản trị, kiểm tra quyền ADMIN và dựng khung Header + Sidebar.
  * Admin chỉ dùng các trang /admin (common/security/PageAccess): không có liên kết sang trang người dùng; nút tên tài
  * khoản mở "Tài khoản" của Admin (/admin/account).
- * @param {string} activeKey Key của trang đang kích hoạt (dashboard | users | config | logs | account)
+ * @param {string} activeKey Key của trang đang kích hoạt (dashboard | users | config | logs | emergency | account)
  * @returns {Promise<Object>} Thông tin tài khoản người dùng đang đăng nhập
  */
 export async function initAdminPage(activeKey) {

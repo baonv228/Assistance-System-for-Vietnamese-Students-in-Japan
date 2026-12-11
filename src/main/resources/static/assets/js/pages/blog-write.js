@@ -181,11 +181,22 @@ async function loadOptions() {
     els.gate.hidden = true;
     els.form.hidden = false;
     if (post) fillForm(post);
+    else prefillQuestion();
     setupForm();
+    if (!post && els.title.value) suggestFaqSoon();
     if (post) {
         renderEditStatus(post.status);
         initial = snapshot();
     }
+}
+
+/**
+ * "Đặt câu hỏi" opened with ?title= ("Đặt câu hỏi cho cộng đồng" when Trợ lý Senpai found no answer): the question
+ * typed there, as text in the field (never HTML), cut to the title's limit. "Viết bài" ignores it.
+ */
+function prefillQuestion() {
+    const title = (new URLSearchParams(location.search).get("title") || "").replace(/\s+/g, " ").trim();
+    if (QUESTION && title) els.title.value = title.slice(0, options.limits.titleMax);
 }
 
 /** Editing: puts the post as it is now into the form. */

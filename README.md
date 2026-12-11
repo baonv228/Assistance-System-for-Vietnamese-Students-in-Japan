@@ -60,6 +60,10 @@ Cùng lúc đó app nạp dữ liệu mẫu từ prototype (địa điểm, revi
   **Không sửa file migration đã push**: Flyway sẽ báo lỗi checksum trên máy những người đã chạy file đó.
 - Pull code của người khác về rồi chạy app, Flyway tự chạy các file còn thiếu. Không cần nhắn lệnh SQL cho nhau.
 - Nếu hai người cùng tạo `V2__...`, người merge sau đổi số file của mình thành `V3__...`.
+- `application.properties` đang trỏ cả nhóm vào **MySQL chung** (103.140.249.78/asvsj) với
+  `spring.flyway.enabled=false`, nên Flyway **không** tự chạy ở đó: sau khi merge một file migration mới, một người áp
+  nó lên database chung bằng Flyway (đúng file đó, bật out-of-order), không chạy SQL bằng tay. Từ 09/12/2026 database
+  chung ở **V31**; file mới dùng từ **V32**.
 - Database trên máy chỉ để code thử. Bản deploy dùng một MySQL chung trên cloud, cấu hình qua biến môi
   trường `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`.
 
@@ -88,6 +92,8 @@ Mỗi thư mục con là một chức năng của website.
   - `GuideController.java`: nhận request HTTP liên quan đến hướng dẫn và trả response.
   - `GuideService.java`: xử lý nghiệp vụ guide.
   - `GuideResponse.java`: định nghĩa dữ liệu hướng dẫn trả về qua API.
+- `assistant/`: Trợ lý Senpai, trả lời câu hỏi về đời sống và thủ tục chỉ từ Cẩm nang, FAQ và tài liệu Moderator đã duyệt, kèm nguồn; đọc ảnh giấy tờ tiếng Nhật. `knowledge/` cắt đoạn, tính vector và tìm kiếm (Lucene), `ai/` gọi Gemini; `moderation/` là trang "Kho tri thức" của Moderator. Thiết kế: `docs/assistant/assistant-design.md`. Khóa AI: biến môi trường `ASSISTANT_GEMINI_API_KEY` (không có thì dùng khóa Gemini của phần quét ảnh; không có khóa nào thì Trợ lý chỉ trích nguyên văn đoạn tìm được).
+- `emergency/`: số điện thoại khẩn cấp (trang `/emergency` cho mọi người, Admin quản lý ở `/admin/emergency`).
 
 ### `VietnameseStudentAssistanceApplication.java`
 Class khởi động Spring Boot. Không đặt nghiệp vụ riêng của feature vào class này.

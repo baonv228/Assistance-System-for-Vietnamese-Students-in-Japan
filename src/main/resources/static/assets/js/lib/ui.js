@@ -10,6 +10,19 @@ export const ic = (name, extra = "") => `<span class="ic ${esc(extra)}" aria-hid
 
 export const stars = (n) => "★".repeat(n) + "☆".repeat(Math.max(0, 5 - n));
 
+/**
+ * A button group (`.seg`) that scrolls sideways on a phone: brings its pressed button into view inside the group, so
+ * "Đánh giá cao" chosen from the address is not hidden past the edge. The page itself never scrolls.
+ */
+export function showPressed(group) {
+    const on = group.querySelector('[aria-pressed="true"]');
+    if (!on || group.scrollWidth <= group.clientWidth) return;
+    const box = group.getBoundingClientRect();
+    const button = on.getBoundingClientRect();
+    if (button.right > box.right) group.scrollLeft += button.right - box.right + 4;
+    else if (button.left < box.left) group.scrollLeft -= box.left - button.left + 4;
+}
+
 export const LOGO_SVG = `<svg viewBox="0 0 40 40" aria-hidden="true"><g fill="#C2456E"><circle cx="20" cy="9" r="7"/><circle cx="30.5" cy="16.6" r="7"/><circle cx="26.5" cy="29" r="7"/><circle cx="13.5" cy="29" r="7"/><circle cx="9.5" cy="16.6" r="7"/></g><circle cx="20" cy="20" r="4.5" fill="#E8A33C"/></svg>`;
 
 export const STAGES = { PRE: "Sắp sang Nhật", ARR: "Mới đến", LEAVE: "Sắp về nước", HOME: "Đã về nước" };

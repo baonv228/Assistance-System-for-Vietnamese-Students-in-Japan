@@ -1,0 +1,55 @@
+/* "Số khẩn cấp" (/admin/emergency, pages/admin/emergency.html + pages/adminEmergency.js). Loads after admin-desk.css
+   and admin-insight.css. */
+
+.ema-head-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ema-groups { display: grid; gap: 16px; }
+.ema-failure { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+
+.ema-group-head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between; }
+.ema-group-head h3 { flex-wrap: wrap; }
+.ema-count { font-weight: 500; }
+
+.ema-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.ema-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px 16px;
+    align-items: start;
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface);
+}
+.ema-row:focus { outline: none; box-shadow: var(--focus); }
+.ema-row.off { background: var(--surface-2); border-style: dashed; }
+.ema-row.off .ema-num, .ema-row.off .ema-title b { color: var(--muted); }
+.ema-main { display: grid; gap: 4px; min-width: 0; }
+.ema-title { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ema-title b { font-size: 15.5px; overflow-wrap: anywhere; }
+.ema-phone { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.ema-num { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.ema-dial { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.ema-desc { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+.ema-facts { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 13px; color: var(--muted); }
+.ema-facts li { display: flex; gap: 4px; align-items: flex-start; min-width: 0; overflow-wrap: anywhere; }
+.ema-facts .ic { font-size: 16px; }
+.ema-src { margin: 0; overflow-wrap: anywhere; }
+.ema-src a { color: var(--brand-text); font-weight: 600; }
+.ema-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.ema-move { padding: 0 8px; }
+.ema-move:disabled { opacity: .4; cursor: not-allowed; }
+
+.ema-form h3 .ic { color: var(--brand); }
+.ema-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; }
+.ema-f { align-content: start; min-width: 0; }
+.ema-f.wide { grid-column: 1 / -1; }
+.ema-f .ema-help { margin: 0; }
+textarea.admin-input { height: auto; min-height: 84px; padding: 8px 12px; resize: vertical; line-height: 1.5; }
+.ema-check { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; font-size: 14px; font-weight: 600; }
+#emaFormError:focus { outline: none; box-shadow: var(--focus); }
+
+@media (max-width: 760px) {
+    .ema-row { grid-template-columns: minmax(0, 1fr); }
+    .ema-actions { justify-content: flex-start; }
+    .ema-fields { grid-template-columns: minmax(0, 1fr); }
+}

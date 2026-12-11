@@ -1,5 +1,6 @@
 package com.sep490.vsa.feature.blog;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.sep490.vsa.feature.blog.BlogDetailDtos.Media;
 
 import java.time.Instant;
@@ -39,11 +40,35 @@ public final class BlogDtos {
      * @param liked  the signed-in viewer likes the post (always false for a guest and in "Bài nổi bật")
      * @param saved  the signed-in viewer saved the post ("Lưu bài viết" / "Bỏ lưu bài viết" in the card's "…" menu;
      *               always false for a guest and in "Bài nổi bật")
+     * @param rating the stars members gave the post ({@link Ratings}; no {@code mine} or {@code distribution} on cards)
      */
     public record BlogCard(Long id, String type, String status, boolean pinned, boolean answered, String title,
                            String excerpt, Author author, List<TopicRef> topics, List<PlaceRef> places,
                            int likeCount, int commentCount, Instant createdAt, List<Media> media, boolean liked,
-                           boolean saved) {
+                           boolean saved, Rating rating) {
+    }
+
+    /**
+     * "Đánh giá từ cộng đồng" of a post, comment, answer or reply: 1–5 stars from Members ({@link Ratings}), what the
+     * members think of it, not a check of the information. Questions are not rated (their {@code rating} is null).
+     *
+     * @param average      mean stars of active accounts, one decimal; null until {@code count} reaches the minimum
+     *                     (Admin setting {@code rating_min_count})
+     * @param count        ratings of active accounts
+     * @param level        HIGH (from 4.0), MEDIUM, LOW (under 3.0); null while {@code average} is null
+     * @param needed       ratings still missing before the average shows (0 once it shows)
+     * @param mine         the signed-in viewer's own stars; null for a guest, when not rated yet, and on list cards
+     * @param distribution how many ratings gave 1, 2, 3, 4 and 5 stars; only on the post page, once the average shows
+     */
+    public record Rating(Double average, int count, String level, int needed, Integer mine,
+                         List<Integer> distribution) {
+    }
+
+    /**
+     * "Đánh giá": the stars to give. Kept as the JSON value itself, so {@link Ratings#parseStars} can refuse anything
+     * but a whole number 1–5 (Jackson would turn 4.9 into 4 and "4" into 4 for an Integer).
+     */
+    public record RatingRequest(JsonNode stars) {
     }
 
     /**

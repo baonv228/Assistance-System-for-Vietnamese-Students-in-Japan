@@ -3,6 +3,7 @@ package com.sep490.vsa.feature.home;
 import com.sep490.vsa.feature.blog.BlogDetailDtos.Media;
 import com.sep490.vsa.feature.blog.BlogDtos.Author;
 import com.sep490.vsa.feature.blog.BlogDtos.PlaceRef;
+import com.sep490.vsa.feature.blog.BlogDtos.Rating;
 import com.sep490.vsa.feature.blog.BlogDtos.TopicRef;
 import com.sep490.vsa.feature.quest.QuestDtos.HomeQuests;
 
@@ -136,11 +137,12 @@ public final class HomeDtos {
      * avatar and identity tags, every active {@code topics} ({@code topicName} is the first), the linked {@code places},
      * the {@code media} that passed the scan in the post's order, and whether the user {@code liked} and
      * {@code saved} it (the card's "…" menu: "Lưu bài viết" / "Bỏ lưu bài viết").
+     * {@code rating}: the stars members gave the post (feature/blog Ratings), drawn on the card as on the Blog.
      */
     public record FeedPost(Long id, String title, String excerpt, String authorName, String topicName, int likeCount,
                            int commentCount, Instant createdAt, String reason, List<FeedReason> reasons,
                            boolean engaged, Author author, List<TopicRef> topics, List<PlaceRef> places,
-                           List<Media> media, boolean liked, boolean saved) {
+                           List<Media> media, boolean liked, boolean saved, Rating rating) {
     }
 
     /**

@@ -1,0 +1,45 @@
+package com.sep490.vsa.feature.assistant.knowledge;
+
+import java.util.List;
+
+/**
+ * Finds the knowledge-base passages that answer a question: hybrid search (vectors + keywords, fused by Reciprocal
+ * Rank Fusion) over the published Cẩm nang sections, FAQ entries and the Moderators' documents. Never calls the
+ * language model. Design: docs/assistant/assistant-design.md.
+ */
+public interface Retriever {
+
+    /**
+     * @param query the Member's question as typed (accents optional)
+     * @param topK  at most this many passages, best first
+     */
+    RetrievalResult retrieve(String query, int topK);
+
+    /**
+     * One passage found.
+     *
+     * @param sourceType  GUIDE, FAQ or MANUAL
+     * @param sourceId    guide_items.id / faq_entries.id, null for MANUAL
+     * @param link        page of Senpai ơi ("/guides/12", "/qa?tab=faq&id=9"), null for MANUAL
+     * @param sourceUrl   official source the document names (may be null)
+     * @param score       fused score, higher is better (comparable within one result only)
+     * @param vectorRank  1-based rank in the vector search, null when not among its hits
+     * @param keywordRank 1-based rank in the keyword search, null when not among its hits
+     */
+    record RetrievedChunk(long chunkId, long documentId, String sourceType, Long sourceId, String title,
+                          String heading, String content, String link, String sourceUrl, double score,
+                          Integer vectorRank, Integer keywordRank) {
+    }
+
+    /**
+     * @param confident true when the best passages are good enough to answer from (thresholds in
+     *                  {@code app.assistant.retrieval.*}); false = answer "chưa có thông tin" without the model
+     * @param mode      HYBRID, KEYWORD (the question could not be embedded: no vector part) or EMPTY (nothing indexed)
+     */
+    record RetrievalResult(List<RetrievedChunk> chunks, boolean confident, String mode, long latencyMs) {
+
+        public static RetrievalResult empty() {
+            return new RetrievalResult(List.of(), false, "EMPTY", 0);
+        }
+    }
+}

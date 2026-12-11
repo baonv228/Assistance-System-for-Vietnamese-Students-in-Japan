@@ -128,6 +128,21 @@ public class AdminConfigService {
                 "Giới hạn số video một tài khoản mới có thể đăng trong một ngày (0 = không cho đăng video)",
                 0, 10));
 
+        // Nhóm: Trợ lý Senpai (feature/assistant): read on every question
+        SETTING_METADATA.put("assistant_questions_per_day", SettingMeta.applied(
+                "Số câu hỏi Trợ lý tối đa/ngày", "Trợ lý Senpai",
+                "Mỗi thành viên được hỏi Trợ lý Senpai tối đa bấy nhiêu câu một ngày (giờ Nhật)",
+                1, 200));
+        SETTING_METADATA.put("assistant_documents_per_day", SettingMeta.applied(
+                "Số lần đọc giấy tờ tối đa/ngày", "Trợ lý Senpai",
+                "Mỗi thành viên được nhờ Trợ lý đọc ảnh giấy tờ tiếng Nhật tối đa bấy nhiêu lần một ngày"
+                        + " (0 = tắt chức năng đọc giấy tờ)",
+                0, 50));
+        SETTING_METADATA.put("assistant_keep_days", SettingMeta.applied(
+                "Số ngày lưu cuộc trò chuyện với Trợ lý", "Trợ lý Senpai",
+                "Cuộc trò chuyện không có tin mới quá số ngày này thì bị xóa hẳn",
+                1, 365));
+
         // Nhóm: Quản trị & Bảo mật
         SETTING_METADATA.put("max_moderators", SettingMeta.applied(
                 "Số lượng Moderator tối đa", "Quản trị & Bảo mật",
@@ -189,6 +204,13 @@ public class AdminConfigService {
                 "Điểm tối thiểu bài nổi bật", "Đề xuất & Bản đồ",
                 "Điểm tương tác tối thiểu để bài viết đủ điều kiện xét nổi bật",
                 0, 1000));
+        // "Đánh giá từ cộng đồng" (feature/blog Ratings): from 3, so one or two ratings never show (RT-04); a 1 or 2
+        // stored before is read as 3 (Ratings.minCount)
+        SETTING_METADATA.put("rating_min_count", SettingMeta.applied(
+                "Số lượt đánh giá tối thiểu để hiện điểm sao", "Đề xuất & Bản đồ",
+                "Bài viết, bình luận và câu trả lời chỉ hiện điểm trung bình của cộng đồng khi có từ số lượt đánh giá"
+                        + " này trở lên",
+                3, 20));
         SETTING_METADATA.put("duplicate_warn_radius_m", SettingMeta.notApplied(
                 "Bán kính cảnh báo trùng (mét)", "Đề xuất & Bản đồ",
                 "Khoảng cách tối thiểu giữa 2 địa điểm để phát hiện trùng lặp tiềm năng"));

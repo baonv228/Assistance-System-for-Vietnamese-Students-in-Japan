@@ -10,7 +10,7 @@
 - ⚠️ Nhóm 9 (Học tiếng Nhật) có thể bị thu gọn theo góp ý của hội đồng. Các bảng đánh dấu **(có thể bỏ)**.
 - Chức năng mới (việc làm thêm, hỏi đáp chuyển tới senpai, đăng nhập Facebook…) **chưa** có trong bản này, chờ chốt với giảng viên.
 
-## Tổng quan (55 bảng, 1 view)
+## Tổng quan (61 bảng, 1 view)
 
 | Nhóm | Bảng |
 |---|---|
@@ -21,12 +21,13 @@
 | 5. Địa điểm và bản đồ | `place_categories`, `category_google_types`, `category_osm_tags`, `places`, `place_history`, `place_closed_reports`, `saved_places`, `place_merges`, `duplicate_dismissals` |
 | 6. Review | `reviews`, `review_media`, `review_likes` |
 | 7. Sự kiện | `events` |
-| 8. Blog | `blog_topics`, `blogs`, `blog_topic_links`, `blog_place_links`, `blog_media`, `blog_likes`, `saved_blogs`, `comments`, `comment_likes`, `featured_snapshots`, `user_interest_topics` (V21) |
+| 8. Blog | `blog_topics`, `blogs`, `blog_topic_links`, `blog_place_links`, `blog_media`, `blog_likes`, `saved_blogs`, `comments`, `comment_likes`, `featured_snapshots`, `user_interest_topics` (V21), `blog_ratings`, `comment_ratings` (V31) |
 | 9. Học tiếng Nhật | `learning_topics`, `phrases`, `phrase_topic_links`, `user_phrase_marks`, `saved_phrases` (V22), `daily_phrases`, `user_daily_quests`, `user_quest_items`, `user_quest_days`, `phrase_answer_log`, `coin_transactions` (V25) (`practice_sentences` bỏ ở V18) |
 | 10. Kiểm duyệt và báo cáo | `reason_options`, `banned_keywords`, `moderation_scans`, `report_cases`, `reports`, `appeals` |
 | 11. Cẩm nang | `guide_stages`, `guide_items`, `user_guide_progress`, `saved_guides` (V20) |
 | 12. Thông báo và hệ thống | `notifications`, `system_settings`, `activity_logs`, `api_usage` |
 | 13. Tin nhắn (V14, V15) | `chat_conversations`, `chat_members`, `chat_messages`, `chat_blocks`, `chat_keys`, `chat_message_edits`, `chat_reactions`, `chat_files`, `chat_report_evidence`, `chat_notify_settings`, `push_subscriptions`, `web_push_keys` |
+| 14. Trợ lý Senpai và Khẩn cấp (V30, V29) | `kb_documents`, `kb_chunks`, `assistant_conversations`, `assistant_messages`, `assistant_daily_usage`, `emergency_contacts` |
 
 ---
 
@@ -471,6 +472,22 @@ Thành viên chọn ở trang Tôi hoặc ở nút "Điều chỉnh" của "Dàn
 | user_id | BIGINT | PK, FK → users |
 | created_at | DATETIME | NN |
 
+### `blog_ratings`, `comment_ratings` – "Đánh giá từ cộng đồng" (V31)
+Thành viên chấm 1–5 sao cho bài viết (`blog_ratings`) và cho bình luận, câu trả lời, phản hồi (`comment_ratings`) của người
+khác; mỗi người một lượt cho mỗi nội dung, chấm lại là sửa dòng, "Bỏ đánh giá" là xóa dòng. **Câu hỏi không được chấm**
+(quyết định 10/12/2026). Điểm trung bình không lưu: tính khi đọc, chỉ đếm người chấm đang ACTIVE (tài khoản bị khóa: dòng
+giữ nguyên nhưng không tính). "Xóa tài khoản" xóa các dòng của tài khoản; xóa bài hoặc bình luận thì xóa theo (CASCADE).
+Ứng dụng còn chặn tài khoản cùng hộp thư với tác giả, và chỉ cho một tài khoản của mỗi hộp thư chấm một nội dung.
+Chú thích trong file V31 còn ghi "Đánh giá độ tin cậy", việc chấm câu hỏi và khoảng 1–20: đó là bản 09/12. File đã áp lên
+database chung nên **giữ nguyên**, quy tắc hiện hành ở `docs/contribution/danh-gia-bai-viet-va-binh-luan.md` mục 5.
+
+| Cột | Kiểu | Ràng buộc | Mô tả |
+|---|---|---|---|
+| blog_id / comment_id | BIGINT | PK, FK → blogs / comments (xóa theo) | Nội dung được chấm |
+| user_id | BIGINT | PK, FK → users (xóa theo), có index | Người chấm |
+| stars | TINYINT | NN, CHECK 1–5 | |
+| created_at, updated_at | DATETIME | NN, mặc định lúc ghi | `updated_at` đổi khi chấm lại |
+
 ### `featured_snapshots` – Kết quả xếp hạng Bài nổi bật (hệ thống tự tính)
 Điểm = lượt thích + 2 × bình luận + điểm ưu tiên theo cấp bậc. Tối thiểu 10, mỗi tác giả một bài, lấy top 3.
 
@@ -753,7 +770,7 @@ Nút "Lưu" trên mỗi thẻ ở trang Nhật ngữ; danh sách hiện trong "�
 ### `system_settings` – Cấu hình hệ thống (Admin chỉnh)
 | Cột | Kiểu | Ràng buộc | Mô tả |
 |---|---|---|---|
-| setting_key | VARCHAR(50) | PK | `report_hide_threshold`=5, `false_report_max`=5, `mute_days`=7, `proof_keep_days`=14, `new_account_days`=7, `posts_per_day`=3, `pins_per_day`=2, `videos_per_day`=1, `closed_report_threshold`=5, `removed_keep_days`=30, `log_keep_days`=90, `max_moderators`=3, `password_min_length`=8, `lock_attempts`=5, `lock_minutes`=30, `verify_token_hours`=24, `reset_token_minutes`=30, `featured_top_n`=3, `featured_min_score`=10, `duplicate_warn_radius_m`=200, `merge_suggest_radius_m`=50 |
+| setting_key | VARCHAR(50) | PK | `report_hide_threshold`=5, `false_report_max`=5, `mute_days`=7, `proof_keep_days`=14, `new_account_days`=7, `posts_per_day`=3, `pins_per_day`=2, `videos_per_day`=1, `closed_report_threshold`=5, `removed_keep_days`=30, `log_keep_days`=90, `max_moderators`=3, `password_min_length`=8, `lock_attempts`=5, `lock_minutes`=30, `verify_token_hours`=24, `reset_token_minutes`=30, `featured_top_n`=3, `featured_min_score`=10, `duplicate_warn_radius_m`=200, `merge_suggest_radius_m`=50, `rating_min_count`=3 (V31; số lượt đánh giá tối thiểu để hiện điểm trung bình, Admin đổi trong 3–20) |
 | setting_value | VARCHAR(255) | NN | (`key` và `value` là từ khóa của MySQL nên phải đổi tên) |
 | updated_by | BIGINT | FK → users | |
 | updated_at | DATETIME | NN | |
@@ -858,6 +875,90 @@ khóa hoặc đã xóa bị ẩn với người kia (không xóa), mở khóa th
 | blocker_id | BIGINT | PK, FK → users | Người chặn (bỏ chặn được) |
 | blocked_id | BIGINT | PK, FK → users | Người bị chặn; khi còn dòng này, hai người không nhắn được cho nhau |
 | created_at | DATETIME | NN | |
+
+## 14. Trợ lý Senpai và Khẩn cấp (V30, V29)
+
+Trợ lý chỉ trả lời từ kho tri thức đã kiểm duyệt (Cẩm nang, FAQ, tài liệu Moderator viết từ nguồn chính thức), không
+bao giờ từ bài viết cộng đồng. Thiết kế đầy đủ: `docs/assistant/assistant-design.md`. Chỉ mục tìm kiếm (Lucene) nằm
+trong bộ nhớ của server và được dựng lại từ `kb_chunks`.
+
+### `kb_documents` – Tài liệu của kho tri thức
+| Cột | Kiểu | Ràng buộc | Mô tả |
+|---|---|---|---|
+| id | BIGINT | PK | |
+| source_type | VARCHAR(10) | NN, CHECK | `GUIDE` (chép từ Cẩm nang), `FAQ` (chép từ FAQ), `MANUAL` (Moderator viết) |
+| source_id | BIGINT | CHECK | `guide_items.id` / `faq_entries.id`; NULL đúng khi MANUAL. UQ(source_type, source_id) |
+| title | VARCHAR(300) | NN | |
+| link | VARCHAR(500) | | Trang trong Senpai ơi (`/guides/{id}`, `/qa?tab=faq&id=`) |
+| source_url | VARCHAR(2000) | | Nguồn chính thức (bắt buộc với MANUAL) |
+| body | MEDIUMTEXT | | Nội dung của MANUAL (GUIDE/FAQ đọc từ bảng gốc) |
+| status | VARCHAR(10) | NN | `ACTIVE`, `HIDDEN` (không dùng để trả lời) |
+| content_hash | CHAR(64) | NN | SHA-256 nội dung, để biết khi nào cần cắt đoạn lại |
+| created_by, updated_by | BIGINT | FK → users | Moderator (MANUAL) |
+| created_at, updated_at | DATETIME | NN | |
+
+GUIDE/FAQ được đồng bộ tự động (lúc khởi động, 10 phút một lần, sau mỗi thay đổi của Moderator): nguồn bị xóa hoặc
+thôi xuất bản thì dòng bị xóa.
+
+### `kb_chunks` – Đoạn văn để tìm kiếm
+| Cột | Kiểu | Ràng buộc | Mô tả |
+|---|---|---|---|
+| id | BIGINT | PK | |
+| document_id | BIGINT | NN, FK → kb_documents (cascade) | UQ(document_id, chunk_no) |
+| chunk_no | INT | NN | Thứ tự trong tài liệu |
+| heading | VARCHAR(300) | | Tiêu đề mục (Cẩm nang), câu hỏi (FAQ) |
+| content | TEXT | NN | ≤ khoảng 1.200 ký tự |
+| content_hash | CHAR(64) | NN | Đoạn trùng nội dung chỉ được đưa vào chỉ mục một lần |
+| embedding | MEDIUMBLOB | | Vector float32 little-endian (Gemini `gemini-embedding-001`, 768 chiều); NULL khi chưa tính hoặc máy không có khóa |
+| embedding_model, embedding_dims | VARCHAR(100), INT | | Đổi mô hình → tính lại vector |
+
+### `assistant_conversations` – Cuộc trò chuyện với Trợ lý
+| Cột | Kiểu | Ràng buộc | Mô tả |
+|---|---|---|---|
+| id | BIGINT | PK | |
+| user_id | BIGINT | NN, FK → users (cascade) | Chỉ chủ cuộc trò chuyện xem được |
+| title | VARCHAR(200) | NN | Câu hỏi đầu tiên, cắt 80 ký tự |
+| created_at, updated_at | DATETIME | NN | Không cập nhật quá `assistant_keep_days` (30) ngày → xóa lúc 03:55 giờ Nhật |
+
+### `assistant_messages` – Câu hỏi và câu trả lời
+| Cột | Kiểu | Ràng buộc | Mô tả |
+|---|---|---|---|
+| id | BIGINT | PK | |
+| conversation_id | BIGINT | NN, FK (cascade) | ≤ 100 tin một cuộc |
+| role | VARCHAR(10) | NN | `USER`, `ASSISTANT` |
+| kind | VARCHAR(10) | NN | `TEXT` (câu hỏi), `DOCUMENT` (đọc ảnh giấy tờ; ảnh không bao giờ được lưu) |
+| question_id | BIGINT | | Dòng USER mà dòng ASSISTANT trả lời |
+| content | MEDIUMTEXT | NN | Câu hỏi / câu trả lời (DOCUMENT: JSON kết quả đọc, số cá nhân đã che "[số]") |
+| answer_type | VARCHAR(10) | | `ANSWERED`, `NOT_FOUND`, `REFUSED`, `BUSY`, `ERROR` |
+| emergency | BOOLEAN | NN | Câu hỏi nói về tình huống khẩn cấp (trang hiện thẻ số khẩn cấp) |
+| citations | JSON | | Nguồn đã trích: số [n], đoạn, tài liệu, tiêu đề, link, nguồn chính thức |
+| retrieval | JSON | | Mọi đoạn tìm được với điểm và thứ hạng (để đánh giá độ chính xác) |
+| model, latency_ms | VARCHAR(100), INT | | Mô hình đã dùng ("none" khi không có khóa AI), thời gian trả lời |
+| feedback, feedback_at | TINYINT, DATETIME | | 1 (hữu ích) / -1 (chưa đúng) / NULL |
+| reviewed_at, reviewed_by | DATETIME, BIGINT | FK → users | Moderator đã xem câu chưa trả lời được |
+| created_at | DATETIME | NN | |
+
+### `assistant_daily_usage` – Lượt dùng Trợ lý trong ngày (giờ Nhật)
+| Cột | Kiểu | Ràng buộc | Mô tả |
+|---|---|---|---|
+| user_id, usage_date | BIGINT, DATE | PK | |
+| questions | INT | NN | ≤ `assistant_questions_per_day` (30) |
+| documents | INT | NN | ≤ `assistant_documents_per_day` (5; 0 = tắt đọc giấy tờ) |
+
+### `emergency_contacts` – Số khẩn cấp (Admin quản lý, V29)
+| Cột | Kiểu | Ràng buộc | Mô tả |
+|---|---|---|---|
+| id | BIGINT | PK | |
+| category | VARCHAR(10) | NN, CHECK | `URGENT`, `MEDICAL`, `EMBASSY`, `SUPPORT`, `DISASTER` (thứ tự hiển thị) |
+| name | VARCHAR(120) | NN | |
+| phone | VARCHAR(40) | NN | Số hiển thị |
+| dial | VARCHAR(20) | NN, CHECK `^[0-9#*+]{2,20}$` | Số máy gọi (`tel:`) |
+| description, languages, hours, region_note | VARCHAR | | Khi nào gọi, ngôn ngữ, giờ, vùng áp dụng |
+| source_url | VARCHAR(2000) | NN | Trang chính thức đã đọc |
+| verified_on | DATE | NN | Ngày kiểm tra |
+| sort_order, active | INT, BOOLEAN | NN | Thứ tự trong nhóm; ẩn mà không xóa |
+| updated_by | BIGINT | FK → users (SET NULL) | |
+| created_at, updated_at | DATETIME | NN | |
 
 ---
 

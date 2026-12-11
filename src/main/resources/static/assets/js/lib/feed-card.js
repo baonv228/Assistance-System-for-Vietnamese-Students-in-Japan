@@ -8,6 +8,7 @@ import { apiClient } from "../api/client.js";
 import { touchOnly } from "./device.js";
 import { openPostMenu, postMenuButton, postMenuItems, reportPostDialog } from "./post-menu.js";
 import { bindMediaGrids, mediaGrid } from "./post-media.js";
+import { ratingScore } from "./rating.js";
 import { richText } from "./rich-text.js";
 import { avatar, esc, fullDate, ic, loginUrl, placeChip, tagChips, timeAgo } from "./ui.js";
 
@@ -58,6 +59,9 @@ export function feedCard(p, kind, user, { top = "", topicHref = null, mark = esc
             : `<button class="badge topic" type="button" data-topic="${esc(t.id)}" title="Lọc theo chủ đề này">${esc(t.name)}</button>`;
     }).join("") + (p.places ?? []).map(placeChip).join("");
     const menu = menuButton(p, k, user);
+    // The community's score sits in the top right corner, last before "…" (questions are not rated); it stays with the
+    // flags, so on a narrow phone a pinned post moves both to the next line together, still on the right
+    const side = flags + (kind === "POST" ? ratingScore(p.rating, `${href}#rating`) : "");
     return `
         <article class="card fbp${p.status === "PROCESSING" ? " processing" : ""}" data-post="${esc(p.id)}" aria-labelledby="fbp-t-${esc(p.id)}">
             ${top ? `<div class="fbp-top">${top}</div>` : ""}
@@ -72,7 +76,7 @@ export function feedCard(p, kind, user, { top = "", topicHref = null, mark = esc
                         <span title="${p.status === "PROCESSING" ? esc(k.processing) : "Công khai"}">${ic(p.status === "PROCESSING" ? "lock" : "public")}<span class="sr-only">${p.status === "PROCESSING" ? "Chỉ mình bạn" : "Công khai"}</span></span>
                     </div>
                 </div>
-                ${flags ? `<div class="fbp-flags">${flags}</div>` : ""}
+                ${side ? `<div class="fbp-flags">${side}</div>` : ""}
                 ${menu}
             </header>
             <div class="fbp-text">
@@ -113,7 +117,10 @@ export const feedSkeleton = (n) => Array.from({ length: n }, () => `
         <span class="sk-line"></span><span class="sk-line short"></span><span class="sk-media"></span>
     </div>`).join("") + `<span class="sr-only">Đang tải…</span>`;
 
-/** "♥ 12 · 3 bình luận"; hidden while both are 0 (shown again after a like). */
+/**
+ * "♥ 12 · 3 bình luận"; hidden while there is nothing to count (shown again after a like). The community's stars are
+ * not here but in the top right corner of the card (lib/rating.js ratingScore).
+ */
 function countsHtml(p, kind) {
     const k = KINDS[kind];
     const likes = Number(p.likeCount) || 0;

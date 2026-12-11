@@ -32,6 +32,8 @@ public class SystemSettings {
     /** "Bài nổi bật": how many posts are featured and the minimum score (feature/blog FeaturedSnapshotService). */
     public static final String FEATURED_TOP_N = "featured_top_n";
     public static final String FEATURED_MIN_SCORE = "featured_min_score";
+    /** "Đánh giá từ cộng đồng" (feature/blog Ratings): ratings an item needs before its average shows (3–20). */
+    public static final String RATING_MIN_COUNT = "rating_min_count";
     /** Login lock-out (feature/auth AuthService): wrong passwords in a row, then minutes locked. */
     public static final String LOCK_ATTEMPTS = "lock_attempts";
     public static final String LOCK_MINUTES = "lock_minutes";

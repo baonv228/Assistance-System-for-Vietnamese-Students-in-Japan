@@ -1,0 +1,465 @@
+# Từ điển nhỏ cho KeywordCollisionOracleTest và KeywordCollisionReportTest: chỉ những từ đơn và từ ghép tiếng Việt có
+# trong từ điển thông thường, phần lớn không liên quan gì đến từ khóa cấm, để thứ hạng của công cụ được thử thật.
+# Không có cụm tự đặt và không chép cụm nào của ContentFilter.EVERYDAY_PHRASES (trừ khi chính nó là một mục từ điển).
+# Mỗi dòng một mục; dòng bắt đầu bằng # là chú thích.
+
+# người, gia đình
+anh
+anh trai
+anh chị
+bà
+bác
+bác sĩ
+bạn
+bạn bè
+bạn gái
+bạn trai
+bạn thân
+bố
+bố mẹ
+cha mẹ
+chị
+chị gái
+chồng
+chú
+con
+con cái
+con gái
+con trai
+cô
+cô bác
+cô gái
+cô giáo
+em
+em gái
+em trai
+gia đình
+giáo viên
+hàng xóm
+học sinh
+khách
+khách hàng
+hành khách
+mẹ
+người
+người lớn
+người ta
+nhà văn
+ông
+ông bà
+phụ nữ
+sinh viên
+du học sinh
+thầy giáo
+trẻ em
+vợ
+vợ chồng
+đàn ông
+trai
+gái
+ca sĩ
+tài xế
+thợ
+
+# nơi chốn
+nhà
+nhà ga
+nhà hàng
+nhà thờ
+nhà trọ
+nhà nước
+nhà máy
+ga
+trường
+trường học
+bệnh viện
+ngân hàng
+bưu điện
+công viên
+siêu thị
+cửa hàng
+cửa
+chợ
+quán
+văn phòng
+công ty
+sân bay
+thành phố
+nông thôn
+quê hương
+đất nước
+thủ đô
+ký túc xá
+phòng
+căn hộ
+khách sạn
+cây cầu
+cầu
+làng
+lầu
+miền bắc
+bậc thang
+
+# thời gian, sự kiện
+ngày
+hôm nay
+hôm qua
+ngày mai
+mai
+mai mốt
+bây giờ
+bao giờ
+lúc nào
+buổi sáng
+buổi tối
+ban ngày
+ban đêm
+đêm
+cuối tuần
+tháng
+năm
+mùa xuân
+mùa hè
+mùa thu
+mùa đông
+thời gian
+thời tiết
+lễ hội
+sinh nhật
+ngày lễ
+tết
+đám cưới
+đám giỗ
+đám ma
+đám đông
+đám cháy
+cuộc hẹn
+cuộc gọi
+cuộc đời
+cuộc sống
+cuộc thi
+cuộc họp
+mãi mãi
+ban đầu
+
+# động từ
+đi
+đi học
+đi làm
+đi chơi
+về
+đến
+ăn
+ăn cơm
+ăn no
+uống
+ngủ
+học
+học tập
+làm
+làm việc
+làm thêm
+chơi
+mua
+mua sắm
+bán
+bán hàng
+bán lẻ
+buôn bán
+gọi
+gọi điện
+nói
+nói chuyện
+nghe
+xem
+đọc
+viết
+ghi
+ghi chú
+ghi nhớ
+ghi danh
+đặt
+đặt hàng
+đặt phòng
+đặt cọc
+đổi
+trao đổi
+trả
+trả lời
+nộp
+gửi
+nhận
+tìm
+tìm kiếm
+cần
+giúp
+giúp đỡ
+hỏi
+biết
+hiểu
+nhớ
+quên
+lo
+lo lắng
+sợ
+thích
+yêu
+ghét
+nuôi
+nuôi dưỡng
+chăn nuôi
+bảo
+bảo vệ
+bảo hiểm
+bảo hành
+báo
+báo cáo
+thông báo
+đánh
+đánh giá
+đánh răng
+đánh thức
+dành
+dành dụm
+để
+để dành
+để ý
+đề nghị
+đề xuất
+đề tài
+đè
+đè nén
+nổ
+bùng nổ
+nổi
+nổi tiếng
+nổi da gà
+cố gắng
+cãi nhau
+cài đặt
+đạt được
+so sánh
+tiết lộ
+đảm bảo
+đảm nhận
+đàm phán
+đàm thoại
+bàn bạc
+cắm trại
+đổ rác
+phân loại
+gội đầu
+trải nghiệm
+nói dối
+dám
+
+# tính từ, trạng thái
+bận
+bận rộn
+bận tâm
+bẩn
+buồn
+vui
+mệt
+đẹp
+xấu
+tốt
+xấu hổ
+nhanh
+chậm
+xa
+gần
+mới
+cũ
+lớn
+nhỏ
+nhiều
+ít
+đắt
+đắt đỏ
+rẻ
+giá rẻ
+cao
+cao cấp
+mát
+mát mẻ
+tươi
+tươi mát
+đậm
+đậm đà
+dễ
+dễ dàng
+dễ thương
+hư
+hư hỏng
+quý báu
+hạnh phúc
+nổi bật
+no
+
+# đồ vật, ăn uống
+bàn
+bàn ghế
+bàn tay
+bàn phím
+bản
+bản đồ
+bản thân
+bản tin
+cái
+cái gì
+của
+của cải
+cua
+con cua
+bầu
+bầu trời
+cờ
+lá cờ
+cỡ
+kích cỡ
+kích thước
+cơ
+cơ hội
+cổ
+cổ điển
+cá
+cá nhân
+con cá
+cá hồi
+cà phê
+cà chua
+cơm
+phở
+bánh mì
+bánh bao
+nước
+nước mắm
+trà
+rau
+rau cải
+thịt
+gà
+da
+làn da
+giày da
+đá
+bóng đá
+đất
+lô hàng
+lò vi sóng
+lỗi
+số
+số điện thoại
+số tiền
+sổ tay
+sở thích
+sơ cứu
+thơ
+bài thơ
+hơi thở
+điểm
+điểm danh
+điểm số
+địa điểm
+tiền
+tiền bạc
+tiền mặt
+bạc hà
+thẻ
+thẻ cư trú
+hộ chiếu
+thị thực
+giấy tờ
+hợp đồng
+việc làm
+công việc
+lương
+học phí
+điện thoại
+máy tính
+tàu điện
+xe buýt
+xe đạp
+ô tô
+máy bay
+xe khách
+bao
+bao nhiêu
+bao gồm
+bao bì
+gói
+gợi ý
+gối
+trái cây
+phần thưởng
+cước phí
+tỷ lệ
+tỉ lệ
+màu xanh
+xanh
+mưa
+mưa dầm
+mưa rào
+dầm dề
+đầm lầy
+quà
+món quà
+
+# xã hội, sức khỏe, học tập
+tiếng Nhật
+tiếng Việt
+tiếng Anh
+Nhật Bản
+Việt Nam
+Hà Nội
+sức khỏe
+bệnh
+thuốc
+khám bệnh
+giáo dục
+thể dục
+thể thao
+trực tiếp
+dịch vụ
+tình yêu
+tình bạn
+tình dục
+động đất
+sóng thần
+cứu hộ
+thủ tục
+pháp luật
+luật pháp
+nhập cảnh
+cư trú
+quy định
+thông tin
+tin tức
+câu hỏi
+bài học
+bài tập
+kỳ thi
+học bổng
+thư viện
+đại học
+cao đẳng
+du lịch
+văn hóa
+phong tục
+tập quán
+truyền thống
+
+# những từ cấm vốn là mục từ điển thật (từ điển nào cũng có)
+cờ bạc
+đánh bạc
+cá cược
+nhà cái
+lô đề
+số đề
+mại dâm
+bán dâm
+gái điếm
+nhà thổ
+lầu xanh
+xóc đĩa

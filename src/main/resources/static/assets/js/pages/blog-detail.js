@@ -5,6 +5,8 @@ import { mountSiteHeader } from "../components/site-header.js";
 import { loadLeaflet, OSM_CREDIT, OSM_TILES } from "../lib/map.js";
 import { closePostMenu, openPostMenu, postMenuButton, postMenuItems } from "../lib/post-menu.js";
 import { bindMediaGrids, mediaGrid } from "../lib/post-media.js";
+import { bindStarHints, commentRatingPicker, commentRatingStat, commentTarget, createLatestGate, formatAverage, levelClass,
+    levelText, ratingPanel, ratingShown, rateTitle } from "../lib/rating.js";
 import { richText } from "../lib/rich-text.js";
 import { avatar, esc, fullDate, googleDirectionsUrl, ic, loginUrl, osmUrl, placeChip, tagChips, timeAgo } from "../lib/ui.js";
 
@@ -58,6 +60,7 @@ let user = null;            // signed-in user or null
 let post = null;            // last BlogDetail from the API
 let replyTo = null;         // comment id whose reply box is open
 let editing = null;         // { id, draft }: the one comment being edited in place (Update Comment / Answer)
+let ratingOpen = null;      // comment id whose row of stars ("Đánh giá") is open
 let reportTarget = null;    // { kind: "blog" | "comment", id }
 
 // ---------------------------------------------------------------- drafts
@@ -172,6 +175,7 @@ function render(data) {
                 ${question && data.bestCommentId ? `<span class="badge ok">${ic("check_circle")}Đã giải quyết</span>` : ""}
                 ${question && !data.bestCommentId && data.status === "PUBLISHED" ? `<span class="badge">${ic("contact_support")}Câu hỏi chờ trả lời</span>` : ""}
                 ${data.pinned ? `<span class="badge">${ic("keep")}Đã ghim</span>` : ""}
+                ${question ? "" : `<span class="rating-slot">${ratingBadge(data)}</span>`}
                 ${menuItems(data).length ? postMenuButton(WORD, { act: "post-menu" }) : ""}
             </div>
             <h1>${esc(data.title)}</h1>
@@ -189,6 +193,7 @@ function render(data) {
             <div class="post-body">${richText(data.content)}</div>
             ${mediaGrid(data.media)}
             ${placeMapHtml(data.places)}
+            ${postRatingHtml(data)}
             <div class="row actions-bar">${postActions(data)}</div>
         </article>
         <section class="card comments" id="comments" aria-labelledby="comments-title">
@@ -199,6 +204,131 @@ function render(data) {
                 : `<p class="note empty-comments">${question ? "Chưa có câu trả lời. Bạn biết câu trả lời thì chia sẻ nhé." : "Chưa có bình luận nào."}</p>`}
         </section>`;
     mountPlaceMap(data.places);
+}
+
+// ---------------------------------------------------------------- rating ("Đánh giá từ cộng đồng", lib/rating.js)
+// Posts have the block and the badge; questions have neither (they are not rated), but their answers, comments and
+// replies keep their stars. One rating request per item at a time (RT-03): while it runs, that item's stars and
+// "Bỏ đánh giá" are aria-disabled and ignored (also in any redraw meanwhile, which reads `rateGate`), and only the
+// newest answer is drawn.
+
+const rateGate = createLatestGate();
+const POST_KEY = "post";
+const commentKey = (id) => `comment:${id}`;
+
+/** "★ 4,3 · Cộng đồng đánh giá cao" at the top of a post once the average shows; it jumps to the rating block. */
+function ratingBadge(data) {
+    if (data.type === "QA" || !ratingShown(data.rating)) return "";
+    const r = data.rating;
+    return `<a class="badge rating-badge ${levelClass(r)}" href="#rating">${ic("star")}${formatAverage(r.average)}
+        <span class="rb-sep" aria-hidden="true">·</span>${esc(levelText(r))}</a>`;
+}
+
+/** The rating block of a published post (none for a question, nor for a post still scanned, hidden or rejected). */
+function postRatingHtml(data) {
+    if (data.type === "QA" || data.status !== "PUBLISHED") return "";
+    const v = data.viewer;
+    const viewer = !user ? "guest" : v.author ? "own" : v.canInteract ? "member" : "staff";
+    return ratingPanel(data.rating, { viewer, loginHref: ROUTES.login(), busy: rateGate.busy(POST_KEY),
+        reportAct: "report-post" });
+}
+
+/** Redraws the rating block and the badge in place; nothing when the page no longer shows the block. */
+function refreshPostRating() {
+    const box = content.querySelector("#rating");
+    if (!box) return;
+    box.outerHTML = postRatingHtml(post);
+    const slot = content.querySelector(".post-full .rating-slot");
+    if (slot) slot.innerHTML = ratingBadge(post);
+}
+
+/**
+ * Marks the stars and "Bỏ đánh giá" of a rating box already drawn as unavailable while its request runs (redraws mark
+ * them from `rateGate`, and draw them available again once it ended). aria-disabled, not disabled: the pressed star
+ * keeps the focus and screen readers keep their place; the handlers ignore them while the item is busy.
+ */
+function lockStars(box) {
+    if (!box) return;
+    box.classList.add("busy");
+    box.querySelectorAll('.star-btn, [data-act^="unrate"]').forEach((b) => b.setAttribute("aria-disabled", "true"));
+    box.querySelector(".star-input")?.setAttribute("aria-busy", "true");
+}
+
+/** The gate key of the item a star (or "Bỏ đánh giá") belongs to: a comment's row, else the post's block. */
+function rateKeyOf(element) {
+    const row = element.closest(".comment-rate");
+    return row ? commentKey(Number(row.closest("[data-id]")?.dataset.id)) : POST_KEY;
+}
+
+/**
+ * Once a rating request answered, the focus goes back into its item (`node`) only when it is still there or nowhere:
+ * never taken from a box the user went on to meanwhile.
+ */
+function mayRefocus(node) {
+    const now = document.activeElement;
+    return !now || now === document.body || Boolean(node?.contains(now));
+}
+
+/** True when the focus is nowhere: the focused control was just redrawn away, or the user clicked outside any. */
+function focusLost() {
+    const now = document.activeElement;
+    return !now || now === document.body;
+}
+
+/** Gives (1–5) or removes (null) the member's stars of the post. */
+async function ratePost(stars) {
+    if (rateGate.busy(POST_KEY)) return;                    // one request at a time; the stars wait meanwhile
+    const token = rateGate.begin(POST_KEY);
+    lockStars(content.querySelector("#rating .star-box"));
+    const state = await guarded(() => apiClient.rateBlog(blogId, stars));
+    if (!rateGate.end(POST_KEY, token)) return;             // an older answer: the newest request draws instead
+    const refocus = mayRefocus(content.querySelector("#rating"));
+    if (state) post.rating = state;
+    refreshPostRating();                                    // available again; after an error the rating as it was
+    if (refocus) {
+        // The chosen star (the first one after "Bỏ đánh giá"); after an error the control that was pressed
+        const target = stars != null ? `.star-btn[data-stars="${stars}"]`
+            : state ? ".star-btn" : '[data-act="unrate-post"]';
+        content.querySelector(`#rating ${target}`)?.focus();
+    }
+    if (state) toast(stars == null ? "Đã bỏ đánh giá." : `Đã lưu đánh giá ${stars} sao của bạn.`);
+}
+
+/**
+ * Gives (1–5) or removes (null) the member's stars of a comment, answer or reply. After 1 or 2 stars its row stays open
+ * with the hint to report it; otherwise the row closes, as before. A row the member closed meanwhile (or left for
+ * another comment's row) is neither opened again nor closed: only the stored rating and the comment's own row of
+ * actions ("Đánh giá" / "Bạn: n★", its stars) change.
+ */
+async function rateComment(commentId, stars) {
+    const key = commentKey(commentId);
+    if (rateGate.busy(key)) return;
+    const token = rateGate.begin(key);
+    lockStars(content.querySelector(`#c-${commentId} .comment-rate`));
+    const state = await guarded(() => apiClient.rateComment(commentId, stars));
+    if (!rateGate.end(key, token)) return;
+    if (!content.querySelector(".post-full")) return;       // a 404 reloaded the page and it shows a message now
+    if (state) {
+        const comment = findComment(post.comments, commentId);
+        if (comment) comment.rating = state;
+    }
+    if (ratingOpen !== commentId) {
+        refreshCommentActions(commentId);
+        if (state) toast(stars == null ? "Đã bỏ đánh giá." : `Đã lưu đánh giá ${stars} sao của bạn.`);
+        return;
+    }
+    if (state && stars !== 1 && stars !== 2) ratingOpen = null;
+    // Only this comment's rows are drawn again (available again; after an error as they were): a reply or comment box
+    // the member went on to type in meanwhile keeps its text and the focus.
+    refreshCommentRating(commentId);
+    if (focusLost()) {                                      // the focus was on a control of the row just redrawn
+        let target = '[data-act="open-rate"]';
+        if (ratingOpen === commentId) {
+            target = stars != null ? `.comment-rate .star-btn[data-stars="${stars}"]` : '.comment-rate [data-act="unrate-comment"]';
+        }
+        content.querySelector(`#c-${commentId} ${target}`)?.focus();
+    }
+    if (state) toast(stars == null ? "Đã bỏ đánh giá." : `Đã lưu đánh giá ${stars} sao của bạn.`);
 }
 
 function authorHtml(author) {
@@ -400,8 +530,37 @@ function commentHtml(c, depth) {
         return `<li class="comment removed depth-${indent}" id="c-${c.id}">
             <p class="note">${ic("delete")} Bình luận đã bị xóa.</p>${replies}</li>`;
     }
+    const { canAct, rateable, target, editable } = commentFlags(c, depth);
+    return `<li class="comment depth-${indent}${c.best ? " best" : ""}" id="c-${c.id}" data-id="${c.id}" data-depth="${depth}">
+        ${c.best ? `<span class="badge ok best-badge">${ic("verified")}Câu trả lời hay nhất</span>` : ""}
+        <div class="row byline">${authorHtml(c.author)}<span class="note">·</span>
+            <time class="note" datetime="${esc(c.createdAt)}" title="${esc(fullDate(c.createdAt))}">${timeAgo(c.createdAt)}</time>
+            ${c.edited ? `<span class="note">· đã sửa</span>` : ""}</div>
+        ${editing?.id === c.id && editable ? editForm(c) : `<div class="comment-body">${richText(c.content)}</div>
+        <div class="row comment-actions">${commentActions(c, depth)}</div>`}
+        ${rateable && canAct && ratingOpen === c.id && editing?.id !== c.id
+            ? commentRatingPicker(c.rating, { target, busy: rateGate.busy(commentKey(c.id)), reportAct: "report-comment" })
+            : ""}
+        <div class="reply-slot">${replyTo === c.id ? commentForm(c.id) : ""}</div>
+        ${replies}
+    </li>`;
+}
+
+/** What the viewer may do with a comment at `depth` (0 = top level). */
+function commentFlags(c, depth) {
+    const canAct = user && post.viewer.canInteract;
+    return {
+        canAct,
+        rateable: !c.mine && post.status === "PUBLISHED",
+        target: commentTarget(post.type === "QA", depth),        // answer, comment or reply: its labels and wording
+        editable: c.mine && canAct && post.status === "PUBLISHED"
+    };
+}
+
+/** The row under a comment: Thích, its stars and "Đánh giá", Trả lời, Sửa / Xóa or Nhắn tin / Báo cáo, best answer. */
+function commentActions(c, depth) {
     const v = post.viewer;
-    const canAct = user && v.canInteract;
+    const { canAct, rateable, target, editable } = commentFlags(c, depth);
     const actions = [];
     if (c.mine) {
         if (c.likeCount) actions.push(`<span class="stat sm">${ic("favorite")}${c.likeCount}</span>`);
@@ -409,12 +568,13 @@ function commentHtml(c, depth) {
         actions.push(actionButton({ act: "like-comment", pressed: c.liked, icon: "favorite",
             label: c.likeCount ? `Thích · ${c.likeCount}` : "Thích", disabled: user && !canAct }));
     }
+    actions.push(commentRatingStat(c.rating));
+    if (rateable) actions.push(rateButton(c, canAct, target));
     if (post.status === "PUBLISHED") {
         actions.push(user
             ? `<button class="btn sm ghost" type="button" data-act="reply" ${canAct ? "" : "disabled"}>${ic("reply")}Trả lời</button>`
             : `<a class="btn sm ghost" href="${esc(ROUTES.login())}">${ic("reply")}Trả lời</a>`);
     }
-    const editable = c.mine && canAct && post.status === "PUBLISHED";
     if (c.mine) {
         if (editable) {
             actions.push(`<button class="btn sm ghost" type="button" data-act="edit-comment">${ic("edit")}Sửa</button>`);
@@ -428,16 +588,53 @@ function commentHtml(c, depth) {
     if (post.type === "QA" && v.author && v.canInteract && depth === 0 && !c.mine && !c.best) {
         actions.push(`<button class="btn sm ghost okbtn" type="button" data-act="best">${ic("verified")}Chọn là câu trả lời hay nhất</button>`);
     }
-    return `<li class="comment depth-${indent}${c.best ? " best" : ""}" id="c-${c.id}" data-id="${c.id}">
-        ${c.best ? `<span class="badge ok best-badge">${ic("verified")}Câu trả lời hay nhất</span>` : ""}
-        <div class="row byline">${authorHtml(c.author)}<span class="note">·</span>
-            <time class="note" datetime="${esc(c.createdAt)}" title="${esc(fullDate(c.createdAt))}">${timeAgo(c.createdAt)}</time>
-            ${c.edited ? `<span class="note">· đã sửa</span>` : ""}</div>
-        ${editing?.id === c.id && editable ? editForm(c) : `<div class="comment-body">${richText(c.content)}</div>
-        <div class="row comment-actions">${actions.join("")}</div>`}
-        <div class="reply-slot">${replyTo === c.id ? commentForm(c.id) : ""}</div>
-        ${replies}
-    </li>`;
+    return actions.join("");
+}
+
+/**
+ * Redraws only a comment's row of actions (its stars, "Đánh giá" / "Bạn: n★"), leaving the rest of the page as it is;
+ * a focused button of the row is focused again.
+ */
+function refreshCommentActions(commentId) {
+    const node = content.querySelector(`#c-${commentId}`);
+    const row = node?.querySelector(":scope > .comment-actions");
+    const c = findComment(post.comments, commentId);
+    if (!row || !c) return;
+    const focused = row.contains(document.activeElement) ? document.activeElement.dataset.act : null;
+    row.innerHTML = commentActions(c, Number(node.dataset.depth) || 0);
+    if (focused) row.querySelector(`[data-act="${focused}"]`)?.focus();
+}
+
+/**
+ * Redraws a comment's row of actions and its row of stars (shown while `ratingOpen` is that comment) in place, leaving
+ * the rest of the page as it is: opening, closing or answering one comment's stars never replaces a box being typed in.
+ */
+function refreshCommentRating(commentId) {
+    const node = content.querySelector(`#c-${commentId}`);
+    const c = findComment(post.comments, commentId);
+    if (!node || !c || c.removed) return;
+    refreshCommentActions(commentId);
+    node.querySelector(":scope > .comment-rate")?.remove();
+    const { canAct, rateable, target } = commentFlags(c, Number(node.dataset.depth) || 0);
+    if (rateable && canAct && ratingOpen === c.id && editing?.id !== c.id) {
+        node.querySelector(":scope > .reply-slot")?.insertAdjacentHTML("beforebegin",
+            commentRatingPicker(c.rating, { target, busy: rateGate.busy(commentKey(c.id)), reportAct: "report-comment" }));
+    }
+}
+
+/**
+ * "Đánh giá" of someone else's comment, answer or reply (`target`, lib/rating.js commentTarget): opens the row of stars
+ * under it ("Bạn: 4★" once rated). A guest signs in first; a staff account cannot rate.
+ */
+function rateButton(c, canAct, target) {
+    const mine = c.rating?.mine;
+    const label = esc(mine ? `Bạn: ${mine}★` : "Đánh giá");
+    if (!user) {
+        return `<a class="btn sm ghost" href="${esc(ROUTES.login())}" title="Đăng nhập để đánh giá">${ic("star")}${label}</a>`;
+    }
+    const title = canAct ? rateTitle(target) : "Tài khoản của bạn không thực hiện được thao tác này.";
+    return `<button class="btn sm ghost rate-btn${mine ? " on" : ""}" type="button" data-act="open-rate"
+        aria-expanded="${ratingOpen === c.id}" title="${esc(title)}" ${canAct ? "" : "disabled"}>${ic("star")}${label}</button>`;
 }
 
 /** One's own comment, reply or answer opened for editing: the text in place, "Lưu" and "Hủy". */
@@ -556,7 +753,8 @@ content.addEventListener("click", async (event) => {
         return;
     }
     const button = event.target.closest("[data-act]");
-    if (!button || button.disabled) return;
+    // aria-disabled: the stars and "Bỏ đánh giá" of an item whose rating request runs (they keep the focus)
+    if (!button || button.disabled || button.getAttribute("aria-disabled") === "true") return;
     const commentId = Number(button.closest("[data-id]")?.dataset.id);
     switch (button.dataset.act) {
         case "toggle-map": {
@@ -617,6 +815,37 @@ content.addEventListener("click", async (event) => {
             }
             break;
         }
+        case "rate-post":
+            await ratePost(Number(button.dataset.stars));
+            break;
+        case "unrate-post":
+            await ratePost(null);
+            break;
+        case "report-post":                             // "Báo cáo" of the rating block after 1–2 stars
+            openReport({ kind: "blog", id: blogId });
+            break;
+        case "open-rate": {
+            const before = ratingOpen;
+            ratingOpen = ratingOpen === commentId ? null : commentId;
+            if (before != null && before !== commentId) refreshCommentRating(before);   // one row open at a time
+            refreshCommentRating(commentId);
+            const mine = findComment(post.comments, commentId)?.rating?.mine;
+            content.querySelector(ratingOpen
+                ? `#c-${commentId} .comment-rate .star-btn[data-stars="${mine || 1}"]`
+                : `#c-${commentId} [data-act="open-rate"]`)?.focus();
+            break;
+        }
+        case "close-rate":
+            ratingOpen = null;
+            refreshCommentRating(commentId);
+            content.querySelector(`#c-${commentId} [data-act="open-rate"]`)?.focus();
+            break;
+        case "rate-comment":
+            await rateComment(commentId, Number(button.dataset.stars));
+            break;
+        case "unrate-comment":
+            await rateComment(commentId, null);
+            break;
         case "reply":
             replyTo = commentId;
             render(post);
@@ -678,6 +907,29 @@ content.addEventListener("input", (event) => {
         if (signedOut) stashDrafts();                   // also what is typed after the 401 survives signing in
     }
 });
+
+// Stars: ← → move between them (Enter or Space chooses one); while the item's rating request runs its stars take no
+// keys (RT-03): the focus stays on the pressed star. Escape on any control of the row of stars under a comment (a star,
+// "Bỏ đánh giá", "Đóng", the "Báo cáo" hint) closes the row; a request still running then only updates "Bạn: n★".
+content.addEventListener("keydown", (event) => {
+    const row = event.target.closest?.(".comment-rate");
+    if (event.key === "Escape" && row) {
+        event.preventDefault();
+        const id = Number(row.closest("[data-id]")?.dataset.id);
+        ratingOpen = null;
+        refreshCommentRating(id);
+        content.querySelector(`#c-${id} [data-act="open-rate"]`)?.focus();
+        return;
+    }
+    const star = event.target.closest?.(".star-btn");
+    if (!star || rateGate.busy(rateKeyOf(star))) return;
+    if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+        event.preventDefault();
+        const next = event.key === "ArrowRight" ? star.nextElementSibling : star.previousElementSibling;
+        next?.focus();
+    }
+});
+bindStarHints(content);
 
 // In the edit box Enter saves (Shift+Enter starts a new line) and Escape cancels
 content.addEventListener("keydown", (event) => {
@@ -848,8 +1100,10 @@ firstLoad = load();
 await firstLoad;
 announceCreated();
 // From the cards of the Blog and Hỏi-Đáp lists: "N bình luận" (#comments) shows them, "Bình luận" / "Trả lời"
-// (#reply) also opens the box. The browser looked for #comments before the post was drawn.
+// (#reply) also opens the box, the score in the corner of a post card (#rating) shows "Đánh giá từ cộng đồng". The
+// browser looked for these before the post was drawn.
 if (location.hash === "#comments" || location.hash === "#reply") showComments(location.hash === "#reply");
+else if (location.hash === "#rating") content.querySelector("#rating")?.scrollIntoView({ behavior: "smooth", block: "start" });
 
 /**
  * Arriving from Write Post (?created=1): say whether the post is public or still being scanned (MSG34).

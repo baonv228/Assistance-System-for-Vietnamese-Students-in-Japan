@@ -1,0 +1,51 @@
+# A frozen copy of ContentFilter.EVERYDAY_PHRASES on 09/12/2026: all 44 phrases, Vietnamese and Japanese, in the
+# list's order. The keyword collision tests that pin a verdict, a status, a report row or the oracle recall ask the
+# real filter with this list (FrozenInputs.probe()), so a teammate who adds a phrase the report suggests, which is
+# what the report is for, does not turn the build red. FrozenInputsTest prints how the live list differs from this
+# copy and never fails on it. The oracle (KeywordCollisionOracleTest) must rediscover its 39 Latin-script phrases.
+# Do not edit: the pinned verdicts depend on it. One phrase per line; lines starting with "#" and blank lines are
+# left out.
+có bác nào
+có bác sĩ
+có bác ai
+các cô bác
+cả cuộc đời
+cả cuộc sống
+đặt cuộc hẹn
+đặt cuộc gọi
+lo để
+số để
+dành để
+ghi đè
+nó hư
+da gà
+bầu của
+nhà cái gì
+nhà cái nào cũng
+mai đám cưới
+mai đám giỗ
+mai đám ma
+bàn đàm phán
+bận đám cưới
+bận đám giỗ
+mưa dầm
+gái điểm cao
+gái điểm thấp
+nhà thờ
+bảo nuôi
+gái bao nhiêu
+gái bao giờ
+trai bao nhiêu
+trai bao giờ
+bạn gái gọi
+con gái gọi
+cô gái gọi
+em gái gọi
+chị gái gọi
+gái gọi điện
+đi khách sạn
+支援交
+応援交
+救援交
+風俗習慣
+風俗営業等の従事

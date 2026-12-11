@@ -1,0 +1,1122 @@
+package com.sep490.vsa.feature.assistant;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sep490.vsa.common.exception.ApiException;
+import com.sep490.vsa.common.security.AppUserPrincipal;
+import com.sep490.vsa.common.settings.SystemSettings;
+import com.sep490.vsa.feature.assistant.AssistantDtos.Amount;
+import com.sep490.vsa.feature.assistant.AssistantDtos.AskRequest;
+import com.sep490.vsa.feature.assistant.AssistantDtos.AskResult;
+import com.sep490.vsa.feature.assistant.AssistantDtos.Citation;
+import com.sep490.vsa.feature.assistant.AssistantDtos.Conversation;
+import com.sep490.vsa.feature.assistant.AssistantDtos.ConversationPage;
+import com.sep490.vsa.feature.assistant.AssistantDtos.ConversationSummary;
+import com.sep490.vsa.feature.assistant.AssistantDtos.Deadline;
+import com.sep490.vsa.feature.assistant.AssistantDtos.Document;
+import com.sep490.vsa.feature.assistant.AssistantDtos.DocumentRequest;
+import com.sep490.vsa.feature.assistant.AssistantDtos.FeedbackRequest;
+import com.sep490.vsa.feature.assistant.AssistantDtos.FeedbackResult;
+import com.sep490.vsa.feature.assistant.AssistantDtos.Limits;
+import com.sep490.vsa.feature.assistant.AssistantDtos.Message;
+import com.sep490.vsa.feature.assistant.AssistantDtos.Overview;
+import com.sep490.vsa.feature.assistant.AssistantDtos.RetrievalHit;
+import com.sep490.vsa.feature.assistant.AssistantDtos.StoredCitation;
+import com.sep490.vsa.feature.assistant.AssistantRepository.ConversationRow;
+import com.sep490.vsa.feature.assistant.AssistantRepository.MessageRow;
+import com.sep490.vsa.feature.assistant.AssistantRepository.NewMessage;
+import com.sep490.vsa.feature.assistant.AssistantRepository.Usage;
+import com.sep490.vsa.feature.assistant.ai.AssistantLlm;
+import com.sep490.vsa.feature.assistant.ai.AssistantLlm.LlmAnswer;
+import com.sep490.vsa.feature.assistant.ai.AssistantLlm.LlmRequest;
+import com.sep490.vsa.feature.assistant.ai.AssistantLlm.Part;
+import com.sep490.vsa.feature.assistant.ai.AssistantLlm.Turn;
+import com.sep490.vsa.feature.assistant.ai.LlmException;
+import com.sep490.vsa.feature.assistant.ai.LlmRequestException;
+import com.sep490.vsa.feature.assistant.knowledge.Retriever;
+import com.sep490.vsa.feature.assistant.knowledge.Retriever.RetrievalResult;
+import com.sep490.vsa.feature.assistant.knowledge.Retriever.RetrievedChunk;
+import com.sep490.vsa.feature.media.InvalidMediaException;
+import com.sep490.vsa.feature.media.MediaService;
+import com.sep490.vsa.feature.media.MediaService.Prepared;
+import com.sep490.vsa.feature.quest.MemberGuard;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.text.Normalizer;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Trợ lý Senpai for Members (role USER, ACTIVE): questions answered only from the moderated knowledge base (Cẩm nang,
+ * FAQ, Moderators' documents) with numbered sources, and photos of Japanese letters read and explained in Vietnamese.
+ * Rules in docs/assistant/assistant-design.md §6.
+ * <p>
+ * A question runs in three steps, so no transaction is open while the model is asked: (1) a short READ COMMITTED
+ * transaction locks the users row, checks the conversation and counts the question on the day's usage row (locked
+ * FOR UPDATE, so parallel requests of one Member are counted one after the other); (2) retrieval and the model, outside
+ * any transaction; (3) a second short transaction stores the question and the answer, and gives the question back when
+ * no request went out to the model ({@link Composed#refund}). When nothing could be stored (the conversation or the
+ * account changed meanwhile, a database error), the question is given back too. One question or letter at a time per
+ * Member (in memory, one server).
+ */
+@Service
+public class AssistantService {
+
+    private static final Logger log = LoggerFactory.getLogger(AssistantService.class);
+
+    static final String QUESTIONS_PER_DAY = "assistant_questions_per_day";
+    static final String DOCUMENTS_PER_DAY = "assistant_documents_per_day";
+    static final String KEEP_DAYS = "assistant_keep_days";
+    static final int QUESTIONS_PER_DAY_DEFAULT = 30;
+    static final int DOCUMENTS_PER_DAY_DEFAULT = 5;
+    static final int KEEP_DAYS_DEFAULT = 30;
+
+    static final ZoneId JAPAN = ZoneId.of("Asia/Tokyo");
+    static final int QUESTION_MIN = 2;
+    static final int QUESTION_MAX = 500;
+    static final int TITLE_MAX = 80;
+    static final int CONVERSATION_MAX_MESSAGES = 100;
+    static final int PAGE_SIZE = 20;
+    static final int PAGE_MAX = 199;
+    /** Passages asked of the retriever for a question, and for the sources of a letter. */
+    static final int TOP_K = 5;
+    static final int RELATED_K = 3;
+    /** Earlier question/answer pairs sent to the model (context only, their markers removed). */
+    static final int HISTORY_PAIRS = 2;
+    static final int ANSWER_MAX = 2_500;
+    static final int FOLLOW_UPS_MAX = 3;
+    static final int FOLLOW_UP_MAX = 150;
+    /** Without a key: the top passages quoted, each cut to about this many characters. */
+    static final int QUOTED_PASSAGES = 2;
+    static final int QUOTE_CHARS = 300;
+    static final int PHOTOS_MAX = 3;
+    static final long PHOTO_MAX_BYTES = 15L * 1024 * 1024;
+
+    static final String QUESTION_RULE = "Câu hỏi cần từ 2 đến 500 ký tự.";
+    static final String ONE_AT_A_TIME = "Bạn đợi câu trả lời trước xong đã nhé.";
+    static final String CONVERSATION_NOT_FOUND = "Không tìm thấy cuộc trò chuyện.";
+    static final String CONVERSATION_FULL = "Cuộc trò chuyện đã dài, bạn hãy bắt đầu cuộc mới nhé.";
+    static final String MESSAGE_NOT_FOUND = "Không tìm thấy tin nhắn.";
+    static final String FEEDBACK_RULE = "Giá trị đánh giá không hợp lệ.";
+    /** Readings of letters take no 👍/👎: the Moderators' list of gaps must never show a personal letter. */
+    static final String FEEDBACK_TEXT_ONLY = "Chỉ đánh giá được câu trả lời cho câu hỏi.";
+    static final String DOCUMENTS_OFF = "Chức năng đọc giấy tờ đang tắt.";
+    static final String DOCUMENTS_NEED_AI = "Chức năng đọc giấy tờ cần kết nối AI, hiện chưa bật.";
+    static final String PHOTOS_COUNT_RULE = "Hãy chọn từ 1 đến 3 ảnh giấy tờ.";
+    static final String PHOTO_RULE = "Mỗi ảnh là JPG hoặc PNG, không quá 15 MB.";
+
+    static final String NOT_FOUND_TEXT = "Mình chưa tìm thấy thông tin này trong Cẩm nang và Câu hỏi thường gặp của"
+            + " Senpai ơi. Bạn có thể đặt câu hỏi cho cộng đồng ở Hỏi-Đáp nhé.";
+    static final String BUSY_TEXT = "Trợ lý đang bận, bạn thử lại sau ít phút nhé.";
+    static final String ERROR_TEXT = "Trợ lý gặp lỗi khi soạn câu trả lời, bạn thử lại nhé.";
+    static final String REFUSED_TEXT = "Trợ lý không trả lời được câu hỏi này. Nếu bạn hoặc ai đó đang gặp nguy hiểm,"
+            + " hãy gọi ngay 110 (cảnh sát) hoặc 119 (cấp cứu, cứu hỏa).";
+    static final String QUOTED_INTRO = "Mình tìm thấy trong tài liệu của Senpai ơi:";
+    static final String ID_CARD_TEXT = "Vì an toàn, Trợ lý không đọc ảnh thẻ cư trú, thẻ My Number hay hộ chiếu. Bạn"
+            + " hãy che thông tin cá nhân hoặc chụp giấy tờ khác nhé.";
+    static final String NOT_DOCUMENT_TEXT = "Ảnh này không giống giấy tờ, thư hay hóa đơn. Bạn chụp lại rõ hơn nhé.";
+    static final String DOCUMENT_BLOCKED_TEXT = "Trợ lý không đọc được ảnh này. Bạn thử chụp lại hoặc chọn ảnh khác"
+            + " nhé.";
+    static final String DOCUMENT_EMPTY_SUMMARY = "Mình đã đọc giấy tờ, bạn xem chi tiết bên dưới nhé.";
+    static final String DOCUMENT_UNREAD_TEXT = "Trợ lý chưa đọc được nội dung giấy tờ này. Bạn thử chụp lại rõ hơn"
+            + " hoặc thử lại sau ít phút nhé.";
+    static final String DOCUMENT_TITLE = "Đọc giấy tờ";
+
+    static final List<String> SUGGESTIONS = List.of(
+            "Mất thẻ cư trú thì làm gì?",
+            "Mới sang Nhật cần đăng ký địa chỉ ở đâu?",
+            "Du học sinh được làm thêm bao nhiêu giờ?",
+            "Cách phân loại rác ở Nhật?",
+            "Gia hạn visa cần chuẩn bị gì?",
+            "Gặp động đất thì nên làm gì?");
+
+    /** Caps of what a letter's reading may hold (characters / entries). */
+    private static final int DOC_SHORT = 200;
+    private static final int DOC_ITEM = 300;
+    private static final int DOC_SUMMARY = 1_500;
+    /** The model is asked for at most {@link AssistantPrompts#DOCUMENT_TEXT_MAX}; a little more is kept. */
+    private static final int DOC_TRANSLATION = 3_500;
+    private static final int DOC_ORIGINAL = 3_500;
+    private static final int DOC_LIST = 10;
+    private static final int DOC_ACTIONS = 8;
+    private static final Set<String> URGENCIES = Set.of("LOW", "MEDIUM", "HIGH");
+
+    private static final Pattern INVISIBLE = Pattern.compile("[\\u200B-\\u200D\\u2060\\uFEFF]");
+    private static final Pattern SPACES = Pattern.compile("[\\s\\p{Z}]+");
+    /** "[1, 2]", "[1;3]", "［2］": lists of markers, full-width brackets. */
+    private static final Pattern MARKER_LIST = Pattern.compile("[\\[［]\\s*(\\d{1,3}(?:\\s*[,;，、]\\s*\\d{1,3})+)\\s*[\\]］]");
+    private static final Pattern WIDE_MARKER = Pattern.compile("［\\s*(\\d{1,3})\\s*］");
+    private static final Pattern MARKER = Pattern.compile("[ \\t\\u00A0]*\\[(\\d{1,3})]");
+    private static final Pattern REPEATED_MARKER = Pattern.compile("(\\[\\d+])(?:\\1)+");
+    private static final Pattern ANY_MARKER = Pattern.compile("\\s*[\\[［]\\s*\\d{1,3}(?:\\s*[,;，、]\\s*\\d{1,3})*\\s*[\\]］]");
+    private static final Pattern BULLET = Pattern.compile("(?m)^[ \\t]*[*•+·][ \\t]+");
+    private static final Pattern HEADING = Pattern.compile("(?m)^[ \\t]*#{1,6}[ \\t]+");
+    private static final Pattern EMPHASIS = Pattern.compile("\\*\\*|__");
+    private static final Pattern BLANK_LINES = Pattern.compile("\\n{3,}");
+    private static final Pattern TRAILING_SPACES = Pattern.compile("(?m)[ \\t]+$");
+
+    private static final TypeReference<List<StoredCitation>> CITATIONS = new TypeReference<>() {
+    };
+
+    private final AssistantRepository repository;
+    private final AssistantLlm llm;
+    private final Retriever retriever;
+    private final MemberGuard guard;
+    private final SystemSettings settings;
+    private final MediaService media;
+    private final ObjectMapper json;
+    private final Clock clock;
+    private final TransactionTemplate tx;
+    /** Members with a question or a letter on its way (one at a time each). */
+    private final Set<Long> working = ConcurrentHashMap.newKeySet();
+    private final JsonNode chatSchema;
+    private final JsonNode documentSchema;
+
+    public AssistantService(AssistantRepository repository, AssistantLlm llm, Retriever retriever, MemberGuard guard,
+                            SystemSettings settings, MediaService media, ObjectMapper json, Clock clock,
+                            PlatformTransactionManager transactionManager) {
+        this.repository = repository;
+        this.llm = llm;
+        this.retriever = retriever;
+        this.guard = guard;
+        this.settings = settings;
+        this.media = media;
+        this.json = json;
+        this.clock = clock;
+        this.tx = new TransactionTemplate(transactionManager);
+        this.tx.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        this.chatSchema = AssistantPrompts.chatSchema(json);
+        this.documentSchema = AssistantPrompts.documentSchema(json);
+    }
+
+    // ================================================================ reads
+
+    public Overview overview(AppUserPrincipal me) {
+        long userId = guard.member(me);
+        boolean ai = llm.aiEnabled();
+        Limits limits = limits(userId);
+        return new Overview(ai, ai && limits.documentsPerDay() > 0, limits, keepDays(), SUGGESTIONS,
+                repository.conversations(userId, 0, PAGE_SIZE));
+    }
+
+    public ConversationPage conversations(AppUserPrincipal me, int page) {
+        long userId = guard.member(me);
+        int safePage = Math.max(0, Math.min(PAGE_MAX, page));
+        List<ConversationSummary> rows = repository.conversations(userId, safePage * PAGE_SIZE, PAGE_SIZE + 1);
+        boolean more = rows.size() > PAGE_SIZE;
+        return new ConversationPage(more ? rows.subList(0, PAGE_SIZE) : rows, safePage, more && safePage < PAGE_MAX);
+    }
+
+    public Conversation conversation(AppUserPrincipal me, long id) {
+        long userId = guard.member(me);
+        ConversationRow row = repository.conversation(id).filter(c -> c.userId() == userId)
+                .orElseThrow(() -> notFound(CONVERSATION_NOT_FOUND));
+        return new Conversation(row.id(), row.title(), repository.messages(row.id()).stream().map(this::view).toList());
+    }
+
+    // ================================================================ writes
+
+    public void deleteConversation(AppUserPrincipal me, long id) {
+        long userId = guard.member(me);
+        Boolean deleted = tx.execute(status -> {
+            guard.lockUserRow(userId);
+            return repository.deleteConversation(id, userId);
+        });
+        if (!Boolean.TRUE.equals(deleted)) {
+            throw notFound(CONVERSATION_NOT_FOUND);
+        }
+    }
+
+    public FeedbackResult feedback(AppUserPrincipal me, long messageId, FeedbackRequest request) {
+        long userId = guard.member(me);
+        Integer value = request == null ? null : request.value();
+        if (value == null || (value != 1 && value != -1 && value != 0)) {
+            throw ApiException.invalid(FEEDBACK_RULE, Map.of("value", FEEDBACK_RULE));
+        }
+        Integer stored = value == 0 ? null : value;
+        tx.executeWithoutResult(status -> {
+            AssistantRepository.MessageOwner message = repository.messageOwner(messageId)
+                    .filter(m -> m.userId() == userId && "ASSISTANT".equals(m.role()))
+                    .orElseThrow(() -> notFound(MESSAGE_NOT_FOUND));
+            if (!"TEXT".equals(message.kind())) {
+                throw ApiException.badRequest(FEEDBACK_TEXT_ONLY);
+            }
+            repository.setFeedback(messageId, stored, now());
+        });
+        return new FeedbackResult(stored);
+    }
+
+    /** A Member's question: counted, answered from the knowledge base, stored with its answer. */
+    public AskResult ask(AppUserPrincipal me, AskRequest request) {
+        long userId = guard.member(me);
+        String question = question(request == null ? null : request.question());
+        Long conversationId = request == null ? null : request.conversationId();
+        enter(userId);
+        try {
+            LocalDate day = today();
+            int perDay = questionsPerDay();
+            History history = tx.execute(status -> {
+                guard.lockUserRow(userId);
+                History found = conversationId == null ? History.NONE : history(checkConversation(userId,
+                        conversationId));
+                Usage usage = repository.lockUsage(userId, day);
+                if (usage.questions() >= perDay) {
+                    throw ApiException.tooManyRequests("Bạn đã hỏi đủ " + perDay + " câu hôm nay. Hẹn bạn ngày mai nhé.");
+                }
+                repository.addQuestions(userId, day, 1);
+                return found;
+            });
+            AskResult stored;
+            try {
+                Composed answer = compose(question, history);
+                stored = store(userId, conversationId, day, "TEXT", question, title(question), answer,
+                        repository::addQuestions);
+            } catch (RuntimeException e) {
+                giveBack(userId, day, repository::addQuestions);
+                throw e;
+            }
+            return withLimits(stored, userId);
+        } finally {
+            working.remove(userId);
+        }
+    }
+
+    /**
+     * The answer a Member would get to this question as a new conversation, for the Moderators' "Thử hỏi": the same
+     * retrieval, model and checks, nothing stored or counted (the model's request is still counted in api_usage).
+     */
+    public Message preview(String question) {
+        return preview(question, null);
+    }
+
+    /**
+     * As {@link #preview(String)}, for a question asked right after {@code previousQuestion} in a conversation (the
+     * evaluation's follow-ups): searched as the assistant searches it ({@link FollowUpSearch}); the earlier answer is not
+     * sent to the model.
+     */
+    public Message preview(String question, String previousQuestion) {
+        String asked = question(question);
+        String previous = tidy(previousQuestion);
+        Composed answer = compose(asked, new History(List.of(), previous.isEmpty() ? null : previous));
+        return new Message(null, "ASSISTANT", "TEXT", answer.text(), answer.answerType(), answer.emergency(),
+                answer.citations().stream().map(StoredCitation::view).toList(), answer.followUps(), null, null, now());
+    }
+
+    /**
+     * Photos (1–3) of one Japanese letter read and explained. The photos are re-encoded in memory and dropped after
+     * the request: nothing of them is stored, only the reading (personal numbers masked).
+     */
+    public AskResult readDocument(AppUserPrincipal me, DocumentRequest request, List<MultipartFile> photos) {
+        long userId = guard.member(me);
+        int perDay = documentsPerDay();
+        if (perDay <= 0) {
+            throw ApiException.forbidden(DOCUMENTS_OFF);
+        }
+        if (!llm.aiEnabled()) {
+            throw ApiException.badRequest(DOCUMENTS_NEED_AI);
+        }
+        List<MultipartFile> files = photos == null ? List.of()
+                : photos.stream().filter(f -> f != null && !f.isEmpty()).toList();
+        if (files.isEmpty() || files.size() > PHOTOS_MAX) {
+            throw ApiException.invalid(PHOTOS_COUNT_RULE, Map.of("photos", PHOTOS_COUNT_RULE));
+        }
+        for (MultipartFile file : files) {
+            String type = file.getContentType();
+            boolean image = type == null || type.toLowerCase(Locale.ROOT).startsWith("image/")
+                    || type.equalsIgnoreCase("application/octet-stream");
+            if (!image || file.getSize() > PHOTO_MAX_BYTES) {
+                throw ApiException.invalid(PHOTO_RULE, Map.of("photos", PHOTO_RULE));
+            }
+        }
+        Long conversationId = request == null ? null : request.conversationId();
+        enter(userId);
+        try {
+            List<Prepared> prepared = new ArrayList<>();
+            for (MultipartFile file : files) {
+                try {
+                    prepared.add(media.prepareImage(file));
+                } catch (InvalidMediaException e) {
+                    String message = MediaService.BUSY.equals(e.getMessage()) || MediaService.QR_UNCHECKED.equals(
+                            e.getMessage()) ? e.getMessage() : PHOTO_RULE;
+                    throw ApiException.invalid(message, Map.of("photos", message));
+                }
+            }
+            LocalDate day = today();
+            tx.executeWithoutResult(status -> {
+                guard.lockUserRow(userId);
+                if (conversationId != null) {
+                    checkConversation(userId, conversationId);
+                }
+                Usage usage = repository.lockUsage(userId, day);
+                if (usage.documents() >= perDay) {
+                    throw ApiException.tooManyRequests("Bạn đã nhờ đọc đủ " + perDay
+                            + " giấy tờ hôm nay. Hẹn bạn ngày mai nhé.");
+                }
+                repository.addDocuments(userId, day, 1);
+            });
+            AskResult stored;
+            try {
+                Composed reading = read(prepared, day);
+                String asked = "Ảnh giấy tờ (" + prepared.size() + " trang)";
+                String title = reading.document() != null && !reading.document().docType().isBlank()
+                        ? cut(reading.document().docType(), TITLE_MAX) : DOCUMENT_TITLE;
+                stored = store(userId, conversationId, day, "DOCUMENT", asked, title, reading,
+                        repository::addDocuments);
+            } catch (RuntimeException e) {
+                giveBack(userId, day, repository::addDocuments);
+                throw e;
+            }
+            return withLimits(stored, userId);
+        } finally {
+            working.remove(userId);
+        }
+    }
+
+    // ================================================================ the answer to a question
+
+    /**
+     * What was answered, before it is stored. {@code refund}: the question or letter is given back, because no
+     * request went out to the model (BUSY before sending: no free slot, the pause after a failure; DISABLED). A failure
+     * after a request was sent (BUSY of the service, ERROR such as an answer cut by its length or not the JSON asked
+     * for, an unexpected exception) stays counted: a question that reliably makes the model fail must not cost its
+     * Member nothing while it uses up the server's requests of the minute.
+     */
+    record Composed(String answerType, String text, boolean emergency, List<StoredCitation> citations,
+                    List<String> followUps, List<RetrievalHit> retrieval, String model, int latencyMs,
+                    Document document, boolean refund) {
+    }
+
+    /** Earlier question/answer pairs (oldest first) and the latest question of the conversation. */
+    record History(List<String[]> pairs, String previousQuestion) {
+        static final History NONE = new History(List.of(), null);
+    }
+
+    private Composed compose(String question, History history) {
+        long started = System.nanoTime();
+        boolean emergency = EmergencyDetector.detect(question);
+        RetrievalResult found = passagesFor(question, history.previousQuestion());
+        List<RetrievedChunk> passages = found.chunks() == null ? List.of() : found.chunks();
+        List<RetrievalHit> hits = hits(passages);
+        if (!sure(found)) {
+            return new Composed("NOT_FOUND", NOT_FOUND_TEXT, emergency, List.of(), List.of(), hits, null,
+                    elapsed(started), null, false);
+        }
+        if (!llm.aiEnabled()) {
+            return quoted(passages, emergency, hits, started);
+        }
+        List<Turn> turns = new ArrayList<>();
+        for (String[] pair : history.pairs()) {
+            turns.add(Turn.user(Part.text(pair[0])));
+            turns.add(Turn.model(pair[1]));
+        }
+        turns.add(Turn.user(Part.text(AssistantPrompts.chatTurn(passages, question))));
+        LlmAnswer reply;
+        try {
+            reply = llm.generate(new LlmRequest(AssistantPrompts.CHAT_USAGE, AssistantPrompts.CHAT_RULES, turns,
+                    chatSchema, AssistantPrompts.CHAT_TEMPERATURE, AssistantPrompts.CHAT_MAX_TOKENS));
+        } catch (LlmException e) {
+            boolean notSent = !LlmRequestException.wasSent(e);
+            return switch (e.kind()) {
+                case DISABLED -> quoted(passages, emergency, hits, started);
+                case BUSY -> failed("BUSY", BUSY_TEXT, emergency, hits, started, notSent);
+                case BLOCKED -> failed("REFUSED", REFUSED_TEXT, emergency, hits, started, false);
+                case ERROR -> failed("ERROR", ERROR_TEXT, emergency, hits, started, notSent);
+            };
+        } catch (RuntimeException e) {
+            log.warn("Trợ lý Senpai: the model call failed: {}", e.toString());
+            return failed("ERROR", ERROR_TEXT, emergency, hits, started, false);
+        }
+        String model = reply.model() == null || reply.model().isBlank() ? llm.model() : reply.model();
+        JsonNode node = object(reply.text());
+        if (node == null) {
+            log.warn("Trợ lý Senpai: unreadable answer of {} characters", reply.text() == null ? 0 : reply.text().length());
+            return new Composed("ERROR", ERROR_TEXT, emergency, List.of(), List.of(), hits, model, elapsed(started),
+                    null, false);
+        }
+        emergency = emergency || node.path("emergency").asBoolean(false);
+        String answer = node.path("answer").isTextual() ? node.path("answer").asText() : "";
+        Cited cited = node.path("found").asBoolean(false) ? cite(answer, passages) : Cited.NONE;
+        if (cited.citations().isEmpty()) {
+            return new Composed("NOT_FOUND", NOT_FOUND_TEXT, emergency, List.of(), List.of(), hits, model,
+                    elapsed(started), null, false);
+        }
+        return new Composed("ANSWERED", cited.text(), emergency, cited.citations(), followUps(node.path("followUps")),
+                hits, model, elapsed(started), null, false);
+    }
+
+    /**
+     * The passages for a question, searched as {@link FollowUpSearch} says: a question referring back by its words
+     * ("Thế có mất phí không?") together with the previous question first, unless the question alone keeps to a
+     * subject of its own; any other question alone first, a short one joined only when alone finds nothing sure.
+     */
+    private RetrievalResult passagesFor(String question, String previousQuestion) {
+        return FollowUpSearch.search(question, previousQuestion, text -> retrieve(text, TOP_K), AssistantService::found)
+                .result();
+    }
+
+    /** A retrieval as {@link FollowUpSearch} reads it: sure, and the document of each passage. */
+    private static FollowUpSearch.Found found(RetrievalResult result) {
+        List<RetrievedChunk> chunks = result.chunks() == null ? List.of() : result.chunks();
+        return new FollowUpSearch.Found(sure(result), chunks.stream().map(AssistantService::document).toList());
+    }
+
+    private static String document(RetrievedChunk chunk) {
+        return chunk.sourceId() == null ? "D" + chunk.documentId() : chunk.sourceType() + ":" + chunk.sourceId();
+    }
+
+    private static boolean sure(RetrievalResult result) {
+        return result.confident() && result.chunks() != null && !result.chunks().isEmpty();
+    }
+
+    /**
+     * Without the model: the top passages quoted, each with its marker, as "title › heading: excerpt" (the heading
+     * left out when it is the title again, and an FAQ's question, which starts its content, not quoted twice).
+     */
+    private Composed quoted(List<RetrievedChunk> passages, boolean emergency, List<RetrievalHit> hits, long started) {
+        StringBuilder text = new StringBuilder(QUOTED_INTRO);
+        List<StoredCitation> citations = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        for (RetrievedChunk passage : passages) {
+            if (citations.size() == QUOTED_PASSAGES) {
+                break;
+            }
+            if (!seen.add(key(passage))) {
+                continue;
+            }
+            int n = citations.size() + 1;
+            citations.add(citation(n, passage));
+            text.append("\n- ").append(AssistantPrompts.label(passage)).append(": ")
+                    .append(excerpt(AssistantPrompts.contentAfterTitle(passage))).append(" [").append(n).append(']');
+        }
+        return new Composed("ANSWERED", text.toString(), emergency, citations, List.of(), hits, "none",
+                elapsed(started), null, false);
+    }
+
+    private Composed failed(String type, String text, boolean emergency, List<RetrievalHit> hits, long started,
+                            boolean refund) {
+        return new Composed(type, text, emergency, List.of(), List.of(), hits, llm.model(), elapsed(started), null,
+                refund);
+    }
+
+    /** The answer's text with its markers checked and renumbered, and the sources they point at. */
+    record Cited(String text, List<StoredCitation> citations) {
+        static final Cited NONE = new Cited("", List.of());
+    }
+
+    /**
+     * Markers outside 1..k are removed (with the space before them); the others are renumbered by first appearance,
+     * passages of the same document and heading sharing one number. No marker left → no answer (NOT_FOUND).
+     * Markdown the model may still write (bold, headings, "* " bullets) becomes plain text; the text is cut to
+     * {@value #ANSWER_MAX} characters.
+     */
+    static Cited cite(String answer, List<RetrievedChunk> passages) {
+        if (answer == null || answer.isBlank() || passages.isEmpty()) {
+            return Cited.NONE;
+        }
+        String text = answer.replace("\r\n", "\n").replace('\r', '\n');
+        text = MARKER_LIST.matcher(text).replaceAll(m -> {
+            StringBuilder markers = new StringBuilder();
+            for (String n : m.group(1).split("\\s*[,;，、]\\s*")) {
+                markers.append('[').append(n.strip()).append(']');
+            }
+            return Matcher.quoteReplacement(markers.toString());
+        });
+        text = WIDE_MARKER.matcher(text).replaceAll("[$1]");
+        text = EMPHASIS.matcher(text).replaceAll("");
+        text = HEADING.matcher(text).replaceAll("");
+        text = BULLET.matcher(text).replaceAll("- ");
+        text = cutText(text.strip(), ANSWER_MAX);
+
+        Map<String, Integer> numberOfKey = new LinkedHashMap<>();
+        Map<Integer, Integer> numberOfPassage = new HashMap<>();
+        List<StoredCitation> citations = new ArrayList<>();
+        Matcher marker = MARKER.matcher(text);
+        StringBuilder out = new StringBuilder();
+        while (marker.find()) {
+            String leading = marker.group().substring(0, marker.group().indexOf('['));
+            int n = Integer.parseInt(marker.group(1));
+            if (n < 1 || n > passages.size()) {
+                marker.appendReplacement(out, "");
+                continue;
+            }
+            Integer number = numberOfPassage.get(n);
+            if (number == null) {
+                RetrievedChunk passage = passages.get(n - 1);
+                number = numberOfKey.get(key(passage));
+                if (number == null) {
+                    number = citations.size() + 1;
+                    numberOfKey.put(key(passage), number);
+                    citations.add(citation(number, passage));
+                }
+                numberOfPassage.put(n, number);
+            }
+            marker.appendReplacement(out, Matcher.quoteReplacement(leading + "[" + number + "]"));
+        }
+        marker.appendTail(out);
+        if (citations.isEmpty()) {
+            return Cited.NONE;
+        }
+        String tidy = REPEATED_MARKER.matcher(out.toString()).replaceAll("$1");
+        tidy = TRAILING_SPACES.matcher(tidy).replaceAll("");
+        tidy = BLANK_LINES.matcher(tidy).replaceAll("\n\n").strip();
+        return new Cited(tidy, List.copyOf(citations));
+    }
+
+    private static List<String> followUps(JsonNode node) {
+        if (!node.isArray()) {
+            return List.of();
+        }
+        Set<String> result = new LinkedHashSet<>();
+        for (JsonNode item : node) {
+            if (result.size() == FOLLOW_UPS_MAX) {
+                break;
+            }
+            if (!item.isTextual()) {
+                continue;
+            }
+            String text = SPACES.matcher(ANY_MARKER.matcher(item.asText()).replaceAll("")).replaceAll(" ").strip();
+            if (!text.isEmpty()) {
+                result.add(cut(text, FOLLOW_UP_MAX));
+            }
+        }
+        return List.copyOf(result);
+    }
+
+    // ================================================================ reading a letter
+
+    /**
+     * One request with the photos; when its answer is cut by its length (a dense letter), one more asking for no
+     * original text and a shorter translation ({@link AssistantPrompts#documentTurn}). The letter is given back only
+     * when no request went out.
+     */
+    private Composed read(List<Prepared> photos, LocalDate today) {
+        long started = System.nanoTime();
+        boolean sent = false;
+        LlmAnswer reply = null;
+        for (int attempt = 0; reply == null; attempt++) {
+            boolean brief = attempt > 0;
+            try {
+                reply = llm.generate(documentRequest(photos, today, brief));
+            } catch (LlmException e) {
+                sent |= LlmRequestException.wasSent(e);
+                if (!brief && LlmRequestException.wasTruncated(e)) {
+                    log.info("Trợ lý Senpai: a letter's reading was cut by its length, asked again without the"
+                            + " original text");
+                    continue;
+                }
+                boolean notSent = !sent;
+                return switch (e.kind()) {
+                    case BUSY -> failed("BUSY", BUSY_TEXT, false, List.of(), started, notSent);
+                    case BLOCKED -> failed("REFUSED", DOCUMENT_BLOCKED_TEXT, false, List.of(), started, false);
+                    case DISABLED, ERROR -> failed("ERROR", ERROR_TEXT, false, List.of(), started, notSent);
+                };
+            } catch (RuntimeException e) {
+                log.warn("Trợ lý Senpai: reading a letter failed: {}", e.toString());
+                return failed("ERROR", ERROR_TEXT, false, List.of(), started, false);
+            }
+        }
+        String model = reply.model() == null || reply.model().isBlank() ? llm.model() : reply.model();
+        JsonNode node = object(reply.text());
+        if (node == null) {
+            log.warn("Trợ lý Senpai: unreadable reading of {} characters", reply.text() == null ? 0 : reply.text().length());
+            return new Composed("ERROR", ERROR_TEXT, false, List.of(), List.of(), List.of(), model, elapsed(started),
+                    null, false);
+        }
+        switch (photoVerdict(node, photos.size())) {
+            case UNSORTED -> {
+                log.warn("Trợ lý Senpai: a reading did not sort each of its {} photos", photos.size());
+                return new Composed("ERROR", ERROR_TEXT, false, List.of(), List.of(), List.of(), model,
+                        elapsed(started), null, false);
+            }
+            case IDENTITY_CARD -> {
+                return new Composed("REFUSED", ID_CARD_TEXT, false, List.of(), List.of(), List.of(), model,
+                        elapsed(started), null, false);
+            }
+            case NOT_DOCUMENT -> {
+                return new Composed("REFUSED", NOT_DOCUMENT_TEXT, false, List.of(), List.of(), List.of(), model,
+                        elapsed(started), null, false);
+            }
+            case DOCUMENT -> {
+                // read below
+            }
+        }
+        Document document = document(node);
+        if (unread(document)) {
+            log.warn("Trợ lý Senpai: a reading sorted its photos as a document but read nothing from them");
+            return new Composed("ERROR", DOCUMENT_UNREAD_TEXT, false, List.of(), List.of(), List.of(), model,
+                    elapsed(started), null, false);
+        }
+        List<StoredCitation> related = List.of();
+        List<RetrievalHit> hits = List.of();
+        String about = (document.docType() + " " + document.summary()).strip();
+        if (!about.isEmpty()) {
+            RetrievalResult found = retrieve(cut(about, QUESTION_MAX), RELATED_K);
+            List<RetrievedChunk> passages = found.chunks() == null ? List.of() : found.chunks();
+            hits = hits(passages);
+            if (found.confident()) {
+                related = distinct(passages);
+            }
+        }
+        String text = document.summary().isBlank() ? DOCUMENT_EMPTY_SUMMARY : document.summary();
+        return new Composed("ANSWERED", text, false, related, List.of(), hits, model, elapsed(started), document,
+                false);
+    }
+
+    /** What the photos of a letter show, from the model's {@code photos} entries (rule 1 of the document rules). */
+    enum PhotoVerdict {
+        /** At least one photo is a document and none an identity card: the reading is kept. */
+        DOCUMENT,
+        /** One photo (any) is an identity card: nothing of the reading is kept. */
+        IDENTITY_CARD,
+        /** No photo is a document. */
+        NOT_DOCUMENT,
+        /** Fewer entries than photos, or none: a photo may not have been looked at, so nothing is kept. */
+        UNSORTED
+    }
+
+    /**
+     * The verdict on a reading of {@code photoCount} photos: every photo must have its entry in {@code photos} (an
+     * answer that sorted fewer may have missed the residence card sent with a letter), one IDENTITY_CARD refuses the
+     * whole reading, and at least one DOCUMENT is needed to keep it. Unknown kinds count as OTHER.
+     */
+    static PhotoVerdict photoVerdict(JsonNode reading, int photoCount) {
+        JsonNode photos = reading == null ? null : reading.path("photos");
+        if (photos == null || !photos.isArray() || photos.isEmpty() || photos.size() < photoCount) {
+            return PhotoVerdict.UNSORTED;
+        }
+        boolean document = false;
+        for (JsonNode photo : photos) {
+            String kind = photo.path("kind").asText("").strip().toUpperCase(Locale.ROOT);
+            if (AssistantPrompts.PHOTO_ID_KINDS.contains(kind)) {
+                return PhotoVerdict.IDENTITY_CARD;
+            }
+            document |= AssistantPrompts.PHOTO_FORM.equals(kind) || AssistantPrompts.PHOTO_LETTER.equals(kind);
+        }
+        return document ? PhotoVerdict.DOCUMENT : PhotoVerdict.NOT_DOCUMENT;
+    }
+
+    private LlmRequest documentRequest(List<Prepared> photos, LocalDate today, boolean brief) {
+        List<Part> parts = new ArrayList<>();
+        for (Prepared photo : photos) {
+            parts.add(Part.image(photo.bytes(), photo.mimeType()));
+        }
+        parts.add(Part.text(AssistantPrompts.documentTurn(photos.size(), today, brief)));
+        return new LlmRequest(AssistantPrompts.DOCUMENT_USAGE, AssistantPrompts.DOCUMENT_RULES,
+                List.of(new Turn("user", List.copyOf(parts))), documentSchema, AssistantPrompts.DOCUMENT_TEMPERATURE,
+                AssistantPrompts.DOCUMENT_MAX_TOKENS);
+    }
+
+    /**
+     * True when a reading kept as a document holds nothing to show: no summary, translation or original text (the
+     * model sorted a photo as a form or letter, then left every field empty as for an identity card).
+     */
+    static boolean unread(Document document) {
+        return document.summary().isBlank() && document.translation().isBlank() && document.originalText().isBlank();
+    }
+
+    /** The reading as stored and shown: fields cleaned, cut and masked ({@link PersonalNumbers}); no sources yet. */
+    private static Document document(JsonNode node) {
+        List<Deadline> deadlines = new ArrayList<>();
+        for (JsonNode item : node.path("deadlines")) {
+            if (deadlines.size() == DOC_LIST) {
+                break;
+            }
+            String date = field(item, "date", DOC_ITEM);
+            String what = field(item, "what", DOC_ITEM);
+            if (!date.isEmpty() || !what.isEmpty()) {
+                deadlines.add(new Deadline(date, what));
+            }
+        }
+        List<Amount> amounts = new ArrayList<>();
+        for (JsonNode item : node.path("amounts")) {
+            if (amounts.size() == DOC_LIST) {
+                break;
+            }
+            String amount = field(item, "amount", DOC_ITEM);
+            String what = field(item, "what", DOC_ITEM);
+            if (!amount.isEmpty() || !what.isEmpty()) {
+                amounts.add(new Amount(amount, what));
+            }
+        }
+        List<String> actions = new ArrayList<>();
+        for (JsonNode item : node.path("actions")) {
+            if (actions.size() == DOC_ACTIONS) {
+                break;
+            }
+            String action = item.isTextual() ? clean(item.asText(), DOC_ITEM, false) : "";
+            if (!action.isEmpty()) {
+                actions.add(action);
+            }
+        }
+        String urgency = node.path("urgency").asText("").strip().toUpperCase(Locale.ROOT);
+        return new Document(field(node, "docType", DOC_SHORT), field(node, "sender", DOC_SHORT),
+                clean(node.path("summary").asText(""), DOC_SUMMARY, true), List.copyOf(deadlines),
+                List.copyOf(amounts), List.copyOf(actions),
+                clean(node.path("translation").asText(""), DOC_TRANSLATION, true),
+                clean(node.path("originalText").asText(""), DOC_ORIGINAL, true),
+                URGENCIES.contains(urgency) ? urgency : "LOW", null);
+    }
+
+    private static String field(JsonNode node, String name, int max) {
+        JsonNode value = node.path(name);
+        return value.isTextual() || value.isNumber() ? clean(value.asText(), max, false) : "";
+    }
+
+    /** Masked, stripped and cut; {@code lines} keeps line breaks (translation, original text), else one line. */
+    private static String clean(String text, int max, boolean lines) {
+        if (text == null) {
+            return "";
+        }
+        String value = INVISIBLE.matcher(text).replaceAll("");
+        value = lines ? TRAILING_SPACES.matcher(value.replace("\r\n", "\n").replace('\r', '\n')).replaceAll("")
+                : SPACES.matcher(value).replaceAll(" ");
+        value = BLANK_LINES.matcher(value).replaceAll("\n\n");
+        return cutText(PersonalNumbers.mask(value.strip()), max);
+    }
+
+    // ================================================================ storing
+
+    /** Adds {@code delta} to the counter a question or letter was counted on. */
+    @FunctionalInterface
+    private interface Counter {
+        void add(long userId, LocalDate day, int delta);
+    }
+
+    /**
+     * Stores the Member's message and the answer in the conversation (a new one when {@code conversationId} is null)
+     * and gives the count back when no request went out to the model ({@link Composed#refund}), in the same
+     * transaction. A conversation deleted meanwhile → 404; then, as for any failure here, the caller gives the count
+     * back ({@link #giveBack}). The result has no limits yet ({@link #withLimits}).
+     */
+    private AskResult store(long userId, Long conversationId, LocalDate day, String kind, String asked, String title,
+                            Composed answer, Counter counter) {
+        Instant now = now();
+        String citations = write(answer.citations());
+        String retrieval = write(answer.retrieval());
+        String content = answer.document() != null ? write(answer.document()) : answer.text();
+        AskResult result = tx.execute(status -> {
+            guard.lockUserRow(userId);
+            long id;
+            String conversationTitle;
+            if (conversationId == null) {
+                id = repository.createConversation(userId, title, now);
+                conversationTitle = title;
+            } else {
+                ConversationRow row = repository.lockConversation(conversationId)
+                        .filter(c -> c.userId() == userId).orElse(null);
+                if (row == null) {
+                    return null;
+                }
+                id = row.id();
+                conversationTitle = row.title();
+            }
+            long questionId = repository.insertMessage(new NewMessage(id, "USER", kind, null, asked, null, false,
+                    null, null, null, null, now));
+            long answerId = repository.insertMessage(new NewMessage(id, "ASSISTANT", kind, questionId, content,
+                    answer.answerType(), answer.emergency(), citations, retrieval, answer.model(), answer.latencyMs(),
+                    now));
+            repository.touchConversation(id, now);
+            if (answer.refund()) {
+                counter.add(userId, day, -1);
+            }
+            List<Citation> shown = answer.citations().stream().map(StoredCitation::view).toList();
+            Message question = new Message(questionId, "USER", kind, asked, null, false, List.of(), List.of(), null,
+                    null, now);
+            Message reply = "DOCUMENT".equals(kind)
+                    ? new Message(answerId, "ASSISTANT", kind, answer.text(), answer.answerType(), false, List.of(),
+                    List.of(), withRelated(answer.document(), shown), null, now)
+                    : new Message(answerId, "ASSISTANT", kind, answer.text(), answer.answerType(), answer.emergency(),
+                    shown, answer.followUps(), null, null, now);
+            return new AskResult(id, conversationTitle, question, reply, null);
+        });
+        if (result == null) {
+            throw notFound(CONVERSATION_NOT_FOUND);
+        }
+        return result;
+    }
+
+    private AskResult withLimits(AskResult result, long userId) {
+        return new AskResult(result.conversationId(), result.title(), result.question(), result.answer(),
+                limits(userId));
+    }
+
+    /**
+     * Gives a counted question or letter back after a failure that stored nothing (the conversation deleted meanwhile,
+     * the account locked meanwhile, a database error). A failure here is only logged: the error the Member sees is the
+     * first one.
+     */
+    private void giveBack(long userId, LocalDate day, Counter counter) {
+        try {
+            tx.executeWithoutResult(status -> counter.add(userId, day, -1));
+        } catch (RuntimeException e) {
+            log.warn("Trợ lý Senpai: could not give a count back to member {}: {}", userId, e.toString());
+        }
+    }
+
+    /** The conversation, the Member's own, with room for two more messages; its last question/answer pairs. */
+    private ConversationRow checkConversation(long userId, long conversationId) {
+        ConversationRow row = repository.conversation(conversationId).filter(c -> c.userId() == userId)
+                .orElseThrow(() -> notFound(CONVERSATION_NOT_FOUND));
+        if (repository.messageCount(row.id()) + 2 > CONVERSATION_MAX_MESSAGES) {
+            throw ApiException.conflict(CONVERSATION_FULL);
+        }
+        return row;
+    }
+
+    /**
+     * The last {@value #HISTORY_PAIRS} text questions with an answer from the knowledge base (ANSWERED or NOT_FOUND),
+     * markers removed from the answers, and the latest text question whatever its answer.
+     */
+    private History history(ConversationRow conversation) {
+        List<MessageRow> latest = repository.latestMessages(conversation.id(), 4 * HISTORY_PAIRS + 4);
+        Map<Long, MessageRow> questions = new HashMap<>();
+        String previous = null;
+        for (MessageRow row : latest) {
+            if ("USER".equals(row.role()) && "TEXT".equals(row.kind())) {
+                questions.put(row.id(), row);
+                if (previous == null) {
+                    previous = row.content();
+                }
+            }
+        }
+        List<String[]> pairs = new ArrayList<>();
+        for (MessageRow row : latest) {
+            if (pairs.size() == HISTORY_PAIRS) {
+                break;
+            }
+            boolean usable = "ASSISTANT".equals(row.role()) && "TEXT".equals(row.kind())
+                    && ("ANSWERED".equals(row.answerType()) || "NOT_FOUND".equals(row.answerType()));
+            MessageRow asked = usable && row.questionId() != null ? questions.get(row.questionId()) : null;
+            if (asked != null) {
+                String answer = SPACES.matcher(ANY_MARKER.matcher(row.content()).replaceAll(""))
+                        .replaceAll(" ").strip();
+                pairs.add(new String[]{asked.content(), answer});
+            }
+        }
+        Collections.reverse(pairs);
+        return new History(List.copyOf(pairs), previous);
+    }
+
+    // ================================================================ views
+
+    private Message view(MessageRow row) {
+        List<Citation> citations = parseCitations(row.citations()).stream().map(StoredCitation::view).toList();
+        if ("DOCUMENT".equals(row.kind()) && "ASSISTANT".equals(row.role()) && "ANSWERED".equals(row.answerType())) {
+            Document document = parseDocument(row.content());
+            if (document != null) {
+                String text = document.summary() == null || document.summary().isBlank() ? DOCUMENT_EMPTY_SUMMARY
+                        : document.summary();
+                return new Message(row.id(), row.role(), row.kind(), text, row.answerType(), row.emergency(),
+                        List.of(), List.of(), withRelated(document, citations), row.feedback(), row.createdAt());
+            }
+        }
+        return new Message(row.id(), row.role(), row.kind(), row.content(), row.answerType(), row.emergency(),
+                "DOCUMENT".equals(row.kind()) ? List.of() : citations, List.of(), null, row.feedback(),
+                row.createdAt());
+    }
+
+    private static Document withRelated(Document document, List<Citation> related) {
+        if (document == null) {
+            return null;
+        }
+        return new Document(document.docType(), document.sender(), document.summary(), nonNull(document.deadlines()),
+                nonNull(document.amounts()), nonNull(document.actions()), document.translation(),
+                document.originalText(), document.urgency(), related);
+    }
+
+    private static <T> List<T> nonNull(List<T> list) {
+        return list == null ? List.of() : list;
+    }
+
+    private List<StoredCitation> parseCitations(String citations) {
+        if (citations == null || citations.isBlank()) {
+            return List.of();
+        }
+        try {
+            List<StoredCitation> list = json.readValue(citations, CITATIONS);
+            return list == null ? List.of() : list;
+        } catch (JsonProcessingException e) {
+            return List.of();
+        }
+    }
+
+    private Document parseDocument(String content) {
+        try {
+            return json.readValue(content, Document.class);
+        } catch (JsonProcessingException | IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    // ================================================================ helpers
+
+    public Limits limits(long userId) {
+        Usage usage = repository.usage(userId, today());
+        int questions = questionsPerDay();
+        int documents = documentsPerDay();
+        return new Limits(questions, Math.max(0, questions - usage.questions()), documents,
+                Math.max(0, documents - usage.documents()));
+    }
+
+    private int questionsPerDay() {
+        return Math.max(0, settings.getInt(QUESTIONS_PER_DAY, QUESTIONS_PER_DAY_DEFAULT));
+    }
+
+    private int documentsPerDay() {
+        return Math.max(0, settings.getInt(DOCUMENTS_PER_DAY, DOCUMENTS_PER_DAY_DEFAULT));
+    }
+
+    int keepDays() {
+        return Math.max(1, Math.min(365, settings.getInt(KEEP_DAYS, KEEP_DAYS_DEFAULT)));
+    }
+
+    private void enter(long userId) {
+        if (!working.add(userId)) {
+            throw ApiException.tooManyRequests(ONE_AT_A_TIME);
+        }
+    }
+
+    private RetrievalResult retrieve(String query, int topK) {
+        try {
+            RetrievalResult result = retriever.retrieve(query, topK);
+            return result == null ? RetrievalResult.empty() : result;
+        } catch (RuntimeException e) {
+            log.warn("Trợ lý Senpai: retrieval failed: {}", e.toString());
+            return RetrievalResult.empty();
+        }
+    }
+
+    /** The question as stored: NFC, invisible characters dropped, spaces (Unicode too) merged; 2–500 characters. */
+    static String question(String raw) {
+        String text = tidy(raw);
+        int length = text.codePointCount(0, text.length());
+        if (length < QUESTION_MIN || length > QUESTION_MAX) {
+            throw ApiException.invalid(QUESTION_RULE, Map.of("question", QUESTION_RULE));
+        }
+        return text;
+    }
+
+    /** NFC, invisible characters dropped, spaces (Unicode too) merged, stripped; "" for null. */
+    private static String tidy(String raw) {
+        String text = raw == null ? "" : Normalizer.normalize(raw, Normalizer.Form.NFC);
+        return SPACES.matcher(INVISIBLE.matcher(text).replaceAll("")).replaceAll(" ").strip();
+    }
+
+    static String title(String question) {
+        return cut(question, TITLE_MAX);
+    }
+
+    private static List<RetrievalHit> hits(List<RetrievedChunk> passages) {
+        return passages.stream()
+                .map(p -> new RetrievalHit(p.chunkId(), p.score(), p.vectorRank(), p.keywordRank())).toList();
+    }
+
+    /** The passages as sources numbered 1.., one per document and heading. */
+    private static List<StoredCitation> distinct(List<RetrievedChunk> passages) {
+        List<StoredCitation> result = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        for (RetrievedChunk passage : passages) {
+            if (seen.add(key(passage))) {
+                result.add(citation(result.size() + 1, passage));
+            }
+        }
+        return List.copyOf(result);
+    }
+
+    private static String key(RetrievedChunk passage) {
+        return passage.documentId() + "|" + (passage.heading() == null ? "" : passage.heading().strip());
+    }
+
+    private static StoredCitation citation(int n, RetrievedChunk passage) {
+        return new StoredCitation(n, passage.chunkId(), passage.documentId(), passage.sourceType(), passage.title(),
+                passage.heading(), passage.link(), passage.sourceUrl());
+    }
+
+    /** The first ~{@value #QUOTE_CHARS} characters of a passage on one line, cut at a space, "…" when cut. */
+    private static String excerpt(String content) {
+        String text = content == null ? "" : SPACES.matcher(content).replaceAll(" ").strip();
+        return cutText(text, QUOTE_CHARS);
+    }
+
+    /** At most {@code max} characters (code points): cut at the last space in the last fifth, "…" added. */
+    static String cutText(String text, int max) {
+        if (text == null) {
+            return "";
+        }
+        if (text.codePointCount(0, text.length()) <= max) {
+            return text;
+        }
+        String head = text.substring(0, text.offsetByCodePoints(0, max - 1));
+        int space = Math.max(head.lastIndexOf(' '), head.lastIndexOf('\n'));
+        if (space > head.length() * 4 / 5) {
+            head = head.substring(0, space);
+        }
+        return head.stripTrailing() + "…";
+    }
+
+    /** At most {@code max} characters (code points), "…" when cut, never inside a word unless it is that long. */
+    static String cut(String text, int max) {
+        return cutText(text == null ? "" : text.strip(), max);
+    }
+
+    private JsonNode object(String text) {
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+        try {
+            JsonNode node = json.readTree(text);
+            return node != null && node.isObject() ? node : null;
+        } catch (JsonProcessingException e) {
+            return null;
+        }
+    }
+
+    private String write(Object value) {
+        try {
+            return json.writeValueAsString(value);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Could not write the assistant's JSON", e);
+        }
+    }
+
+    private LocalDate today() {
+        return LocalDate.ofInstant(clock.instant(), JAPAN);
+    }
+
+    /** DATETIME keeps seconds: MySQL would round .5 s up. */
+    private Instant now() {
+        return clock.instant().truncatedTo(ChronoUnit.SECONDS);
+    }
+
+    private static int elapsed(long started) {
+        return (int) Math.min(Integer.MAX_VALUE, (System.nanoTime() - started) / 1_000_000);
+    }
+
+    private static ApiException notFound(String message) {
+        return new ApiException(HttpStatus.NOT_FOUND, message);
+    }
+}

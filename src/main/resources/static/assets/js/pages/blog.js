@@ -4,7 +4,7 @@
 import { apiClient } from "../api/client.js";
 import { mountSiteHeader, showSiteNotice } from "../components/site-header.js";
 import { bindFeedCards, feedCard, feedSkeleton as skeleton } from "../lib/feed-card.js";
-import { avatar, esc, fullDate, ic, loginUrl, placeChip, tagChips, timeAgo } from "../lib/ui.js";
+import { avatar, esc, fullDate, ic, loginUrl, placeChip, showPressed, tagChips, timeAgo } from "../lib/ui.js";
 
 // Where links go. Public Profile is still a placeholder; change it when it exists. Places open on openstreetmap.org.
 const ROUTES = {
@@ -32,7 +32,8 @@ const $ = (selector) => document.querySelector(selector);
 const els = {
     q: $("#q"), qCount: $("#q-count"), search: $("#search"), filters: $("#filters"), topicDd: $("#topic-dd"),
     topicList: $("#topic-list"), topicLabel: $("#topic-label"), chips: $("#chips"), featured: $("#featured"),
-    summary: $("#summary"), list: $("#list"), pager: $("#pager"), side: $("#side")
+    summary: $("#summary"), list: $("#list"), pager: $("#pager"), side: $("#side"),
+    sortGroup: $('#filters [data-group="sort"]'), sortHint: $("#sort-hint")
 };
 
 let topics = [];            // active topics from the overview, for the filter and the chips
@@ -48,7 +49,7 @@ function readUrl() {
     return {
         q: (p.get("q") || "").slice(0, 100),
         topicIds: (p.get("topics") || "").split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0),
-        sort: oneOf(p.get("sort"), ["NEWEST", "LIKES", "COMMENTS"], "NEWEST"),
+        sort: oneOf(p.get("sort"), ["NEWEST", "LIKES", "COMMENTS", "RATING"], "NEWEST"),
         page: Math.max(1, Number.parseInt(p.get("page"), 10) || 1)   // 1-based in the URL, 0-based in the API
     };
 }
@@ -84,7 +85,14 @@ function syncControls() {
     els.filters.querySelectorAll(".seg").forEach((group) => {
         const current = state[group.dataset.group];
         group.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.value === current)));
+        showPressed(group);
     });
+    // "Đánh giá cao" explains its order in one line under the buttons, which screen readers read with the group
+    // (a post with few ratings counts close to the middle: the Bayesian score of feature/blog Ratings)
+    const byRating = state.sort === "RATING";
+    els.sortHint.hidden = !byRating;
+    if (byRating) els.sortGroup.setAttribute("aria-describedby", "sort-hint");
+    else els.sortGroup.removeAttribute("aria-describedby");
     els.topicList.querySelectorAll("input").forEach((box) => {
         box.checked = state.topicIds.includes(Number(box.value));
     });

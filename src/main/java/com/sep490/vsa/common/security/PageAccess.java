@@ -38,12 +38,12 @@ public final class PageAccess {
 
     static final RequestMatcher SHARED = any(
             "/login", "/register", "/complete-signup", "/forgot-password", "/reset-password", "/terms",
-            "/data-deletion",
+            "/data-deletion", "/emergency",
             "/pages/login.html", "/pages/register.html", "/pages/complete-signup.html",
             "/pages/forgot-password.html", "/pages/reset-password.html", "/pages/terms.html",
-            "/pages/data-deletion.html",
+            "/pages/data-deletion.html", "/pages/emergency.html",
             "/assets/**", "/components/**", "/media/**", "/favicon.ico", "/apple-touch-icon.png",
-            "/manifest.webmanifest", "/sw.js", "/error", "/oauth2/**", "/login/oauth2/**");
+            "/manifest.webmanifest", "/sw.js", "/emergency-sw.js", "/error", "/oauth2/**", "/login/oauth2/**");
 
     static final RequestMatcher ADMIN = any("/admin", "/admin/**", "/pages/admin/**");
     static final RequestMatcher MODERATOR = any("/moderator", "/moderator/**", "/pages/moderator/**");
@@ -51,10 +51,10 @@ public final class PageAccess {
 
     static final RequestMatcher MEMBER_ONLY = any(
             "/profile", "/saved", "/for-you", "/notifications", "/messages", "/messages/**", "/tag-request",
-            "/blog/new", "/blog/*/edit", "/qa/ask", "/qa/*/edit", "/events/*/review",
+            "/blog/new", "/blog/*/edit", "/qa/ask", "/qa/*/edit", "/events/*/review", "/assistant",
             "/pages/profile.html", "/pages/saved.html", "/pages/for-you.html", "/pages/notifications.html",
             "/pages/messages.html", "/pages/tag-request.html", "/pages/blog-write.html", "/pages/qa-ask.html",
-            "/pages/event-review.html");
+            "/pages/event-review.html", "/pages/assistant.html");
 
     /**
      * APIs of Member features under /api/me (Home feed, "Dành cho bạn", Đã lưu, points, interests, guides, xu,
@@ -64,7 +64,7 @@ public final class PageAccess {
     static final RequestMatcher MEMBER_API = new OrRequestMatcher(
             any("/api/me/home", "/api/me/for-you", "/api/me/saved", "/api/me/points", "/api/me/interests",
                     "/api/me/feed-preferences", "/api/me/guides/**", "/api/me/coins/**", "/api/me/quests/**",
-                    "/api/me/tag-requests/**", "/api/me/chats/**"),
+                    "/api/me/tag-requests/**", "/api/me/chats/**", "/api/me/assistant/**"),
             new AntPathRequestMatcher("/api/me/profile", HttpMethod.PUT.name()));
 
     private PageAccess() {

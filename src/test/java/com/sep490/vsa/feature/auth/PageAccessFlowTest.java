@@ -71,26 +71,27 @@ class PageAccessFlowTest {
     /** Members only. */
     private static final List<String> MEMBER_ONLY = List.of(
             "/profile", "/saved", "/for-you", "/for-you?scope=NEAR", "/notifications", "/messages", "/messages/5",
-            "/messages?to=7", "/tag-request", "/blog/new", "/blog/1/edit", "/qa/ask", "/qa/1/edit", "/events/1/review");
+            "/messages?to=7", "/tag-request", "/blog/new", "/blog/1/edit", "/qa/ask", "/qa/1/edit", "/events/1/review",
+            "/assistant", "/assistant?q=the");
     /** Each staff role's own pages. */
     private static final Map<String, List<String>> STAFF = new LinkedHashMap<>();
     /** Everyone, signed in or not. */
     private static final List<String> SHARED = List.of(
             "/login", "/login?next=%2Fsaved", "/register", "/complete-signup", "/forgot-password",
-            "/reset-password", "/terms", "/terms?doc=privacy", "/data-deletion",
+            "/reset-password", "/terms", "/terms?doc=privacy", "/data-deletion", "/emergency",
             "/assets/css/site.css", "/assets/js/components/staff-desk.js", "/assets/js/pages/staff-account.js",
-            "/manifest.webmanifest", "/sw.js", "/apple-touch-icon.png");
+            "/manifest.webmanifest", "/sw.js", "/emergency-sw.js", "/apple-touch-icon.png");
     private static final Map<String, String> HOME = Map.of(
             "USER", "/", "MODERATOR", "/moderator", "ACADEMIC_MANAGER", "/academic", "ADMIN", "/admin");
     private static final List<String> STAFF_ROLES = List.of("MODERATOR", "ACADEMIC_MANAGER", "ADMIN");
 
     static {
         STAFF.put("ADMIN", List.of("/admin", "/admin/users", "/admin/users/1", "/admin/system-config",
-                "/admin/activity-log", "/admin/account"));
+                "/admin/activity-log", "/admin/emergency", "/admin/account"));
         STAFF.put("MODERATOR", List.of("/moderator", "/moderator/tags", "/moderator/reports", "/moderator/closed",
                 "/moderator/pins", "/moderator/events", "/moderator/guides", "/moderator/faq-suggestions",
                 "/moderator/faqs", "/moderator/places", "/moderator/places?id=1", "/moderator/merge",
-                "/moderator/topics", "/moderator/account"));
+                "/moderator/topics", "/moderator/knowledge", "/moderator/account"));
         STAFF.put("ACADEMIC_MANAGER", List.of("/academic", "/academic/phrases", "/academic/topics",
                 "/academic/phrase-reports", "/academic/account"));
     }
@@ -99,7 +100,7 @@ class PageAccessFlowTest {
     private static final List<String> MEMBER_API_READS = List.of(
             "/api/me/home", "/api/me/for-you", "/api/me/saved", "/api/me/points", "/api/me/interests",
             "/api/me/guides/progress", "/api/me/coins", "/api/me/tag-requests/compose", "/api/me/chats",
-            "/api/me/chats/counts");
+            "/api/me/chats/counts", "/api/me/assistant/overview", "/api/me/assistant/conversations");
 
     @Autowired
     private MockMvc mvc;
