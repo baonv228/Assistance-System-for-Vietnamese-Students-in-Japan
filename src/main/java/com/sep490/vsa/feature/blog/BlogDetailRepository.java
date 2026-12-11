@@ -292,14 +292,20 @@ public class BlogDetailRepository {
                 (rs, i) -> rs.getInt(1), blogId, userId).stream().findFirst().orElse(null);
     }
 
-    /** Ratings of active accounts for each comment, answer and reply of the post that has any. */
+    /**
+     * Ratings of active accounts for each comment, answer and reply of the post that has any, with how many of them
+     * gave {@link Ratings#HELPFUL_FROM} stars or more (the order of the comments, {@link CommentOrder}).
+     */
     public Map<Long, Ratings.Sum> commentRatings(long blogId) {
         Map<Long, Ratings.Sum> result = new HashMap<>();
         jdbc.query("""
-                SELECT r.comment_id, COUNT(*), SUM(r.stars) FROM comment_ratings r JOIN comments c ON c.id = r.comment_id
-                WHERE c.blog_id = ? AND %s GROUP BY r.comment_id""".formatted(Ratings.ACTIVE_RATER), (ResultSet rs) -> {
+                SELECT r.comment_id, COUNT(*), SUM(r.stars), SUM(r.stars >= %d)
+                FROM comment_ratings r JOIN comments c ON c.id = r.comment_id
+                WHERE c.blog_id = ? AND %s GROUP BY r.comment_id""".formatted(Ratings.HELPFUL_FROM,
+                Ratings.ACTIVE_RATER), (ResultSet rs) -> {
                     while (rs.next()) {
-                        result.put(rs.getLong(1), new Ratings.Sum(rs.getInt(2), rs.getLong(3)));
+                        // SUM of a comparison is a DECIMAL in MySQL; read as a whole number
+                        result.put(rs.getLong(1), new Ratings.Sum(rs.getInt(2), rs.getLong(3), rs.getInt(4)));
                     }
                     return null;
                 }, blogId);

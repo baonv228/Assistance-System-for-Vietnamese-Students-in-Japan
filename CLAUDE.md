@@ -632,6 +632,12 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   keyword and link checks as a new one; sets `is_edited`, keeps likes and the best-answer mark, no notification;
   edited in place on the page with "Lưu"/"Hủy", Enter saves, Escape cancels). Page: `/blog/{id}` (file
   `pages/blog-detail.html`).
+  Comment order (user decision 11/12/2026, analysis `docs/contribution/xep-hang-binh-luan.md`; `CommentOrder`,
+  `Ratings.helpfulForOrder`): top level = the best answer first (questions), then the most helpful ratings (4–5★,
+  `Ratings.HELPFUL_FROM`) by ACTIVE accounts, counted only once the comment has `rating_min_count` ratings (else 0),
+  then oldest, then id; a placeholder counts 0; replies at every depth oldest first. Every viewer sees the same order;
+  rank, points and likes never count (the "Senpai tin cậy" perk "answers listed first" is gone). JSON unchanged, no
+  sort control on the page yet. Tests: `CommentOrderTest`, `CommentOrderFlowTest`.
 - "Đánh giá từ cộng đồng" (user decision 09/12/2026, analysis `docs/contribution/danh-gia-bai-viet-va-binh-luan.md`;
   review and Phase 1 of 10/12/2026 in `docs/contribution/ra-soat-danh-gia-cong-dong.md`; `feature/blog/Ratings`, V31
   `blog_ratings`, `comment_ratings`): what Members think of a content, never a verification (the post's block says so
@@ -653,8 +659,9 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   3); `distribution` only on the post page while shown. `rating` is on the Blog cards, the Home's and /for-you's posts,
   the post page and each comment (null on a placeholder, which loses its ratings). Blog `sort=RATING` ("Đánh giá cao",
   with a line saying few ratings count near the middle) = (sum + 9) / (count + 3), then count, then newest. Anonymous:
-  nobody, staff included, sees who rated. No points, notifications, comment order, featured score, `edited_at` or
-  Moderator queue from stars yet (Phases 2–4 of the review, "cần chốt"). Page: `lib/rating.js` (block "Đánh giá từ cộng
+  nobody, staff included, sees who rated. 4–5★ ratings order comments and answers (see Post Detail); no points,
+  notifications, featured score, `edited_at` or Moderator queue from stars yet (Phases 2–4 of the review, "cần chốt").
+  Page: `lib/rating.js` (block "Đánh giá từ cộng
   đồng" with the disclaimer, bars and a neutral warning for a LOW post; three sets of star meanings: post, answer,
   comment/reply; the post cards' score in the top right corner beside "…" (`ratingScore`, user request 10/12/2026:
   "★ 4,3" over "12 lượt", green / amber / red by level, opens `/blog/{id}#rating`; no stars in the counts line any more;
@@ -823,7 +830,8 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   `POST` multipart (part `question`, same checks and limits as Write Post), `GET|DELETE /{id}`,
   `POST|DELETE /{id}/like|save`, `POST /{id}/report`, `POST /{id}/answers` (`parentId` for replies),
   `PUT /{id}/best-answer` `{answerId}` (asker only, a published top-level answer by someone else, +5 points moved
-  if changed).
+  if changed). Answers are listed by the comment order of Post Detail: the best answer, then the most 4–5★ ratings
+  (from `rating_min_count`), then oldest; rank gives no place (no "Senpai tin cậy" answers-first perk).
 - Solved = the best answer is still PUBLISHED and its writer's account ACTIVE (`QaRepository.SOLVED_SQL`, also used
   by "Đã lưu"), so a best answer hidden by reports, removed or written by a locked/deleted account stops counting, as on
   the question page. Unanswered = no published answer by an active account and not solved; the list card's
@@ -1015,7 +1023,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   (sum of point lines COIN_EXCHANGE of the month), users row locked first; checks in order: whole number ≥ 1 → month
   cap reached → rest of the cap → enough xu (400 on `data.points`, numbers with a thousands dot). Point line
   COIN_EXCHANGE / ref COIN (= the EXCHANGE row) reads "Đổi 150 xu" → `/quests` in "Lịch sử điểm". Why separate:
-  rank points give real privileges (featured bonus, Senpai answers first, pins without a Moderator at 300).
+  rank points give real privileges (featured bonus, pins without a Moderator from `pin_auto_min_points`).
 - APIs: `GET /api/me/quests/today`, `POST /api/me/quests/events {type: LISTEN, phraseId}` (idempotent; another phrase
   → 200 nothing changed; 30 a minute in memory → 429), `GET /api/me/coins?page=` (20 a page), the exchange; additive:
   `quests` + `phrase.id` on `/api/me/home` (read only: `generated` false until made), `phrase.id` on `/api/home`,

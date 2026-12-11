@@ -29,8 +29,8 @@ class BlogDetailRulesTest {
                 false, 0, T0.plusSeconds(60L * minute));
     }
 
-    private static List<CommentNode> build(List<CommentRow> rows, Long viewer, Long best, boolean question) {
-        return CommentTree.build(rows, viewer, best, question, 300, Set.of(),
+    private static List<CommentNode> build(List<CommentRow> rows, Long viewer, Long best) {
+        return CommentTree.build(rows, viewer, best, Set.of(),
                 r -> new Author(r.authorId(), r.authorName(), null, List.of(), "Người mới"));
     }
 
@@ -40,21 +40,21 @@ class BlogDetailRulesTest {
                 row(1, null, 10, 0, "PUBLISHED", 1),
                 row(2, 1L, 11, 0, "PUBLISHED", 3),
                 row(3, 1L, 12, 0, "PUBLISHED", 2),
-                row(4, null, 13, 0, "PUBLISHED", 4)), null, null, false);
+                row(4, null, 13, 0, "PUBLISHED", 4)), null, null);
         assertThat(tree).extracting(CommentNode::id).containsExactly(1L, 4L);
         assertThat(tree.get(0).replies()).extracting(CommentNode::id).containsExactly(3L, 2L);
     }
 
     @Test
-    void bestAnswerFirstThenSenpaiOnQuestions() {
+    void bestAnswerFirstThenOldestWhateverTheRank() {
         List<CommentRow> rows = List.of(
                 row(1, null, 10, 0, "PUBLISHED", 1),
-                row(2, null, 11, 350, "PUBLISHED", 2),    // Senpai tin cậy
+                row(2, null, 11, 350, "PUBLISHED", 2),    // "Senpai tin cậy": not moved up any more
                 row(3, null, 12, 0, "PUBLISHED", 3));
-        assertThat(build(rows, null, 3L, true)).extracting(CommentNode::id).containsExactly(3L, 2L, 1L);
-        // On an ordinary post the rank does not change the order
-        assertThat(build(rows, null, null, false)).extracting(CommentNode::id).containsExactly(1L, 2L, 3L);
-        assertThat(build(rows, null, 3L, true).get(0).best()).isTrue();
+        assertThat(build(rows, null, 3L)).extracting(CommentNode::id).containsExactly(3L, 1L, 2L);
+        assertThat(build(rows, null, 3L).get(0).best()).isTrue();
+        // A post (no best answer) follows the same rule: oldest first
+        assertThat(build(rows, null, null)).extracting(CommentNode::id).containsExactly(1L, 2L, 3L);
     }
 
     @Test
@@ -64,7 +64,7 @@ class BlogDetailRulesTest {
                 row(2, null, 11, 0, "REMOVED", 2),
                 row(3, 2L, 12, 0, "PUBLISHED", 3),
                 row(4, null, 13, 0, "REMOVED", 4),
-                row(5, 4L, 14, 0, "HIDDEN", 5)), null, null, false);
+                row(5, 4L, 14, 0, "HIDDEN", 5)), null, null);
         assertThat(tree).extracting(CommentNode::id).containsExactly(2L);
         CommentNode placeholder = tree.get(0);
         assertThat(placeholder.removed()).isTrue();
@@ -83,7 +83,7 @@ class BlogDetailRulesTest {
         rows.add(row(9001, 4999L, 11, 0, "PUBLISHED", 9001));   // a reply to the deepest one
         rows.add(row(9002, 777_777L, 12, 0, "PUBLISHED", 9002)); // its parent is missing: top level
 
-        List<CommentNode> tree = build(rows, null, null, false);
+        List<CommentNode> tree = build(rows, null, null);
         assertThat(tree).extracting(CommentNode::id).containsExactly(1L, 9002L);
         CommentNode node = tree.get(0);
         for (int depth = 1; depth <= max; depth++) {
@@ -102,7 +102,7 @@ class BlogDetailRulesTest {
     @Test
     void marksTheViewersOwnComments() {
         List<CommentNode> tree = build(List.of(row(1, null, 10, 0, "PUBLISHED", 1),
-                row(2, null, 11, 0, "PUBLISHED", 2)), 11L, null, false);
+                row(2, null, 11, 0, "PUBLISHED", 2)), 11L, null);
         assertThat(tree).extracting(CommentNode::mine).containsExactly(false, true);
     }
 
@@ -138,7 +138,7 @@ class BlogDetailRulesTest {
                 row(4, null, 13, 0, "PUBLISHED", 4),
                 row(5, 4L, 14, 0, "PUBLISHED", 5, "LOCKED"),         // a reply of a locked account: left out
                 row(6, null, 15, 0, "PUBLISHED", 6, "LOCKED"),       // its only reply is hidden too: left out
-                row(7, 6L, 16, 0, "PUBLISHED", 7, "DELETED")), 10L, null, true);
+                row(7, 6L, 16, 0, "PUBLISHED", 7, "DELETED")), 10L, null);
         assertThat(tree).extracting(CommentNode::id).containsExactly(2L, 4L);
         CommentNode placeholder = tree.get(0);
         assertThat(placeholder.removed()).isTrue();
