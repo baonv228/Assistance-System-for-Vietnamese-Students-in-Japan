@@ -13,7 +13,7 @@ const main = document.querySelector("#me");
 const PERKS = {
     0: ["Viết review, blog", "Xin tag định danh"],
     100: ["Bài viết được cộng 5 điểm ưu tiên khi xếp hạng Bài nổi bật", "Huy hiệu trên hồ sơ"],
-    300: ["Bài viết được cộng 10 điểm ưu tiên khi xếp hạng Bài nổi bật", "Câu trả lời trong Hỏi đáp được hiện trước"]
+    300: ["Bài viết được cộng 10 điểm ưu tiên khi xếp hạng Bài nổi bật"]
 };
 // Pins that skip the Moderator depend on the Moderators' "Duyệt ghim tự động" (points they set), not on one rank,
 // so that perk is a line under the ranks, not a rank's perk

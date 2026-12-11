@@ -59,8 +59,8 @@ lượt** và xếp hạng theo trung bình có trọng số (mục 5, BR-R09).
 |---|---|---|---|
 | Bài viết (POST) | Thích, Lưu, Bình luận, Báo cáo | +10 lần đầu được đăng | Mới nhất / Nhiều thích / Nhiều bình luận |
 | Câu hỏi (QA) | Thích, Lưu, Trả lời, Báo cáo | +10 lần đầu được đăng | Mới nhất / Nhiều thích / Nhiều trả lời |
-| Bình luận, phản hồi | Thích, Trả lời, Sửa, Xóa, Báo cáo | 0 | Cũ nhất trước |
-| Câu trả lời | Như bình luận; người hỏi chọn "Câu trả lời hay nhất" | +5 khi được chọn | Hay nhất → "Senpai tin cậy" → cũ nhất |
+| Bình luận, phản hồi | Thích, Trả lời, Sửa, Xóa, Báo cáo | 0 | Cũ nhất trước. Từ 11/12/2026: bình luận gốc theo số lượt 4–5★ (khi đủ `rating_min_count` lượt) rồi cũ trước; phản hồi vẫn cũ trước (`xep-hang-binh-luan.md`) |
+| Câu trả lời | Như bình luận; người hỏi chọn "Câu trả lời hay nhất" | +5 khi được chọn | Hay nhất → "Senpai tin cậy" → cũ nhất. Từ 11/12/2026: hay nhất → số lượt 4–5★ (khi đủ `rating_min_count` lượt) → cũ trước; cấp bậc không tham gia (`xep-hang-binh-luan.md`) |
 | Review địa điểm, sự kiện | Sao 1–5, Thích, Báo cáo | +10 | — |
 
 Khoảng trống: "Thích" lẫn nghĩa xã giao với "chính xác"; người đọc không có cách nào biết một bài hướng dẫn thủ tục
@@ -121,7 +121,7 @@ chứng" và "chính xác", điều mà một nút "Hữu ích" không nói đư
 | BR-R13 | Biểu đồ số lượt theo sao chỉ có trên trang chi tiết, và chỉ khi trung bình đang hiện. |
 | BR-R14 | Xóa bài, câu hỏi, bình luận: lượt chấm của nó mất theo. Bình luận bị xóa nhưng còn phản hồi (thành ô trống) mất lượt chấm của nó. |
 | BR-R15 | Sửa nội dung giữ nguyên các lượt chấm (như "Thích"). |
-| BR-R16 | Không đổi: "Thích", điểm đăng bài +10, +5 câu trả lời hay nhất, −20 khi bị gỡ, thứ tự bình luận, "Bài nổi bật". Giai đoạn 1 không cộng hay trừ điểm theo sao, không gửi thông báo. |
+| BR-R16 | Không đổi: "Thích", điểm đăng bài +10, +5 câu trả lời hay nhất, −20 khi bị gỡ, thứ tự bình luận, "Bài nổi bật". Giai đoạn 1 không cộng hay trừ điểm theo sao, không gửi thông báo. Thứ tự bình luận đổi sau đó, từ 11/12/2026 (`xep-hang-binh-luan.md`). |
 | BR-R17 | Một hộp thư chấm **một lần** cho mỗi nội dung: tài khoản khác cùng hộp thư (kể cả đang bị khóa) đã chấm thì chấm hoặc đổi sao → 400 "Một tài khoản khác dùng cùng hộp thư với bạn đã đánh giá nội dung này." Bỏ đánh giá thì luôn được. |
 | BR-R18 | Trên trang, mỗi nội dung chỉ có một yêu cầu chấm sao đang chạy: trong lúc đó các sao và "Bỏ đánh giá" của nó tạm khóa (`aria-disabled`), và trang luôn hiện kết quả của yêu cầu mới nhất. |
 | BR-R19 | Sau khi thành viên chấm 1 hoặc 2 sao, trang gợi ý: "Thông tin sai nghiêm trọng? Báo cáo để Moderator xem xét." kèm nút "Báo cáo" mở hộp báo cáo sẵn có của nội dung đó. Sao không tự gửi gì tới Moderator. |
@@ -279,7 +279,7 @@ Màn hình:
 | 3 | Trọng số khi sắp "Đánh giá cao" | Như thêm 3 lượt 3★ |
 | 4 | Có cộng điểm đóng góp theo sao không | Đề xuất có, giai đoạn 2: mỗi lượt **từ 4★** của tài khoản ≥ 7 ngày cho tác giả +2 (bình luận, phản hồi +1), trần 20 điểm mỗi nội dung và 20 điểm mỗi tác giả một ngày, tối đa 3 lượt có điểm từ một người cho một tác giả trong 7 ngày; đổi sao xuống dưới 4★ hay bỏ lượt thì thu lại đúng số điểm đã cho |
 | 5 | Có trừ điểm khi bị chấm thấp không | Không (thấp đã có cảnh báo; nội dung sai nghiêm trọng đi qua "Báo cáo") |
-| 6 | Xếp câu trả lời theo điểm sao | Giai đoạn 2: hay nhất → câu trả lời đang hiện điểm ≥ 4,0 → "Senpai tin cậy" → cũ nhất |
+| 6 | Xếp câu trả lời theo điểm sao | Giai đoạn 2: hay nhất → câu trả lời đang hiện điểm ≥ 4,0 → "Senpai tin cậy" → cũ nhất. **Đã thay ngày 11/12/2026** bằng `xep-hang-binh-luan.md`: hay nhất → số lượt 4–5★ khi đủ `rating_min_count` lượt → cũ trước; cấp bậc không tham gia; bình luận gốc của Blog xếp cùng quy tắc |
 | 7 | Điểm sao trong "Bài nổi bật" | Chưa; xem lại sau một tháng có dữ liệu |
 | 8 | Moderator xem bài mức "thấp" | Giai đoạn 2: hàng chờ riêng, không tự ẩn bài |
 
@@ -289,3 +289,6 @@ Màn hình:
   lên database chung bằng Flyway (09/12/2026).
 - **Giai đoạn 2**: F7 điểm đóng góp (mục 13 dòng 4) kèm "Lịch sử điểm" và thông báo mốc; F8 hàng chờ Moderator; F9 xếp câu
   trả lời, "Bài nổi bật", hồ sơ công khai ("điểm tin cậy trung bình của các câu trả lời").
+  - Phần "xếp câu trả lời" của F9 đã thay ngày 11/12/2026 bằng `xep-hang-binh-luan.md`, làm trên nhánh `ductq`: hay
+    nhất → số lượt 4–5★ khi đủ `rating_min_count` lượt → cũ trước, áp dụng cho cả bình luận gốc của Blog. Cấp bậc
+    không tham gia, quyền lợi "Câu trả lời trong Hỏi đáp được hiện trước" của Senpai tin cậy đã bỏ.
