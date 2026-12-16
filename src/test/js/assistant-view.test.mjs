@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import {
     answerHtml, askQaHref, callNumbers, callsHtml, citationsHtml, cut, documentHtml, documentsLeftText,
     emergencyCardHtml, FALLBACK_URGENT, faqSearchHref, feedbackHtml, followUpsHtml, messageHtml, otherHeading,
-    questionBefore, questionFits, questionLength, questionsLeftText, safeHref, telHref, urgentContacts
+    ownAnswer, questionBefore, questionFits, questionLength, questionsLeftText, safeHref, telHref, urgentContacts
 } from "../../main/resources/static/assets/js/lib/assistant-view.js";
 
 const XSS = `<img src=x onerror="alert(1)">`;
@@ -286,6 +286,22 @@ test("REFUSED, BUSY and ERROR: no feedback; BUSY/ERROR offer Hỏi lại for a t
     const docError = messageHtml(answer({ answerType: "ERROR", kind: "DOCUMENT", text: "Lỗi" }), { question: "" });
     assert.doesNotMatch(docError, /data-ask/);
     assert.match(docError, /chọn ảnh lần nữa/);
+});
+
+test("the assistant's own replies (greeting, asking to say more): no disclaimer, no 👍/👎, question chips kept", () => {
+    const hello = answer({ text: "Chào bạn! Mình là Trợ lý Senpai.", citations: [],
+        followUps: ["Làm mất thẻ cư trú thì phải làm gì?"] });
+    assert.equal(ownAnswer(hello), true);
+    const html = messageHtml(hello);
+    assert.match(html, /as-answered/);
+    assert.match(html, /data-ask="Làm mất thẻ cư trú thì phải làm gì\?"/);
+    assert.doesNotMatch(html, /Thông tin để tham khảo|as-disclaimer/);
+    assert.doesNotMatch(html, /data-feedback/);
+    // An answer with sources, NOT_FOUND and a letter are not the assistant's own
+    assert.equal(ownAnswer(answer()), false);
+    assert.equal(ownAnswer(answer({ answerType: "NOT_FOUND", citations: [] })), false);
+    assert.equal(ownAnswer(answer({ kind: "DOCUMENT", citations: [] })), false);
+    assert.equal(ownAnswer(answer({ citations: null })), true);
 });
 
 test("an answer about a letter shows the document card", () => {

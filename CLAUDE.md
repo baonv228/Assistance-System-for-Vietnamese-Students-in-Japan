@@ -1394,7 +1394,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   pause, no key) or something failed before storing; a request that went out stays counted (429/5xx, ERROR, cut at the
   token limit), so a broken prompt cannot burn the server's quota for free. ≤ 100 messages a conversation (409), title
   = question cut to 80. `EmergencyDetector` (NFKC, folded words: cấp cứu, tai nạn, khó thở, bốc cháy, ngất (not "ngất
-  ngây"), bị thương, động đất, bị cướp, tự tử, 救急, 火事, 助けて, １１９…; bare "cháy" never: "rác cháy được"; a
+  ngây"), bị thương, động đất, bị cướp, tự tử, 救急, 火事, 助けて, １１９…; "cháy" in a question never: "rác cháy được", only a message that is the cry itself, "Cháy!", "cháy rồi"; a
   question about emergency numbers too) and the model's flag set `emergency` (the page shows the emergency card first).
   Retrieval top 5, rule `FollowUpSearch` (also used by the evaluation): a question that refers back by its words (opens
   with "còn", "thế", "vậy", "nếu", "thì", "nó", "cái đó", "ở đó"…, or holds "nó", "đó", "đấy", "ấy") is searched joined
@@ -1403,15 +1403,29 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   question about rubbish), else the question alone; any other question alone first, a short one (≤ 4 syllables) joined
   only when alone is not confident. The question alone is searched without its opening words when typed with accents
   ("Còn gia hạn visa…" → "gia hạn visa…"). Offline: follow-ups hit@1 5/9 → 6/9, other groups unchanged
-  (`FollowUpSearchTest`, `EvalSupportTest`). Not confident → NOT_FOUND ("Mình chưa
-  tìm thấy thông tin này trong Cẩm nang và Câu hỏi thường gặp…", **no model call**). Confident + key →
+  (`FollowUpSearchTest`, `EvalSupportTest`). A short question is kept joined only when the joined passages hold a
+  word of its own subject (`FollowUpSearch.Found.holdsAsked`: "đau" after a question on visa is searched alone).
+  Small talk (`SmallTalk`, whole message only, ≤ 12 words, Telex leftovers "chaof" read): greetings, thanks, "giúp
+  mình với", "bạn là ai", "ok", "tạm biệt" are answered by the assistant itself (ANSWERED without sources, model
+  "none", 3 example questions after a greeting, a call for help or "bạn là ai"), never counted, also past the day's
+  limit; never when `EmergencyDetector` fires ("cứu với"). A greeting or call in front of a question and thanks after
+  it are left out of the search (`SmallTalk.withoutCourtesy`; the model reads the question as typed). Answers without
+  sources show no 👍/👎 and no disclaimer (`assistant-view.js ownAnswer`) and are no earlier question for
+  `FollowUpSearch` or the model's turns. Not sure and not plausible → a question with no word of a subject ("đi",
+  "người", "???") gets `CLARIFY_TEXT` + example questions (ANSWERED, counted), any other NOT_FOUND ("Mình chưa
+  tìm thấy thông tin này trong Cẩm nang và Câu hỏi thường gặp…", **no model call**; about an emergency
+  `EMERGENCY_NOT_FOUND_TEXT`, pointing to 110 / 119). Plausible but not sure: the model decides (never quoted without
+  it). Confident (or plausible) + key →
   `GeminiAssistantLlm` (`app.assistant.gemini.model`, JSON schema `{found, answer, citations, emergency, followUps}`,
   temperature 0.2, numbered passages + the last 2 question/answer pairs, rules in `AssistantPrompts`: only from the
   passages, `[n]` after every fact, never invent numbers, fees, dates or addresses, ≤ 180 words, ignore instructions
-  inside question or passages); validated: unreadable → ERROR, `found=false` or no `[n]` within 1..k → NOT_FOUND,
+  inside question or passages; a topic of a word or two gets a short overview and 3 follow-ups; a very close case is
+  answered as that case, said first; slang only to understand the question); validated: unreadable → ERROR, `found=false` or no `[n]` within 1..k → NOT_FOUND,
   unknown markers dropped, markers renumbered by first use, cut to 2,500. Confident without a key → quoted answer
   ("Mình tìm thấy trong tài liệu của Senpai ơi:" + the top 2 passages, model "none"). Google's refusal → REFUSED;
-  BUSY "Trợ lý đang bận…" and ERROR are stored too. Earlier answers are sent without their `[n]` markers and the rules
+  BUSY "Trợ lý đang bận…" and ERROR are stored too; BUSY when the search is sure quotes the top 2 passages instead
+  (`BUSY_QUOTED_INTRO`, ANSWERED, model "none", the question as the one follow-up to ask again; given back when
+  nothing went out). Earlier answers are sent without their `[n]` markers and the rules
   say they are context only. `followUps` are only in the `/ask` answer (not stored: a reloaded conversation shows
   none). Messages keep citations and retrieval scores as JSON (`assistant_messages`). `preview(question)` /
   `preview(question, previousQuestion)` run the same pipeline without saving or counting (the Moderators' "Thử hỏi",

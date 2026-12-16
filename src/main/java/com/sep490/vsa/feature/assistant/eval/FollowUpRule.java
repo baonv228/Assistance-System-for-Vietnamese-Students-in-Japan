@@ -2,6 +2,10 @@ package com.sep490.vsa.feature.assistant.eval;
 
 import com.sep490.vsa.feature.assistant.FollowUpSearch;
 import com.sep490.vsa.feature.assistant.knowledge.KnowledgeSearchEngine;
+import com.sep490.vsa.feature.assistant.knowledge.KnowledgeText;
+
+import java.util.List;
+import java.util.Objects;
 
 /**
  * How the assistant searches a question asked after another one: the evaluation calls the assistant's own public rule
@@ -35,13 +39,21 @@ public final class FollowUpRule {
      */
     public String query(EvalDataset.Question question, RetrievalEvaluation.Probe probe) {
         String previous = question.hasPrevious() ? EvalText.normalizeQuestion(question.previous()) : null;
+        List<KnowledgeText.Term> asked = KnowledgeText.terms(question.asked());
         return FollowUpSearch.search(question.asked(), previous,
-                text -> probe.hybrid(text, RetrievalEvaluation.TOP_K), FollowUpRule::found).query();
+                text -> probe.hybrid(text, RetrievalEvaluation.TOP_K), outcome -> found(outcome, asked)).query();
     }
 
-    /** A search as the rule reads it (sure as the assistant's {@code sure}: confident with passages). */
-    static FollowUpSearch.Found found(KnowledgeSearchEngine.Outcome outcome) {
+    /**
+     * A search as the rule reads it (sure as the assistant's {@code sure}: confident with passages; the passages
+     * holding a word of a subject of the question asked as the assistant reads it).
+     */
+    static FollowUpSearch.Found found(KnowledgeSearchEngine.Outcome outcome, List<KnowledgeText.Term> asked) {
+        boolean holds = KnowledgeText.holdsAnyContent(asked, outcome.hits().stream()
+                .map(hit -> Objects.toString(hit.passage().title(), "") + "\n" + Objects.toString(hit.passage().heading(), "")
+                        + "\n" + hit.passage().content())
+                .reduce("", (a, b) -> a + "\n" + b));
         return new FollowUpSearch.Found(outcome.confident() && !outcome.hits().isEmpty(),
-                RetrievalEvaluation.keys(outcome.hits()));
+                RetrievalEvaluation.keys(outcome.hits()), holds);
     }
 }
