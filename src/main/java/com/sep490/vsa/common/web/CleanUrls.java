@@ -61,6 +61,7 @@ public final class CleanUrls {
         PAGES.put("/emergency", "/pages/emergency.html");
         PAGES.put("/moderator/knowledge", "/pages/moderator/knowledge.html");
         PAGES.put("/admin/emergency", "/pages/admin/emergency.html");
+        PAGES.put("/admin/work-rules", "/pages/admin/work-rules.html");
 
         PAGES.put("/moderator", "/pages/moderator/index.html");
         PAGES.put("/moderator/events", "/pages/moderator/events.html");

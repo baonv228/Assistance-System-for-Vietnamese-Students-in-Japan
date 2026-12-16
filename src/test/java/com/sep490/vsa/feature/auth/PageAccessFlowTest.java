@@ -87,7 +87,7 @@ class PageAccessFlowTest {
 
     static {
         STAFF.put("ADMIN", List.of("/admin", "/admin/users", "/admin/users/1", "/admin/system-config",
-                "/admin/activity-log", "/admin/emergency", "/admin/account"));
+                "/admin/activity-log", "/admin/emergency", "/admin/work-rules", "/admin/account"));
         STAFF.put("MODERATOR", List.of("/moderator", "/moderator/tags", "/moderator/reports", "/moderator/closed",
                 "/moderator/pins", "/moderator/events", "/moderator/guides", "/moderator/faq-suggestions",
                 "/moderator/faqs", "/moderator/places", "/moderator/places?id=1", "/moderator/merge",

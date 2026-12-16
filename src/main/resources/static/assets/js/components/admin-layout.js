@@ -12,7 +12,8 @@ const NAV_ITEMS = [
     { key: "users", label: "Người dùng & Vai trò", icon: "group", path: "/admin/users" },
     { key: "config", label: "Cấu hình & Từ khóa", icon: "tune", path: "/admin/system-config" },
     { key: "logs", label: "Nhật ký hoạt động", icon: "history", path: "/admin/activity-log" },
-    { key: "emergency", label: "Số khẩn cấp", icon: "emergency", path: "/admin/emergency" }
+    { key: "emergency", label: "Số khẩn cấp", icon: "emergency", path: "/admin/emergency" },
+    { key: "work-rules", label: "Quy định làm thêm", icon: "gavel", path: "/admin/work-rules" }
 ];
 
 let currentUserData = null;
