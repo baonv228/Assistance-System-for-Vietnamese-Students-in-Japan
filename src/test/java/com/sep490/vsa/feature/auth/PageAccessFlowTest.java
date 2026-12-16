@@ -72,7 +72,7 @@ class PageAccessFlowTest {
     private static final List<String> MEMBER_ONLY = List.of(
             "/profile", "/saved", "/for-you", "/for-you?scope=NEAR", "/notifications", "/messages", "/messages/5",
             "/messages?to=7", "/tag-request", "/blog/new", "/blog/1/edit", "/qa/ask", "/qa/1/edit", "/events/1/review",
-            "/assistant", "/assistant?q=the");
+            "/assistant", "/assistant?q=the", "/work");
     /** Each staff role's own pages. */
     private static final Map<String, List<String>> STAFF = new LinkedHashMap<>();
     /** Everyone, signed in or not. */
@@ -87,7 +87,7 @@ class PageAccessFlowTest {
 
     static {
         STAFF.put("ADMIN", List.of("/admin", "/admin/users", "/admin/users/1", "/admin/system-config",
-                "/admin/activity-log", "/admin/emergency", "/admin/account"));
+                "/admin/activity-log", "/admin/emergency", "/admin/work-rules", "/admin/account"));
         STAFF.put("MODERATOR", List.of("/moderator", "/moderator/tags", "/moderator/reports", "/moderator/closed",
                 "/moderator/pins", "/moderator/events", "/moderator/guides", "/moderator/faq-suggestions",
                 "/moderator/faqs", "/moderator/places", "/moderator/places?id=1", "/moderator/merge",
@@ -100,7 +100,8 @@ class PageAccessFlowTest {
     private static final List<String> MEMBER_API_READS = List.of(
             "/api/me/home", "/api/me/for-you", "/api/me/saved", "/api/me/points", "/api/me/interests",
             "/api/me/guides/progress", "/api/me/coins", "/api/me/tag-requests/compose", "/api/me/chats",
-            "/api/me/chats/counts", "/api/me/assistant/overview", "/api/me/assistant/conversations");
+            "/api/me/chats/counts", "/api/me/assistant/overview", "/api/me/assistant/conversations",
+            "/api/me/work/places", "/api/me/work/rules");
 
     @Autowired
     private MockMvc mvc;
@@ -225,6 +226,8 @@ class PageAccessFlowTest {
         expectPage(admin, "/pages/academic/phrases.html", "/admin");
         expectPage(member, "/pages/moderator/index.html", "/");
         expectPage(null, "/pages/saved.html", "/login?next=%2Fpages%2Fsaved.html");
+        expectPage(null, "/pages/work.html", "/login?next=%2Fpages%2Fwork.html");
+        expectPage(admin, "/pages/work.html", "/admin");
         expectPage(null, "/pages/admin/index.html", "http://localhost/login");
     }
 

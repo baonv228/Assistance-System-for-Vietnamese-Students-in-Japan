@@ -269,10 +269,19 @@ export function documentHtml(doc, prefix = "d") {
 const FEEDBACK_TYPES = new Set(["ANSWERED", "NOT_FOUND"]);
 
 /**
- * 👍/👎 only under an answer to a question (ANSWERED or NOT_FOUND, saved: numeric id); never under the reading of a
- * letter, which the server refuses to rate (400 "Chỉ đánh giá được câu trả lời cho câu hỏi.").
+ * An answer the assistant wrote itself, without the knowledge base: ANSWERED without sources (a greeting, "cảm ơn",
+ * asking to say more). It has no disclaimer and no 👍/👎.
  */
-const canRate = (message, type, id) => FEEDBACK_TYPES.has(type) && Number.isFinite(id) && message?.kind !== "DOCUMENT";
+export const ownAnswer = (message) => (message?.answerType || "ANSWERED") === "ANSWERED"
+    && message?.kind !== "DOCUMENT" && !(Array.isArray(message?.citations) && message.citations.length);
+
+/**
+ * 👍/👎 only under an answer to a question from the knowledge base (ANSWERED with sources or NOT_FOUND, saved: numeric
+ * id); never under the reading of a letter, which the server refuses to rate (400 "Chỉ đánh giá được câu trả lời cho
+ * câu hỏi."), nor under the assistant's own replies.
+ */
+const canRate = (message, type, id) => FEEDBACK_TYPES.has(type) && Number.isFinite(id) && message?.kind !== "DOCUMENT"
+    && !ownAnswer(message);
 
 /** 👍/👎 of an answer; `feedback` 1, -1 or null (the pressed one has aria-pressed="true"). */
 export function feedbackHtml(feedback) {
@@ -370,7 +379,7 @@ function bodyHtml(message, type, prefix, question) {
     return `<div class="as-answer">${answerHtml(text, message?.citations, prefix)}</div>
         ${citationsHtml(message?.citations, prefix)}
         ${followUpsHtml(message?.followUps)}
-        <p class="note as-disclaimer">${ic("info")}${esc(DISCLAIMER)}</p>`;
+        ${ownAnswer(message) ? "" : `<p class="note as-disclaimer">${ic("info")}${esc(DISCLAIMER)}</p>`}`;
 }
 
 // ---------------------------------------------------------------- limits

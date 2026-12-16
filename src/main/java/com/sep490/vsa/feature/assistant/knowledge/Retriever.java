@@ -34,9 +34,22 @@ public interface Retriever {
     /**
      * @param confident true when the best passages are good enough to answer from (thresholds in
      *                  {@code app.assistant.retrieval.*}); false = answer "chưa có thông tin" without the model
+     * @param plausible true when confident, or when the passages come close (the best cosine a little under the
+     *                  threshold and a passage holding part of the question's words): worth asking the model, which
+     *                  may still find no answer; never quoted without it
      * @param mode      HYBRID, KEYWORD (the question could not be embedded: no vector part) or EMPTY (nothing indexed)
      */
-    record RetrievalResult(List<RetrievedChunk> chunks, boolean confident, String mode, long latencyMs) {
+    record RetrievalResult(List<RetrievedChunk> chunks, boolean confident, boolean plausible, String mode,
+                           long latencyMs) {
+
+        public RetrievalResult {
+            plausible = plausible || confident;
+        }
+
+        /** A result whose passages are plausible exactly when confident. */
+        public RetrievalResult(List<RetrievedChunk> chunks, boolean confident, String mode, long latencyMs) {
+            this(chunks, confident, confident, mode, latencyMs);
+        }
 
         public static RetrievalResult empty() {
             return new RetrievalResult(List.of(), false, "EMPTY", 0);

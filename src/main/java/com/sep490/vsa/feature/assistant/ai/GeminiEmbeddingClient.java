@@ -17,8 +17,8 @@ import org.springframework.web.client.RestClientResponseException;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -30,9 +30,14 @@ import java.util.List;
  *       both ask {@code outputDimensionality} (768: the model's Matryoshka training keeps the first dimensions
  *       meaningful; at most {@link EmbeddingConfig#MAX_DIMENSIONS}, the longest vectors Lucene's index takes) and every
  *       vector is L2-normalised here, since Google normalises only the full 3,072;</li>
- *   <li>at most {@code app.assistant.gemini.embed-requests-per-minute} requests a minute for the whole server (a
- *       synchronisation waits up to {@link #DOCUMENT_SLOT_WAIT} for its turn, a question {@link #QUERY_SLOT_WAIT},
- *       else BUSY);</li>
+ *   <li>at most {@code app.assistant.gemini.embed-requests-per-minute} requests and
+ *       {@code embed-texts-per-minute} texts a minute for the whole server (a synchronisation waits up to
+ *       {@link #DOCUMENT_SLOT_WAIT} for its turn, a question {@link #QUERY_SLOT_WAIT}, else BUSY). Google's free tier
+ *       counts every text of a batch as one request (100 a minute): without the texts' budget, the 169 passages
+ *       embedded at a start went out as four requests within seconds and the third one met 429 (15/12/2026), so
+ *       the rest waited for the next run and questions were searched by their words for two minutes. Passages use
+ *       at most {@link #DOCUMENT_SHARE} of the texts' budget, so questions asked during a long synchronisation
+ *       still get their vector;</li>
  *   <li>after a failure of the service (429, 5xx, no answer, 403/404 = key or model refused) nothing is sent for
  *       {@link #FAILURE_PAUSE}: calls answer BUSY at once (the knowledge index keeps its passages keyword-searchable and
  *       tries again at its next run, a question is searched by its words);</li>
@@ -51,6 +56,8 @@ public final class GeminiEmbeddingClient implements EmbeddingClient {
     static final Duration QUERY_SLOT_WAIT = Duration.ofSeconds(3);
     static final Duration FAILURE_PAUSE = Duration.ofMinutes(2);
     static final long WINDOW_MS = 60_000;
+    /** Share of the texts a minute that passages may use; the rest stays for questions. */
+    static final double DOCUMENT_SHARE = 0.8;
     /** Characters of one text sent at most (the model reads 2,048 tokens; a passage is ≤ ~1,500 characters). */
     static final int TEXT_MAX = 8_000;
     private static final String KEY_HEADER = "x-goog-api-key";
@@ -64,6 +71,9 @@ public final class GeminiEmbeddingClient implements EmbeddingClient {
     private final RestClient queries;
     private final Pacer pacer;
     private final int requestsPerMinute;
+    /** Texts a minute (each text of a batch counts); null = no budget of texts. */
+    private final Pacer textPacer;
+    private final int textsPerMinute;
     private final long documentSlotWaitMs;
     private final long querySlotWaitMs;
     private final long failurePauseMs;
@@ -72,12 +82,25 @@ public final class GeminiEmbeddingClient implements EmbeddingClient {
 
     public GeminiEmbeddingClient(String apiKey, String model, String baseUrl, int dimensions, int requestsPerMinute,
                                  ObjectMapper json, ApiUsageCounter usage) {
-        this(apiKey, model, baseUrl, dimensions, requestsPerMinute, json, usage, DOCUMENT_SLOT_WAIT, QUERY_SLOT_WAIT,
-                FAILURE_PAUSE);
+        this(apiKey, model, baseUrl, dimensions, requestsPerMinute, 0, json, usage);
+    }
+
+    /** @param textsPerMinute texts a minute, each text of a batch counted; 0 = no such budget */
+    public GeminiEmbeddingClient(String apiKey, String model, String baseUrl, int dimensions, int requestsPerMinute,
+                                 int textsPerMinute, ObjectMapper json, ApiUsageCounter usage) {
+        this(apiKey, model, baseUrl, dimensions, requestsPerMinute, textsPerMinute, json, usage, DOCUMENT_SLOT_WAIT,
+                QUERY_SLOT_WAIT, FAILURE_PAUSE);
     }
 
     GeminiEmbeddingClient(String apiKey, String model, String baseUrl, int dimensions, int requestsPerMinute,
                           ObjectMapper json, ApiUsageCounter usage, Duration documentSlotWait,
+                          Duration querySlotWait, Duration failurePause) {
+        this(apiKey, model, baseUrl, dimensions, requestsPerMinute, 0, json, usage, documentSlotWait, querySlotWait,
+                failurePause);
+    }
+
+    GeminiEmbeddingClient(String apiKey, String model, String baseUrl, int dimensions, int requestsPerMinute,
+                          int textsPerMinute, ObjectMapper json, ApiUsageCounter usage, Duration documentSlotWait,
                           Duration querySlotWait, Duration failurePause) {
         if (apiKey == null || apiKey.isBlank()) {
             throw new IllegalArgumentException("Gemini API key is empty");
@@ -102,6 +125,12 @@ public final class GeminiEmbeddingClient implements EmbeddingClient {
                 .build();
         this.requestsPerMinute = requestsPerMinute;
         this.pacer = new Pacer(requestsPerMinute);
+        if (textsPerMinute < 0) {
+            throw new IllegalArgumentException(
+                    "app.assistant.gemini.embed-texts-per-minute must be 0 (none) or more, was " + textsPerMinute);
+        }
+        this.textsPerMinute = textsPerMinute;
+        this.textPacer = textsPerMinute == 0 ? null : new Pacer(textsPerMinute);
         this.documentSlotWaitMs = documentSlotWait.toMillis();
         this.querySlotWaitMs = querySlotWait.toMillis();
         this.failurePauseMs = failurePause.toMillis();
@@ -136,7 +165,7 @@ public final class GeminiEmbeddingClient implements EmbeddingClient {
         if (text == null || text.isBlank()) {
             throw new LlmException(LlmException.Kind.ERROR, "empty question");
         }
-        mayStart(querySlotWaitMs);
+        mayStart(querySlotWaitMs, 1, false);
         ObjectNode body = json.createObjectNode();
         body.put("model", "models/" + model);
         body.set("content", content(text));
@@ -147,7 +176,7 @@ public final class GeminiEmbeddingClient implements EmbeddingClient {
     }
 
     private List<float[]> batch(List<EmbeddingInput> inputs) {
-        mayStart(documentSlotWaitMs);
+        mayStart(documentSlotWaitMs, inputs.size(), true);
         ObjectNode body = json.createObjectNode();
         ArrayNode requests = body.putArray("requests");
         for (EmbeddingInput input : inputs) {
@@ -297,13 +326,21 @@ public final class GeminiEmbeddingClient implements EmbeddingClient {
     // ---------------------------------------------------------------- pacing
 
     /** Returns when a request may start; throws BUSY while paused after a failure or when no turn comes in time. */
-    private void mayStart(long maxWaitMs) {
+    private void mayStart(long maxWaitMs, int texts, boolean documents) {
         throwIfPaused();
-        long wait = pacer.reserve(nowMs(), maxWaitMs);
-        if (wait < 0) {
+        long now = nowMs();
+        int textLimit = documents ? Math.max(1, (int) (textsPerMinute * DOCUMENT_SHARE)) : textsPerMinute;
+        long textWait = textPacer == null ? 0 : textPacer.reserve(now, maxWaitMs, texts, textLimit);
+        if (textWait < 0) {
+            throw new LlmException(LlmException.Kind.BUSY, "Gemini embeddings: no room for " + texts
+                    + " texts in the next " + maxWaitMs + " ms (" + textsPerMinute + " a minute)");
+        }
+        long requestWait = pacer.reserve(now + textWait, maxWaitMs - textWait);
+        if (requestWait < 0) {
             throw new LlmException(LlmException.Kind.BUSY, "Gemini embeddings: no free request in the next "
                     + maxWaitMs + " ms (" + requestsPerMinute + " a minute)");
         }
+        long wait = textWait + requestWait;
         if (wait > 0) {
             try {
                 Thread.sleep(wait);
@@ -332,11 +369,14 @@ public final class GeminiEmbeddingClient implements EmbeddingClient {
         return System.nanoTime() / 1_000_000;
     }
 
-    /** The last {@code perMinute} request starts: no 60-second window holds more than {@code perMinute}. */
+    /**
+     * The last {@code perMinute} starts (a request, or each text of one), oldest first: no 60-second window holds more
+     * than {@code perMinute}.
+     */
     static final class Pacer {
 
         private final int perMinute;
-        private final ArrayDeque<Long> starts = new ArrayDeque<>();
+        private final List<Long> starts = new ArrayList<>();
 
         Pacer(int perMinute) {
             this.perMinute = perMinute;
@@ -344,13 +384,27 @@ public final class GeminiEmbeddingClient implements EmbeddingClient {
 
         /** Reserves the earliest start; returns the wait in ms, or -1 (nothing reserved) when over {@code maxWaitMs}. */
         synchronized long reserve(long now, long maxWaitMs) {
-            long start = starts.size() < perMinute ? now : Math.max(now, starts.peekFirst() + WINDOW_MS);
+            return reserve(now, maxWaitMs, 1, perMinute);
+        }
+
+        /**
+         * The same for {@code count} starts at once, the texts of one batch: no 60-second window may then hold more
+         * than {@code limit} (at most {@code perMinute}; a batch larger than that is reserved as {@code limit}).
+         */
+        synchronized long reserve(long now, long maxWaitMs, int count, int limit) {
+            int most = Math.min(Math.max(limit, 1), perMinute);
+            int n = Math.min(Math.max(count, 1), most);
+            int mustBeOld = starts.size() + n - most;
+            long start = mustBeOld <= 0 ? now : Math.max(now, starts.get(mustBeOld - 1) + WINDOW_MS);
             if (start - now > maxWaitMs) {
                 return -1;
             }
-            starts.addLast(start);
-            if (starts.size() > perMinute) {
-                starts.removeFirst();
+            for (int i = 0; i < n; i++) {
+                starts.add(start);
+            }
+            Collections.sort(starts);
+            while (starts.size() > perMinute) {
+                starts.remove(0);
             }
             return start - now;
         }

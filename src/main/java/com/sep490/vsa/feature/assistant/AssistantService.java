@@ -35,6 +35,7 @@ import com.sep490.vsa.feature.assistant.ai.AssistantLlm.Part;
 import com.sep490.vsa.feature.assistant.ai.AssistantLlm.Turn;
 import com.sep490.vsa.feature.assistant.ai.LlmException;
 import com.sep490.vsa.feature.assistant.ai.LlmRequestException;
+import com.sep490.vsa.feature.assistant.knowledge.KnowledgeText;
 import com.sep490.vsa.feature.assistant.knowledge.Retriever;
 import com.sep490.vsa.feature.assistant.knowledge.Retriever.RetrievalResult;
 import com.sep490.vsa.feature.assistant.knowledge.Retriever.RetrievedChunk;
@@ -60,6 +61,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -136,6 +138,18 @@ public class AssistantService {
     static final String REFUSED_TEXT = "Trợ lý không trả lời được câu hỏi này. Nếu bạn hoặc ai đó đang gặp nguy hiểm,"
             + " hãy gọi ngay 110 (cảnh sát) hoặc 119 (cấp cứu, cứu hỏa).";
     static final String QUOTED_INTRO = "Mình tìm thấy trong tài liệu của Senpai ơi:";
+    /** Every model is busy but the search is sure: the passages are quoted, the question offered again. */
+    static final String BUSY_QUOTED_INTRO = "Trợ lý AI đang quá tải nên chưa soạn được câu trả lời. Đây là đoạn tài"
+            + " liệu liên quan nhất của Senpai ơi (bấm câu hỏi bên dưới để hỏi lại sau ít phút):";
+    /** A question without a word of a subject ("đi", "người", "???") that found nothing: asked to say more. */
+    static final String CLARIFY_TEXT = "Câu này hơi ngắn nên mình chưa rõ bạn muốn hỏi gì. Bạn viết cụ thể hơn giúp"
+            + " mình nhé, ví dụ “đổ rác ngày nào”, “gia hạn visa cần gì” hay “mất thẻ cư trú thì làm sao”.";
+    /** NOT_FOUND of a message about an emergency: the emergency card with 110 / 119 is shown above it. */
+    static final String EMERGENCY_NOT_FOUND_TEXT = "Mình chưa tìm thấy hướng dẫn cho đúng trường hợp này trong Cẩm"
+            + " nang. Nếu bạn hoặc ai đó đang gặp nguy hiểm, hãy gọi ngay các số khẩn cấp ở trên: 110 (cảnh sát), 119"
+            + " (cấp cứu, cứu hỏa).";
+    /** The model of the answers the assistant writes itself (small talk, asking to say more). */
+    static final String OWN_MODEL = "none";
     static final String ID_CARD_TEXT = "Vì an toàn, Trợ lý không đọc ảnh thẻ cư trú, thẻ My Number hay hộ chiếu. Bạn"
             + " hãy che thông tin cá nhân hoặc chụp giấy tờ khác nhé.";
     static final String NOT_DOCUMENT_TEXT = "Ảnh này không giống giấy tờ, thư hay hóa đơn. Bạn chụp lại rõ hơn nhé.";
@@ -275,6 +289,8 @@ public class AssistantService {
         long userId = guard.member(me);
         String question = question(request == null ? null : request.question());
         Long conversationId = request == null ? null : request.conversationId();
+        // Small talk ("chào", "cảm ơn") is answered without the knowledge base or the model: never counted
+        boolean free = smallTalk(question) != null;
         enter(userId);
         try {
             LocalDate day = today();
@@ -283,6 +299,9 @@ public class AssistantService {
                 guard.lockUserRow(userId);
                 History found = conversationId == null ? History.NONE : history(checkConversation(userId,
                         conversationId));
+                if (free) {
+                    return found;
+                }
                 Usage usage = repository.lockUsage(userId, day);
                 if (usage.questions() >= perDay) {
                     throw ApiException.tooManyRequests("Bạn đã hỏi đủ " + perDay + " câu hôm nay. Hẹn bạn ngày mai nhé.");
@@ -290,13 +309,15 @@ public class AssistantService {
                 repository.addQuestions(userId, day, 1);
                 return found;
             });
+            Counter counter = free ? (user, date, delta) -> { } : repository::addQuestions;
             AskResult stored;
             try {
                 Composed answer = compose(question, history);
-                stored = store(userId, conversationId, day, "TEXT", question, title(question), answer,
-                        repository::addQuestions);
+                stored = store(userId, conversationId, day, "TEXT", question, title(question), answer, counter);
             } catch (RuntimeException e) {
-                giveBack(userId, day, repository::addQuestions);
+                if (!free) {
+                    giveBack(userId, day, repository::addQuestions);
+                }
                 throw e;
             }
             return withLimits(stored, userId);
@@ -415,18 +436,34 @@ public class AssistantService {
         static final History NONE = new History(List.of(), null);
     }
 
+    /**
+     * The answer to a question: small talk answered by the assistant itself ({@link SmallTalk}); otherwise the
+     * passages ({@link #passagesFor}, the greeting or call in front left out) and, when they are sure, or plausible and
+     * the model is on, the model's answer from them. A question that found nothing: asked to say more when it holds no
+     * word of a subject ("đi", "???"), else NOT_FOUND.
+     */
     private Composed compose(String question, History history) {
         long started = System.nanoTime();
         boolean emergency = EmergencyDetector.detect(question);
-        RetrievalResult found = passagesFor(question, history.previousQuestion());
+        SmallTalk.Kind talk = emergency ? null : SmallTalk.detect(question);
+        if (talk != null) {
+            return own(SmallTalk.reply(talk, llm.aiEnabled() && documentsPerDay() > 0),
+                    SmallTalk.offersQuestions(talk) ? suggestions(question) : List.of(), started);
+        }
+        String searched = SmallTalk.withoutCourtesy(question);
+        RetrievalResult found = passagesFor(searched, history.previousQuestion());
         List<RetrievedChunk> passages = found.chunks() == null ? List.of() : found.chunks();
         List<RetrievalHit> hits = hits(passages);
-        if (!sure(found)) {
-            return new Composed("NOT_FOUND", NOT_FOUND_TEXT, emergency, List.of(), List.of(), hits, null,
-                    elapsed(started), null, false);
+        boolean answerable = sure(found) || llm.aiEnabled() && plausible(found);
+        if (!answerable) {
+            if (!emergency && !KnowledgeText.hasContent(searched)) {
+                return own(CLARIFY_TEXT, suggestions(question), started);
+            }
+            return new Composed("NOT_FOUND", emergency ? EMERGENCY_NOT_FOUND_TEXT : NOT_FOUND_TEXT, emergency,
+                    List.of(), List.of(), hits, null, elapsed(started), null, false);
         }
         if (!llm.aiEnabled()) {
-            return quoted(passages, emergency, hits, started);
+            return quoted(QUOTED_INTRO, List.of(), passages, emergency, hits, started, false);
         }
         List<Turn> turns = new ArrayList<>();
         for (String[] pair : history.pairs()) {
@@ -440,9 +477,15 @@ public class AssistantService {
                     chatSchema, AssistantPrompts.CHAT_TEMPERATURE, AssistantPrompts.CHAT_MAX_TOKENS));
         } catch (LlmException e) {
             boolean notSent = !LlmRequestException.wasSent(e);
+            // Passages the search is sure of are quoted rather than nothing; close ones never without the model
+            boolean quotable = sure(found);
             return switch (e.kind()) {
-                case DISABLED -> quoted(passages, emergency, hits, started);
-                case BUSY -> failed("BUSY", BUSY_TEXT, emergency, hits, started, notSent);
+                case DISABLED -> quotable ? quoted(QUOTED_INTRO, List.of(), passages, emergency, hits, started, false)
+                        : new Composed("NOT_FOUND", emergency ? EMERGENCY_NOT_FOUND_TEXT : NOT_FOUND_TEXT, emergency,
+                                List.of(), List.of(), hits, null, elapsed(started), null, false);
+                case BUSY -> quotable
+                        ? quoted(BUSY_QUOTED_INTRO, List.of(question), passages, emergency, hits, started, notSent)
+                        : failed("BUSY", BUSY_TEXT, emergency, hits, started, notSent);
                 case BLOCKED -> failed("REFUSED", REFUSED_TEXT, emergency, hits, started, false);
                 case ERROR -> failed("ERROR", ERROR_TEXT, emergency, hits, started, notSent);
             };
@@ -461,8 +504,8 @@ public class AssistantService {
         String answer = node.path("answer").isTextual() ? node.path("answer").asText() : "";
         Cited cited = node.path("found").asBoolean(false) ? cite(answer, passages) : Cited.NONE;
         if (cited.citations().isEmpty()) {
-            return new Composed("NOT_FOUND", NOT_FOUND_TEXT, emergency, List.of(), List.of(), hits, model,
-                    elapsed(started), null, false);
+            return new Composed("NOT_FOUND", emergency ? EMERGENCY_NOT_FOUND_TEXT : NOT_FOUND_TEXT, emergency,
+                    List.of(), List.of(), hits, model, elapsed(started), null, false);
         }
         return new Composed("ANSWERED", cited.text(), emergency, cited.citations(), followUps(node.path("followUps")),
                 hits, model, elapsed(started), null, false);
@@ -474,14 +517,26 @@ public class AssistantService {
      * subject of its own; any other question alone first, a short one joined only when alone finds nothing sure.
      */
     private RetrievalResult passagesFor(String question, String previousQuestion) {
-        return FollowUpSearch.search(question, previousQuestion, text -> retrieve(text, TOP_K), AssistantService::found)
+        List<KnowledgeText.Term> asked = KnowledgeText.terms(question);
+        String previous = previousQuestion == null ? null : SmallTalk.withoutCourtesy(previousQuestion);
+        return FollowUpSearch.search(question, previous, text -> retrieve(text, TOP_K), r -> found(r, asked))
                 .result();
     }
 
-    /** A retrieval as {@link FollowUpSearch} reads it: sure, and the document of each passage. */
-    private static FollowUpSearch.Found found(RetrievalResult result) {
+    /**
+     * A retrieval as {@link FollowUpSearch} reads it: sure, the document of each passage, and whether the passages
+     * hold a word of a subject of the question asked ({@code asked}).
+     */
+    private static FollowUpSearch.Found found(RetrievalResult result, List<KnowledgeText.Term> asked) {
         List<RetrievedChunk> chunks = result.chunks() == null ? List.of() : result.chunks();
-        return new FollowUpSearch.Found(sure(result), chunks.stream().map(AssistantService::document).toList());
+        StringBuilder text = new StringBuilder();
+        for (RetrievedChunk chunk : chunks) {
+            text.append(chunk.title() == null ? "" : chunk.title()).append('\n')
+                    .append(chunk.heading() == null ? "" : chunk.heading()).append('\n')
+                    .append(chunk.content() == null ? "" : chunk.content()).append('\n');
+        }
+        return new FollowUpSearch.Found(sure(result), chunks.stream().map(AssistantService::document).toList(),
+                KnowledgeText.holdsAnyContent(asked, text.toString()));
     }
 
     private static String document(RetrievedChunk chunk) {
@@ -492,12 +547,49 @@ public class AssistantService {
         return result.confident() && result.chunks() != null && !result.chunks().isEmpty();
     }
 
+    /** Close enough to ask the model, which may still find no answer (never quoted without it). */
+    private static boolean plausible(RetrievalResult result) {
+        return result.plausible() && result.chunks() != null && !result.chunks().isEmpty();
+    }
+
+    /**
+     * Small talk the assistant answers itself, or null: never a message about an emergency ("giúp tôi với, có cháy"
+     * is searched, and shows the emergency card).
+     */
+    static SmallTalk.Kind smallTalk(String question) {
+        return EmergencyDetector.detect(question) ? null : SmallTalk.detect(question);
+    }
+
+    /** {@value #FOLLOW_UPS_MAX} of the example questions, a different set for different messages. */
+    static List<String> suggestions(String question) {
+        int start = Math.floorMod(question == null ? 0 : question.hashCode(), SUGGESTIONS.size());
+        List<String> picked = new ArrayList<>();
+        for (int i = 0; i < FOLLOW_UPS_MAX && i < SUGGESTIONS.size(); i++) {
+            picked.add(SUGGESTIONS.get((start + i) % SUGGESTIONS.size()));
+        }
+        return List.copyOf(picked);
+    }
+
+    /**
+     * An answer the assistant writes itself, without the knowledge base or the model: ANSWERED without sources (the
+     * page shows no 👍/👎 and no disclaimer under it, and later questions do not lean on it), nothing to give back.
+     */
+    private Composed own(String text, List<String> followUps, long started) {
+        return new Composed("ANSWERED", text, false, List.of(), followUps, List.of(), OWN_MODEL, elapsed(started),
+                null, false);
+    }
+
     /**
      * Without the model: the top passages quoted, each with its marker, as "title › heading: excerpt" (the heading
      * left out when it is the title again, and an FAQ's question, which starts its content, not quoted twice).
      */
-    private Composed quoted(List<RetrievedChunk> passages, boolean emergency, List<RetrievalHit> hits, long started) {
-        StringBuilder text = new StringBuilder(QUOTED_INTRO);
+    /**
+     * The top passages, quoted ({@code intro} first; model "none"): without the model, or while every model is busy
+     * ({@code followUps} then offers the question again; {@code refund} when nothing went out).
+     */
+    private Composed quoted(String intro, List<String> followUps, List<RetrievedChunk> passages, boolean emergency,
+                            List<RetrievalHit> hits, long started, boolean refund) {
+        StringBuilder text = new StringBuilder(intro);
         List<StoredCitation> citations = new ArrayList<>();
         Set<String> seen = new LinkedHashSet<>();
         for (RetrievedChunk passage : passages) {
@@ -512,8 +604,8 @@ public class AssistantService {
             text.append("\n- ").append(AssistantPrompts.label(passage)).append(": ")
                     .append(excerpt(AssistantPrompts.contentAfterTitle(passage))).append(" [").append(n).append(']');
         }
-        return new Composed("ANSWERED", text.toString(), emergency, citations, List.of(), hits, "none",
-                elapsed(started), null, false);
+        return new Composed("ANSWERED", text.toString(), emergency, citations, followUps, hits, "none",
+                elapsed(started), null, refund);
     }
 
     private Composed failed(String type, String text, boolean emergency, List<RetrievalHit> hits, long started,
@@ -893,10 +985,17 @@ public class AssistantService {
      */
     private History history(ConversationRow conversation) {
         List<MessageRow> latest = repository.latestMessages(conversation.id(), 4 * HISTORY_PAIRS + 4);
+        // Questions the assistant answered itself (small talk, asked to say more): nothing to lean on
+        Set<Long> own = new HashSet<>();
+        for (MessageRow row : latest) {
+            if ("ASSISTANT".equals(row.role()) && row.questionId() != null && ownAnswer(row)) {
+                own.add(row.questionId());
+            }
+        }
         Map<Long, MessageRow> questions = new HashMap<>();
         String previous = null;
         for (MessageRow row : latest) {
-            if ("USER".equals(row.role()) && "TEXT".equals(row.kind())) {
+            if ("USER".equals(row.role()) && "TEXT".equals(row.kind()) && !own.contains(row.id())) {
                 questions.put(row.id(), row);
                 if (previous == null) {
                     previous = row.content();
@@ -919,6 +1018,12 @@ public class AssistantService {
         }
         Collections.reverse(pairs);
         return new History(List.copyOf(pairs), previous);
+    }
+
+    /** An answer without sources: written by the assistant itself (an answer from the knowledge base cites one). */
+    private boolean ownAnswer(MessageRow row) {
+        return "TEXT".equals(row.kind()) && "ANSWERED".equals(row.answerType())
+                && parseCitations(row.citations()).isEmpty();
     }
 
     // ================================================================ views

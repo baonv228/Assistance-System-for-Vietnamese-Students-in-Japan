@@ -371,6 +371,92 @@ export const apiClient = {
     // bonusJustCompleted, bonusCoins, streak, streakMilestone, coinsAwarded, coinsToday, dailyCap, wallet }
     questEvent: (body) => post("/me/quests/events", body),
 
+    // "Sổ làm thêm" (Members, /work; API contract: docs/contribution/so-lam-them-hop-dong-trien-khai.md §7). Times are
+    // Japan local "yyyy-MM-ddTHH:mm", dates "yyyy-MM-dd". A write that makes a limit go over answers 409 with data
+    // { code: "WMSG-05", warnings, confirmToken } and is saved once the same body comes back with that confirmToken.
+    // workOverview → { today, date, weekStart, weekEnd, hasPlaces, status, current, currentVacation, days, weekTotals,
+    // monthTotals, byPlace, pending, pendingCount, warnings, rules, warnMinutes, disclaimer }
+    workOverview: (date) => request(`/me/work/overview?${toQuery({ date })}`),
+    workRules: () => request("/me/work/rules"),
+    // archived: "false" | "true" | "all" → { places, categories: [{ code, label, prohibited }], colors, limits }
+    workPlaces: (archived = "all") => request(`/me/work/places?${toQuery({ archived })}`),
+    // body { name, prefectureCode, category, colorIndex, startedOn, endedOn, confirmToken } → { place, warnings (, changed) }
+    workSavePlace: (id, body) => (id
+        ? request(`/me/work/places/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) })
+        : post("/me/work/places", body)),
+    workArchivePlace: (id, archived) =>
+        request(`/me/work/places/${encodeURIComponent(id)}/archived`, { method: "PUT", body: JSON.stringify({ archived }) }),
+    // without confirm: 409 { code: "WMSG-10", shiftCount } while the place has shifts → { deletedShifts }
+    workDeletePlace: (id, confirm = false) =>
+        request(`/me/work/places/${encodeURIComponent(id)}?${toQuery({ confirm: confirm ? "true" : undefined })}`,
+            { method: "DELETE" }),
+    workShifts: (from, to) => request(`/me/work/shifts?${toQuery({ from, to })}`),
+    // body { workPlaceId, start, end, breakMinutes, note, completed (new only), confirmToken } → { shift, warnings (, changed) }
+    workSaveShift: (id, body) => (id
+        ? request(`/me/work/shifts/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) })
+        : post("/me/work/shifts", body)),
+    // "Đúng như lịch" = no time fields (the planned ones are taken); "Sửa giờ" = { start, end, breakMinutes, note }
+    workConfirmShift: (id, body = {}) => post(`/me/work/shifts/${encodeURIComponent(id)}/confirm`, body),
+    workCancelShift: (id) => post(`/me/work/shifts/${encodeURIComponent(id)}/cancel`),
+    workDeleteShift: (id) => request(`/me/work/shifts/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    // simulation, writes nothing: { workPlaceId, start, end, breakMinutes, shiftId } → { minutes, crossesMidnight,
+    // blocking, before, after, warnings, needsConfirmation, maxAdditionalMinutes, maxAdditionalDate, disclaimer }
+    workCheckShift: (body) => post("/me/work/shifts/check", body),
+    // { weekStart (a Monday), mode: "PREVIEW" | "APPLY", sourceShiftIds, previewToken, confirmToken }; APPLY answers
+    // 409 { code: "WMSG-08" } when the schedule changed since the preview
+    workCopyWeek: (body) => post("/me/work/shifts/copy-week", body),
+    workVacations: () => request("/me/work/vacations"),
+    // body { name, startDate, endDate, note, confirmToken } → { vacation, warnings (, changed) }
+    workSaveVacation: (id, body) => (id
+        ? request(`/me/work/vacations/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) })
+        : post("/me/work/vacations", body)),
+    workDeleteVacation: (id, confirmToken) =>
+        request(`/me/work/vacations/${encodeURIComponent(id)}?${toQuery({ confirmToken })}`, { method: "DELETE" }),
+    // { from, to, by: "WEEK" | "MONTH" } (left out: the last 12 weeks) → { from, to, by, buckets, byPlace, totals, limitMinutes }
+    workStatistics: ({ from, to, by } = {}) => request(`/me/work/statistics?${toQuery({ from, to, by })}`),
+    // The CSV is downloaded through a plain link: lib/work-view.js exportHref builds /api/me/work/export?…
+    // Phase 2/3 (contract docs/contribution/so-lam-them-hop-dong-phase-2-3.md §6). Money = whole yen, always an
+    // estimate. A place's wage versions: → { wages (oldest first), limits, lawNightPremiumPct, minWage, notices }
+    workWages: (placeId) => request(`/me/work/places/${encodeURIComponent(placeId)}/wages`),
+    // body { effectiveFrom (null = "từ đầu"), hourlyWageYen, nightPremiumPct, transportYenPerDay } → { wage, notices
+    // (, changed) }; a second version from the same date answers 409 { code: "WMSG-13", wageId }
+    workSaveWage: (placeId, wageId, body) => (wageId
+        ? request(`/me/work/places/${encodeURIComponent(placeId)}/wages/${encodeURIComponent(wageId)}`,
+            { method: "PUT", body: JSON.stringify(body) })
+        : post(`/me/work/places/${encodeURIComponent(placeId)}/wages`, body)),
+    workDeleteWage: (placeId, wageId) =>
+        request(`/me/work/places/${encodeURIComponent(placeId)}/wages/${encodeURIComponent(wageId)}`, { method: "DELETE" }),
+    // → { year, today, months[12], byPlace, totals, thresholds, notices, rules, disclaimer, incomeDisclaimer }
+    workIncome: (year) => request(`/me/work/income?${toQuery({ year })}`),
+    // → { year, records: [{ id, workPlaceId, placeName, month, grossYen, transportYen, netYen, note, estimate,
+    // differenceYen }], limits }
+    workPayRecords: (year) => request(`/me/work/pay-records?${toQuery({ year })}`),
+    // body { workPlaceId, month: "yyyy-MM", grossYen, transportYen, netYen, note } → { record (, changed) }; a second
+    // record of a month and place answers 409 { code: "WMSG-16", recordId }
+    workSavePayRecord: (id, body) => (id
+        ? request(`/me/work/pay-records/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) })
+        : post("/me/work/pay-records", body)),
+    workDeletePayRecord: (id) => request(`/me/work/pay-records/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    // "Ca mẫu định kỳ" → { templates (newest first), limits: { max, nameMax, applyMaxDays } }
+    workTemplates: () => request("/me/work/templates"),
+    // body { workPlaceId, name, weekdays: [1..7], start: "HH:mm", end, breakMinutes, nightBreakMinutes, active }
+    workSaveTemplate: (id, body) => (id
+        ? request(`/me/work/templates/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) })
+        : post("/me/work/templates", body)),
+    workDeleteTemplate: (id) => request(`/me/work/templates/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    // { from, to, templateIds, mode: "PREVIEW" | "APPLY", previewToken, confirmToken, selected: [key] }; like copy-week
+    // (WMSG-05 to confirm, WMSG-08 when the schedule changed since the preview) → preview | { created, shifts, warnings }
+    workApplyTemplates: (body) => post("/me/work/templates/apply", body),
+    // the member Home's card → { hasPlaces, today, status, current, pendingCount, nextShift, disclaimer }
+    workSummary: () => request("/me/work/summary"),
+    // → { alertsEnabled, calendar: { enabled, createdAt, lastUsedAt } }; body { alertsEnabled }
+    workSettings: () => request("/me/work/settings"),
+    workSaveSettings: (body) => request("/me/work/settings", { method: "PUT", body: JSON.stringify(body) }),
+    // a new private calendar address (the old one stops working) → { url, webcalUrl, createdAt }, shown once
+    workCreateCalendarFeed: () => post("/me/work/calendar-feed"),
+    workDeleteCalendarFeed: () => request("/me/work/calendar-feed", { method: "DELETE" }),
+    // The .ics file is downloaded through a plain link: lib/work-view.js calendarHref builds /api/me/work/calendar.ics?…
+
     // Academic Manager. phrase body: { categoryId, kind: PHRASE|VOCAB, japanese, romaji, meaningVi, topicIds,
     // confirmDuplicate, reportCaseId } → { saved, duplicate, message }; topic body: { name, icon }
     acadOverview: () => request("/academic/overview"),

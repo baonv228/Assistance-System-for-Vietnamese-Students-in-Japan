@@ -409,6 +409,87 @@ class AssistantFlowTest extends AssistantTestSupport {
     }
 
     @Test
+    void smallTalkIsAnsweredWithoutSearchOrModelAndIsNotCounted() throws Exception {
+        Member member = member();
+        when(llm.aiEnabled()).thenReturn(true);
+        JsonNode hello = askOk(member, null, "Chào bạn");
+        long conversation = hello.path("conversationId").asLong();
+        assertThat(hello.at("/answer/answerType").asText()).isEqualTo("ANSWERED");
+        assertThat(hello.at("/answer/text").asText()).startsWith("Chào bạn! Mình là Trợ lý Senpai.");
+        assertThat(hello.at("/answer/citations")).isEmpty();
+        assertThat(hello.at("/answer/followUps")).hasSize(3);
+        assertThat(hello.at("/limits/questionsLeft").asInt()).isEqualTo(30);
+        assertThat(answerRow(hello.at("/answer/id").asLong()).get("model")).isEqualTo("none");
+        JsonNode thanks = askOk(member, conversation, "cảm ơn nhiều nha");
+        assertThat(thanks.at("/answer/text").asText()).startsWith("Không có gì");
+        assertThat(thanks.at("/answer/followUps")).isEmpty();
+        assertThat(questionsUsed(member.id())).isZero();
+        verify(retriever, never()).retrieve(anyString(), anyInt());
+        verify(llm, never()).generate(any());
+
+        // The next question is searched without its greeting, alone (small talk is no earlier question), and
+        // the model gets no earlier turn
+        when(retriever.retrieve(anyString(), anyInt())).thenReturn(confident(CARD, OFFICE));
+        when(llm.generate(any())).thenReturn(modelSays(chatJson(true, "Báo đồn cảnh sát [1].", false)));
+        askOk(member, conversation, "Chào Senpai, mất thẻ cư trú thì sao?");
+        verify(retriever).retrieve("mất thẻ cư trú thì sao?", 5);
+        verify(retriever, never()).retrieve(org.mockito.ArgumentMatchers.contains("\n"), anyInt());
+        ArgumentCaptor<LlmRequest> sent = ArgumentCaptor.forClass(LlmRequest.class);
+        verify(llm).generate(sent.capture());
+        assertThat(sent.getValue().turns()).hasSize(1);
+        assertThat(sent.getValue().turns().get(0).parts().get(0).text())
+                .endsWith("QUESTION\nChào Senpai, mất thẻ cư trú thì sao?");
+        assertThat(questionsUsed(member.id())).isEqualTo(1);
+
+        // With the day's questions used up, small talk is still answered
+        setUsage(member.id(), 30, 0);
+        assertThat(askOk(member, conversation, "hello").at("/answer/answerType").asText()).isEqualTo("ANSWERED");
+        assertThat(ask(member, conversation, "Gia hạn visa cần gì?").getResponse().getStatus()).isEqualTo(429);
+        assertThat(questionsUsed(member.id())).isEqualTo(30);
+    }
+
+    @Test
+    void aQuestionWithoutASubjectIsAskedToSayMore() throws Exception {
+        Member member = member();
+        when(llm.aiEnabled()).thenReturn(true);
+        when(retriever.retrieve(anyString(), anyInt())).thenReturn(unsure(WORK));
+        for (String vague : java.util.List.of("đi", "người", "???")) {
+            JsonNode result = askOk(member, null, vague);
+            assertThat(result.at("/answer/answerType").asText()).as(vague).isEqualTo("ANSWERED");
+            assertThat(result.at("/answer/text").asText()).isEqualTo(AssistantService.CLARIFY_TEXT);
+            assertThat(result.at("/answer/citations")).isEmpty();
+            assertThat(result.at("/answer/followUps")).hasSize(3);
+        }
+        verify(llm, never()).generate(any());
+        // A question with a subject that found nothing is NOT_FOUND; about an emergency, it points to 110 / 119
+        assertThat(askOk(member, null, "mưa").at("/answer/text").asText()).isEqualTo(AssistantService.NOT_FOUND_TEXT);
+        JsonNode quake = askOk(member, null, "động đất mạnh quá phải làm sao");
+        assertThat(quake.at("/answer/answerType").asText()).isEqualTo("NOT_FOUND");
+        assertThat(quake.at("/answer/emergency").asBoolean()).isTrue();
+        assertThat(quake.at("/answer/text").asText()).isEqualTo(AssistantService.EMERGENCY_NOT_FOUND_TEXT);
+    }
+
+    @Test
+    void passagesCloseToTheQuestionAreGivenToTheModelButNeverQuoted() throws Exception {
+        Member member = member();
+        RetrievalResult close = new RetrievalResult(java.util.List.of(CARD, OFFICE), false, true, "HYBRID", 12);
+        when(retriever.retrieve(anyString(), anyInt())).thenReturn(close);
+        // Without the model: NOT_FOUND, never a quote of passages the search is not sure of
+        assertThat(askOk(member, null, "mất visa thì làm sao").at("/answer/answerType").asText())
+                .isEqualTo("NOT_FOUND");
+        // With it, the model decides; it answers the close case
+        when(llm.aiEnabled()).thenReturn(true);
+        when(llm.generate(any())).thenReturn(modelSays(chatJson(true,
+                "Bạn mất thẻ cư trú (trên thẻ có tư cách lưu trú): báo cảnh sát trước [1].", false)));
+        JsonNode answered = askOk(member, null, "mất visa thì làm sao");
+        assertThat(answered.at("/answer/answerType").asText()).isEqualTo("ANSWERED");
+        assertThat(answered.at("/answer/citations")).hasSize(1);
+        when(llm.generate(any())).thenReturn(modelSays(chatJson(false, "", false)));
+        assertThat(askOk(member, null, "mất visa thì làm sao").at("/answer/answerType").asText())
+                .isEqualTo("NOT_FOUND");
+    }
+
+    @Test
     void withoutAKeyTheTopPassagesAreQuoted() throws Exception {
         Member member = member();
         when(retriever.retrieve(anyString(), anyInt())).thenReturn(confident(CARD, CARD, OFFICE, WORK));
@@ -458,7 +539,9 @@ class AssistantFlowTest extends AssistantTestSupport {
         Member member = member();
         when(llm.aiEnabled()).thenReturn(true);
         when(llm.model()).thenReturn("gemini-test");
-        when(retriever.retrieve(anyString(), anyInt())).thenReturn(confident(CARD));
+        // Passages close to the question only: they are never quoted, so a busy model answers BUSY
+        when(retriever.retrieve(anyString(), anyInt()))
+                .thenReturn(new RetrievalResult(java.util.List.of(CARD), false, true, "HYBRID", 12));
 
         // Nothing sent (no free request in the minute, the pause after a failure): given back
         doThrow(new LlmRequestException(LlmException.Kind.BUSY, "no slot", false, false)).when(llm).generate(any());
@@ -497,10 +580,35 @@ class AssistantFlowTest extends AssistantTestSupport {
         assertThat(questionsUsed(member.id())).isEqualTo(6);
 
         // The disabled stand-in is quoted mode, counted
+        when(retriever.retrieve(anyString(), anyInt())).thenReturn(confident(CARD));
         doThrow(new LlmException(LlmException.Kind.DISABLED, "no key")).when(llm).generate(any());
         JsonNode quoted = askOk(member, null, "Câu hỏi D");
         assertThat(quoted.at("/answer/text").asText()).startsWith("Mình tìm thấy trong tài liệu của Senpai ơi:");
         assertThat(questionsUsed(member.id())).isEqualTo(7);
+    }
+
+    @Test
+    void whileEveryModelIsBusyPassagesTheSearchIsSureOfAreQuotedAndTheQuestionOfferedAgain() throws Exception {
+        Member member = member();
+        when(llm.aiEnabled()).thenReturn(true);
+        when(retriever.retrieve(anyString(), anyInt())).thenReturn(confident(CARD, OFFICE));
+        // Nothing went out (the pause after Google failed): quoted and given back
+        doThrow(new LlmRequestException(LlmException.Kind.BUSY, "paused", false, false)).when(llm).generate(any());
+        JsonNode result = askOk(member, null, "à mất thẻ cư trú");
+        JsonNode answer = result.path("answer");
+        assertThat(answer.path("answerType").asText()).isEqualTo("ANSWERED");
+        assertThat(answer.path("text").asText()).isEqualTo(AssistantService.BUSY_QUOTED_INTRO + "\n"
+                + "- Mất thẻ cư trú › Báo cảnh sát: " + CARD.content() + " [1]\n"
+                + "- Mất thẻ cư trú › Xin cấp lại: " + OFFICE.content() + " [2]");
+        assertThat(answer.path("citations")).hasSize(2);
+        assertThat(answer.path("followUps")).extracting(JsonNode::asText).containsExactly("à mất thẻ cư trú");
+        assertThat(answerRow(answer.path("id").asLong()).get("model")).isEqualTo("none");
+        assertThat(questionsUsed(member.id())).isZero();
+        // Sent and failed (503 twice): quoted, counted
+        doThrow(new LlmRequestException(LlmException.Kind.BUSY, "HTTP 503", true, false)).when(llm).generate(any());
+        assertThat(askOk(member, null, "à mất thẻ cư trú").at("/answer/text").asText())
+                .startsWith(AssistantService.BUSY_QUOTED_INTRO);
+        assertThat(questionsUsed(member.id())).isEqualTo(1);
     }
 
     @Test

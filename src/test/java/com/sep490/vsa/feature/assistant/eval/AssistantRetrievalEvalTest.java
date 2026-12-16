@@ -75,7 +75,9 @@ class AssistantRetrievalEvalTest {
      * The numbers of 2026-12-08 (73 answerable questions of 97, 169 passages, vector threshold 0.30, follow-ups searched
      * by {@code FollowUpSearch}) minus about 2–3 questions: hybrid hit@1 0.849, hit@3 0.932, hit@5 0.959, MRR 0.896;
      * keyword hit@3 0.945, MRR 0.904; sure on 76.7% of the answerable questions and on 8.3% of the others. (Before
-     * {@code FollowUpSearch}: hybrid 0.836 / 0.918 / 0.945 / 0.884, keyword MRR 0.895; floors raised with it.) Raise
+     * {@code FollowUpSearch}: hybrid 0.836 / 0.918 / 0.945 / 0.884, keyword MRR 0.895; floors raised with it.) On
+     * 2026-12-15, words typed with accents compared with their accents: sure on 75.3% of the answerable questions
+     * (55/73) and on 4.2% of the others (1/24, the prompt injection I01 no longer); hybrid hit@3 0.945. Raise
      * them when retrieval gets better.
      */
     static final class Floors {

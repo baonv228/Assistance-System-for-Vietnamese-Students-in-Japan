@@ -1,0 +1,704 @@
+<!doctype html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sổ làm thêm – Senpai ơi</title>
+    <meta name="description" content="Ghi ca làm thêm, xem tổng giờ 7 ngày liên tiếp và các ngày nghỉ dài, xuất bảng giờ cho nhà trường.">
+    <link rel="icon" href="/assets/img/icon.svg" type="image/svg+xml">
+    <meta name="theme-color" content="#C2456E">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Bricolage+Grotesque:opsz,wght@12..96,600..800&display=swap">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,400..600,0..1,0&display=block">
+    <link rel="stylesheet" href="/assets/css/tokens.css">
+    <link rel="stylesheet" href="/assets/css/site.css">
+    <link rel="stylesheet" href="/assets/css/work.css">
+</head>
+<body class="app">
+<!-- "Sổ làm thêm" (Members): shifts of every workplace, the 28 hours in any 7 consecutive dates of term time and the
+     8 hours a date of the school's long vacations, warnings with their official source, statistics and the CSV for the
+     school. Every figure is what the member typed (disclaimer under the status card). Script: assets/js/pages/work.js,
+     pure parts: assets/js/lib/work-view.js. API: /api/me/work/** (contract docs/contribution/so-lam-them-hop-dong-trien-khai.md §7). -->
+<main class="page workpage" id="work" tabindex="-1" aria-busy="true">
+    <div class="wk-head">
+        <h2>Sổ làm thêm</h2>
+        <p class="note">Ghi giờ làm thêm ở mọi nơi làm, xem tổng giờ so với giới hạn và xuất bảng giờ.</p>
+    </div>
+
+    <div class="wk-skel" id="wk-loading" aria-hidden="true">
+        <div></div><div></div><div></div>
+    </div>
+    <p class="alert error" id="wk-failure" role="alert" hidden></p>
+
+    <!-- no workplace yet: three steps -->
+    <section class="card wk-empty" id="wk-empty" aria-labelledby="wk-empty-title" hidden>
+        <h3 id="wk-empty-title">Bắt đầu sổ làm thêm</h3>
+        <ol class="wk-steps">
+            <li><b>Thêm nơi làm</b><span class="note">Tên cửa hàng hoặc công ty, loại hình, tỉnh.</span></li>
+            <li><b>Ghi ca làm</b><span class="note">Giờ vào, giờ ra, giờ nghỉ. Ca đã lên lịch cũng ghi được.</span></li>
+            <li><b>Xem tổng giờ</b><span class="note">Tổng giờ mọi nơi làm trong 7 ngày liên tiếp, nhắc khi sắp đạt giới hạn.</span></li>
+        </ol>
+        <p><button class="btn pri" type="button" data-act="first-place" data-k="first-place"><span class="ic" aria-hidden="true">add_business</span>Thêm nơi làm đầu tiên</button></p>
+    </section>
+
+    <div id="wk-main" hidden>
+        <!-- 1. status: today's 7 dates (or today's long-vacation date) -->
+        <section class="card wk-status" id="wk-status" aria-labelledby="wk-status-title" aria-live="polite"></section>
+
+        <!-- 2. quick actions -->
+        <nav class="wk-actions" aria-label="Thao tác nhanh">
+            <div class="wk-buttons">
+                <button class="btn pri" type="button" data-act="add" data-k="add"><span class="ic" aria-hidden="true">add</span>Thêm ca</button>
+                <button class="btn" type="button" data-act="check" data-k="check"><span class="ic" aria-hidden="true">fact_check</span>Kiểm tra nhận thêm ca</button>
+                <button class="btn" type="button" data-act="goto-pending" data-k="goto-pending" id="wk-pending-btn" hidden><span class="ic" aria-hidden="true">task_alt</span><span>Xác nhận ca</span></button>
+                <button class="btn" type="button" data-act="copy" data-k="copy"><span class="ic" aria-hidden="true">content_copy</span>Chép tuần trước</button>
+                <button class="btn" type="button" data-act="export" data-k="export"><span class="ic" aria-hidden="true">download</span>Xuất bảng giờ</button>
+            </div>
+            <div class="wk-links">
+                <a class="link" href="#places" data-act="places" data-k="places"><span class="ic" aria-hidden="true">storefront</span>Nơi làm</a>
+                <a class="link" href="#vacations" data-act="vacations" data-k="vacations"><span class="ic" aria-hidden="true">beach_access</span>Kỳ nghỉ dài</a>
+                <a class="link" href="#stats" data-act="stats" data-k="stats"><span class="ic" aria-hidden="true">bar_chart</span>Thống kê</a>
+                <a class="link" href="#income" data-act="income" data-k="income"><span class="ic" aria-hidden="true">payments</span>Thu nhập</a>
+                <a class="link" href="#templates" data-act="templates" data-k="templates"><span class="ic" aria-hidden="true">event_repeat</span>Ca mẫu</a>
+                <a class="link" href="#settings" data-act="settings" data-k="settings"><span class="ic" aria-hidden="true">settings</span>Cài đặt</a>
+            </div>
+        </nav>
+
+        <!-- 3. shifts whose end has passed, not confirmed yet -->
+        <section class="card wk-pending" id="wk-pending" aria-labelledby="wk-pending-title" tabindex="-1" hidden></section>
+
+        <!-- 4. the week, Monday to Sunday -->
+        <section class="card wk-week" id="wk-week" aria-labelledby="wk-week-title"></section>
+
+        <!-- 5. warnings of the coming weeks -->
+        <section class="card wk-warnings" id="wk-warnings" aria-labelledby="wk-warn-title" tabindex="-1"></section>
+
+        <!-- 6. this week by workplace -->
+        <section class="card wk-byplace" id="wk-byplace" aria-labelledby="wk-byplace-title"></section>
+
+        <!-- the rules used, with their sources -->
+        <details class="card wk-rules" id="wk-rules"></details>
+    </div>
+</main>
+
+<!-- shift form: add, edit, confirm with other times ("Sửa giờ"), and "Kiểm tra nhận thêm ca" -->
+<dialog class="wk-dlg" id="dlg-shift" aria-labelledby="shift-title">
+    <form id="shift-form" novalidate>
+        <div class="wk-dlg-head">
+            <h3 id="shift-title">Thêm ca</h3>
+            <button class="btn sm" type="button" data-close><span class="ic" aria-hidden="true">close</span><span class="sr-only">Đóng</span></button>
+        </div>
+        <p class="note" id="shift-intro" hidden></p>
+        <p class="alert error" id="shift-error" role="alert" hidden></p>
+        <div class="field">
+            <label for="shift-place">Nơi làm</label>
+            <select class="select" id="shift-place" name="workPlaceId" aria-describedby="err-shift-workPlaceId"></select>
+            <p class="wk-ferr" id="err-shift-workPlaceId" hidden></p>
+        </div>
+        <div class="field">
+            <label for="shift-date">Ngày</label>
+            <date-field id="shift-date" input-class="wk-input" required aria-describedby="err-shift-date"></date-field>
+            <p class="wk-ferr" id="err-shift-date" hidden></p>
+        </div>
+        <div class="wk-times">
+            <div class="field">
+                <label for="shift-start">Giờ vào</label>
+                <time-field id="shift-start" input-class="wk-input" required aria-describedby="err-shift-start"></time-field>
+            </div>
+            <div class="field">
+                <label for="shift-end">Giờ ra <span class="badge lan" id="shift-nextday" hidden>+1 ngày</span></label>
+                <time-field id="shift-end" input-class="wk-input" required aria-describedby="shift-nextday-note err-shift-end"></time-field>
+            </div>
+        </div>
+        <p class="note" id="shift-nextday-note" hidden>Giờ ra không sau giờ vào: ca kết thúc vào ngày hôm sau.</p>
+        <p class="wk-ferr" id="err-shift-start" hidden></p>
+        <p class="wk-ferr" id="err-shift-end" hidden></p>
+        <fieldset class="field wk-break">
+            <legend class="field-title">Nghỉ giữa ca</legend>
+            <div class="wk-chips" role="group" aria-label="Chọn nhanh phút nghỉ">
+                <button type="button" class="topic-pick" data-break="0" aria-pressed="false">0</button>
+                <button type="button" class="topic-pick" data-break="15" aria-pressed="false">15</button>
+                <button type="button" class="topic-pick" data-break="30" aria-pressed="false">30</button>
+                <button type="button" class="topic-pick" data-break="45" aria-pressed="false">45</button>
+                <button type="button" class="topic-pick" data-break="60" aria-pressed="false">60</button>
+            </div>
+            <label class="wk-inline" for="shift-break"><input class="wk-input wk-num" id="shift-break" name="breakMinutes" type="number" inputmode="numeric" min="0" max="1439" step="1" value="0" aria-describedby="err-shift-breakMinutes"> phút</label>
+            <p class="wk-ferr" id="err-shift-breakMinutes" hidden></p>
+        </fieldset>
+        <!-- shown only when the shift meets 22:00–5:00 and has a break (lib/work-money.js nightBreakField) -->
+        <div class="field wk-nightbreak" id="shift-nightbreak-box" hidden>
+            <label for="shift-nightbreak">Phút nghỉ trong khung 22:00–5:00</label>
+            <span class="wk-inline"><input class="wk-input wk-num" id="shift-nightbreak" name="nightBreakMinutes" type="number" inputmode="numeric" min="0" step="1"
+                   placeholder="chưa rõ" aria-describedby="shift-nightbreak-note err-shift-nightBreakMinutes"> phút</span>
+            <p class="note" id="shift-nightbreak-note">Để trống: sổ coi giờ nghỉ nằm ngoài khung đêm, phụ cấp đêm chỉ là ước tính.</p>
+            <p class="wk-ferr" id="err-shift-nightBreakMinutes" hidden></p>
+        </div>
+        <details class="wk-note-box" id="shift-note-box">
+            <summary>Ghi chú (không bắt buộc)</summary>
+            <label class="sr-only" for="shift-note">Ghi chú</label>
+            <textarea class="wk-input" id="shift-note" name="note" rows="2" maxlength="200" aria-describedby="err-shift-note"
+                      placeholder="Ví dụ: đổi ca với bạn, làm thay…"></textarea>
+            <p class="wk-ferr" id="err-shift-note" hidden></p>
+        </details>
+        <fieldset class="wk-done" id="shift-done" hidden>
+            <legend>Ca này đã làm xong?</legend>
+            <label class="wk-radio"><input type="radio" name="done" value="yes" checked> Đã làm xong, ghi đúng giờ này</label>
+            <label class="wk-radio"><input type="radio" name="done" value="no"> Chưa chắc, để vào danh sách chờ xác nhận</label>
+        </fieldset>
+        <!-- live result of /shifts/check, 400 ms after each change -->
+        <div class="wk-preview" id="shift-preview" aria-live="polite"></div>
+        <div class="wk-dlg-foot">
+            <div class="wk-foot-side" id="shift-side"></div>
+            <div class="wk-foot-main">
+                <button class="btn" type="button" data-close>Đóng</button>
+                <button class="btn" type="button" id="shift-check-now" hidden>Kiểm tra</button>
+                <button class="btn pri" type="submit" id="shift-submit">Lưu</button>
+            </div>
+        </div>
+    </form>
+</dialog>
+
+<!-- 409 WMSG-05: the save makes a limit go over; "Sửa lại" is the default -->
+<dialog class="wk-dlg wk-dlg-sm" id="dlg-confirm" aria-labelledby="confirm-title" aria-describedby="confirm-text">
+    <form method="dialog">
+        <div class="wk-dlg-head"><h3 id="confirm-title"><span class="ic" aria-hidden="true">report</span>Vượt giới hạn</h3></div>
+        <p id="confirm-text"></p>
+        <div class="wk-warn-list" id="confirm-list"></div>
+        <p class="note">Sổ ghi đúng giờ bạn làm thực tế. Nếu bạn vẫn lưu, cảnh báo sẽ hiện trên trang. Hãy kiểm tra thêm với nhà trường.</p>
+        <div class="wk-dlg-foot">
+            <div class="wk-foot-main">
+                <button class="btn" type="submit" value="fix" autofocus>Sửa lại</button>
+                <button class="btn dan" type="submit" value="save">Vẫn lưu</button>
+            </div>
+        </div>
+    </form>
+</dialog>
+
+<!-- a yes / no question (delete, cancel, WMSG-10) -->
+<dialog class="wk-dlg wk-dlg-sm" id="dlg-ask" aria-labelledby="ask-title" aria-describedby="ask-text">
+    <form method="dialog">
+        <div class="wk-dlg-head"><h3 id="ask-title">Xác nhận</h3></div>
+        <p id="ask-text"></p>
+        <div class="wk-dlg-foot">
+            <div class="wk-foot-main">
+                <button class="btn" type="submit" value="no" id="ask-no" autofocus>Giữ lại</button>
+                <button class="btn dan solid" type="submit" value="yes" id="ask-yes">Đồng ý</button>
+            </div>
+        </div>
+    </form>
+</dialog>
+
+<!-- "Chép tuần trước" (UC-W05) -->
+<dialog class="wk-dlg" id="dlg-copy" aria-labelledby="copy-title">
+    <form id="copy-form" novalidate>
+        <div class="wk-dlg-head">
+            <h3 id="copy-title">Chép tuần trước</h3>
+            <button class="btn sm" type="button" data-close><span class="ic" aria-hidden="true">close</span><span class="sr-only">Đóng</span></button>
+        </div>
+        <p class="note" id="copy-intro"></p>
+        <p class="alert error" id="copy-error" role="alert" hidden></p>
+        <div id="copy-body" aria-live="polite"></div>
+        <div class="wk-dlg-foot">
+            <div class="wk-foot-main">
+                <button class="btn" type="button" data-close>Đóng</button>
+                <button class="btn pri" type="submit" id="copy-submit">Chép</button>
+            </div>
+        </div>
+    </form>
+</dialog>
+
+<!-- "Nơi làm" (UC-W01): list, then the form in the same dialog -->
+<dialog class="wk-dlg" id="dlg-places" aria-labelledby="places-title">
+    <div class="wk-dlg-in">
+        <div class="wk-dlg-head">
+            <h3 id="places-title">Nơi làm</h3>
+            <button class="btn sm" type="button" data-close><span class="ic" aria-hidden="true">close</span><span class="sr-only">Đóng</span></button>
+        </div>
+        <div id="places-list-view">
+            <p class="note" id="places-summary" aria-live="polite">Đang tải…</p>
+            <p><button class="btn pri sm" type="button" data-act="place-new"><span class="ic" aria-hidden="true">add</span>Thêm nơi làm</button></p>
+            <ul class="wk-list" id="places-list"></ul>
+        </div>
+        <form id="place-form" novalidate hidden>
+            <p class="alert error" id="place-error" role="alert" hidden></p>
+            <div class="field">
+                <label for="place-name">Tên nơi làm</label>
+                <input class="wk-input" id="place-name" name="name" type="text" maxlength="100" required autocomplete="off"
+                       placeholder="Ví dụ: Lawson Nippori" aria-describedby="err-place-name">
+                <p class="wk-ferr" id="err-place-name" hidden></p>
+            </div>
+            <div class="field">
+                <label for="place-category">Loại hình</label>
+                <select class="select" id="place-category" name="category" aria-describedby="place-prohibited err-place-category"></select>
+                <p class="wk-ferr" id="err-place-category" hidden></p>
+            </div>
+            <div class="wk-danger" id="place-prohibited" role="note" hidden>
+                <span class="ic" aria-hidden="true">block</span>
+                <div><b>Loại hình này có thể là cơ sở du học sinh không được làm thêm</b>, kể cả rửa bát hay dọn dẹp tại đó
+                    (quán có tiếp viên, pachinko, mạt chược, game center, câu lạc bộ đêm, dịch vụ người lớn). Hãy kiểm tra
+                    thêm với nhà trường. <a class="link" href="/guides/39" target="_blank" rel="noopener">Đọc Cẩm nang</a></div>
+            </div>
+            <div class="field">
+                <label for="place-pref">Tỉnh (không bắt buộc)</label>
+                <select class="select" id="place-pref" name="prefectureCode" aria-describedby="err-place-prefectureCode"></select>
+                <p class="wk-ferr" id="err-place-prefectureCode" hidden></p>
+            </div>
+            <fieldset class="field wk-colors">
+                <legend class="field-title">Màu trên lịch</legend>
+                <div class="wk-swatches" id="place-colors"></div>
+                <p class="wk-ferr" id="err-place-colorIndex" hidden></p>
+            </fieldset>
+            <div class="wk-times">
+                <div class="field">
+                    <label for="place-started">Bắt đầu làm (không bắt buộc)</label>
+                    <date-field id="place-started" input-class="wk-input" aria-describedby="err-place-startedOn"></date-field>
+                </div>
+                <div class="field">
+                    <label for="place-ended">Ngày làm cuối (nếu đã nghỉ)</label>
+                    <date-field id="place-ended" input-class="wk-input" aria-describedby="err-place-endedOn"></date-field>
+                </div>
+            </div>
+            <p class="wk-ferr" id="err-place-startedOn" hidden></p>
+            <p class="wk-ferr" id="err-place-endedOn" hidden></p>
+            <!-- a new place only (POST /places `wage`); a place already saved has its own wage list -->
+            <fieldset class="field wk-wage-group" id="place-wage">
+                <legend class="field-title">Lương theo giờ (không bắt buộc)</legend>
+                <p class="note">Để xem thu nhập ước tính. Bạn có thể thêm hoặc đổi mức lương sau.</p>
+                <div class="wk-money">
+                    <div class="field">
+                        <label for="place-wage-hourly">Lương giờ</label>
+                        <span class="wk-inline"><input class="wk-input wk-yen" id="place-wage-hourly" type="text" inputmode="numeric" autocomplete="off"
+                               placeholder="VD: 1.200" aria-describedby="err-place-wage.hourlyWageYen"> yên/giờ</span>
+                    </div>
+                    <div class="field">
+                        <label for="place-wage-night">Phụ cấp làm đêm</label>
+                        <span class="wk-inline"><input class="wk-input wk-pct" id="place-wage-night" type="text" inputmode="numeric" autocomplete="off"
+                               value="25" aria-describedby="place-wage-law err-place-wage.nightPremiumPct"> %</span>
+                    </div>
+                    <div class="field">
+                        <label for="place-wage-transport">Tiền đi lại</label>
+                        <span class="wk-inline"><input class="wk-input wk-yen" id="place-wage-transport" type="text" inputmode="numeric" autocomplete="off"
+                               placeholder="0" aria-describedby="err-place-wage.transportYenPerDay"> yên/ngày</span>
+                    </div>
+                </div>
+                <p class="note" id="place-wage-law">Luật Lao động: tối thiểu 25% cho giờ làm 22:00–5:00</p>
+                <p class="wk-ferr" id="err-place-wage.hourlyWageYen" hidden></p>
+                <p class="wk-ferr" id="err-place-wage.nightPremiumPct" hidden></p>
+                <p class="wk-ferr" id="err-place-wage.transportYenPerDay" hidden></p>
+            </fieldset>
+            <div class="wk-wage-now" id="place-wage-now" hidden>
+                <span class="ic" aria-hidden="true">payments</span>
+                <span id="place-wage-now-text"></span>
+                <button class="btn sm" type="button" data-act="place-wages-form">Mức lương</button>
+            </div>
+            <div class="wk-dlg-foot">
+                <div class="wk-foot-main">
+                    <button class="btn" type="button" data-act="place-back">Quay lại</button>
+                    <button class="btn pri" type="submit" id="place-submit">Lưu nơi làm</button>
+                </div>
+            </div>
+        </form>
+        <!-- a place's wage versions (GET /places/{id}/wages) -->
+        <div id="wages-view" class="wk-wages" hidden>
+            <p class="note" id="wages-summary" aria-live="polite">Đang tải…</p>
+            <div class="wk-warn-list" id="wages-notices"></div>
+            <div id="wages-minwage"></div>
+            <p><button class="btn pri sm" type="button" data-act="wage-new"><span class="ic" aria-hidden="true">add</span>Thêm mức lương</button></p>
+            <ul class="wk-list" id="wages-list"></ul>
+            <p class="note">Mức lương áp dụng từ ngày ghi đến hết ngày trước mức kế tiếp. Lương ước tính chỉ để bạn tự theo dõi.</p>
+            <div class="wk-dlg-foot">
+                <div class="wk-foot-main">
+                    <button class="btn" type="button" data-act="place-back">Quay lại danh sách</button>
+                </div>
+            </div>
+        </div>
+        <form id="wage-form" novalidate hidden>
+            <p class="alert error" id="wage-error" role="alert" hidden></p>
+            <fieldset class="field">
+                <legend class="field-title">Áp dụng</legend>
+                <div class="wk-presets">
+                    <label class="wk-radio"><input type="radio" name="wageFrom" value="start"> Từ đầu</label>
+                    <label class="wk-radio"><input type="radio" name="wageFrom" value="date" checked> Từ ngày</label>
+                </div>
+                <label class="sr-only" for="wage-from">Ngày áp dụng</label>
+                <date-field id="wage-from" input-class="wk-input" aria-describedby="wage-from-note err-wage-effectiveFrom"></date-field>
+                <p class="note" id="wage-from-note">“Từ đầu”: cho mọi ca trước mức lương kế tiếp. Mỗi ngày bắt đầu (kể cả “từ đầu”) chỉ có một mức lương.</p>
+                <p class="wk-ferr" id="err-wage-effectiveFrom" hidden></p>
+            </fieldset>
+            <div class="wk-money">
+                <div class="field">
+                    <label for="wage-hourly">Lương giờ</label>
+                    <span class="wk-inline"><input class="wk-input wk-yen" id="wage-hourly" type="text" inputmode="numeric" autocomplete="off" required
+                           aria-describedby="err-wage-hourlyWageYen"> yên/giờ</span>
+                </div>
+                <div class="field">
+                    <label for="wage-night">Phụ cấp làm đêm</label>
+                    <span class="wk-inline"><input class="wk-input wk-pct" id="wage-night" type="text" inputmode="numeric" autocomplete="off"
+                           aria-describedby="wage-law err-wage-nightPremiumPct"> %</span>
+                </div>
+                <div class="field">
+                    <label for="wage-transport">Tiền đi lại</label>
+                    <span class="wk-inline"><input class="wk-input wk-yen" id="wage-transport" type="text" inputmode="numeric" autocomplete="off"
+                           aria-describedby="err-wage-transportYenPerDay"> yên/ngày</span>
+                </div>
+            </div>
+            <p class="note" id="wage-law">Luật Lao động: tối thiểu 25% cho giờ làm 22:00–5:00</p>
+            <p class="wk-ferr" id="err-wage-hourlyWageYen" hidden></p>
+            <p class="wk-ferr" id="err-wage-nightPremiumPct" hidden></p>
+            <p class="wk-ferr" id="err-wage-transportYenPerDay" hidden></p>
+            <div class="wk-dlg-foot">
+                <div class="wk-foot-main">
+                    <button class="btn" type="button" data-act="wage-back">Quay lại</button>
+                    <button class="btn pri" type="submit" id="wage-submit">Lưu mức lương</button>
+                </div>
+            </div>
+        </form>
+    </div>
+</dialog>
+
+<!-- "Kỳ nghỉ dài" (UC-W06): list, then the form -->
+<dialog class="wk-dlg" id="dlg-vacations" aria-labelledby="vac-title">
+    <div class="wk-dlg-in">
+        <div class="wk-dlg-head">
+            <h3 id="vac-title">Kỳ nghỉ dài</h3>
+            <button class="btn sm" type="button" data-close><span class="ic" aria-hidden="true">close</span><span class="sr-only">Đóng</span></button>
+        </div>
+        <div class="info wk-hint">
+            Chỉ khai kỳ nghỉ dài ghi trong học quy (学則) của trường, như nghỉ hè, nghỉ đông, nghỉ xuân. Cuối tuần, ngày lễ,
+            ngày không có lớp không phải kỳ nghỉ dài. Hãy hỏi trường nếu chưa chắc. Trong kỳ nghỉ dài, giới hạn là 8 giờ
+            mỗi ngày thay cho 28 giờ trong 7 ngày.
+        </div>
+        <div id="vac-list-view">
+            <p class="note" id="vac-summary" aria-live="polite">Đang tải…</p>
+            <p><button class="btn pri sm" type="button" data-act="vac-new"><span class="ic" aria-hidden="true">add</span>Thêm kỳ nghỉ</button></p>
+            <ul class="wk-list" id="vac-list"></ul>
+        </div>
+        <form id="vac-form" novalidate hidden>
+            <p class="alert error" id="vac-error" role="alert" hidden></p>
+            <div class="field">
+                <label for="vac-name">Tên kỳ nghỉ</label>
+                <input class="wk-input" id="vac-name" name="name" type="text" maxlength="60" required autocomplete="off"
+                       placeholder="Ví dụ: Nghỉ đông" aria-describedby="err-vac-name">
+                <p class="wk-ferr" id="err-vac-name" hidden></p>
+            </div>
+            <div class="wk-times">
+                <div class="field">
+                    <label for="vac-start">Từ ngày</label>
+                    <date-field id="vac-start" input-class="wk-input" required aria-describedby="err-vac-startDate"></date-field>
+                </div>
+                <div class="field">
+                    <label for="vac-end">Đến ngày</label>
+                    <date-field id="vac-end" input-class="wk-input" required aria-describedby="err-vac-endDate"></date-field>
+                </div>
+            </div>
+            <p class="wk-ferr" id="err-vac-startDate" hidden></p>
+            <p class="wk-ferr" id="err-vac-endDate" hidden></p>
+            <div class="field">
+                <label for="vac-note">Ghi chú (không bắt buộc)</label>
+                <textarea class="wk-input" id="vac-note" name="note" rows="2" maxlength="200" aria-describedby="err-vac-note"></textarea>
+                <p class="wk-ferr" id="err-vac-note" hidden></p>
+            </div>
+            <div class="wk-dlg-foot">
+                <div class="wk-foot-main">
+                    <button class="btn" type="button" data-act="vac-back">Quay lại</button>
+                    <button class="btn pri" type="submit" id="vac-submit">Lưu kỳ nghỉ</button>
+                </div>
+            </div>
+        </form>
+    </div>
+</dialog>
+
+<!-- "Thống kê" (UC-W07) -->
+<dialog class="wk-dlg wk-dlg-wide" id="dlg-stats" aria-labelledby="stats-title">
+    <div class="wk-dlg-in">
+        <div class="wk-dlg-head">
+            <h3 id="stats-title">Thống kê giờ làm</h3>
+            <button class="btn sm" type="button" data-close><span class="ic" aria-hidden="true">close</span><span class="sr-only">Đóng</span></button>
+        </div>
+        <div class="seg" role="group" aria-label="Chia theo">
+            <button type="button" data-by="WEEK" aria-pressed="true">Theo tuần</button>
+            <button type="button" data-by="MONTH" aria-pressed="false">Theo tháng</button>
+        </div>
+        <div id="stats-body" aria-live="polite"><p class="note">Đang tải…</p></div>
+    </div>
+</dialog>
+
+<!-- "Xuất bảng giờ" (UC-W08): a CSV for the school's check -->
+<dialog class="wk-dlg wk-dlg-sm" id="dlg-export" aria-labelledby="export-title">
+    <form id="export-form" novalidate>
+        <div class="wk-dlg-head">
+            <h3 id="export-title">Xuất bảng giờ</h3>
+            <button class="btn sm" type="button" data-close><span class="ic" aria-hidden="true">close</span><span class="sr-only">Đóng</span></button>
+        </div>
+        <p class="note">File CSV (mở bằng Excel hoặc Google Sheets) liệt kê từng ca: ngày, nơi làm, giờ vào, giờ ra, giờ nghỉ.
+            Nhà trường có thể hỏi giờ làm của từng ngày 3 tháng một lần.</p>
+        <fieldset class="field">
+            <legend class="field-title">Khoảng ngày</legend>
+            <div class="wk-presets">
+                <label class="wk-radio"><input type="radio" name="preset" value="3m" checked> 3 tháng gần nhất</label>
+                <label class="wk-radio"><input type="radio" name="preset" value="month"> Tháng này</label>
+                <label class="wk-radio"><input type="radio" name="preset" value="lastMonth"> Tháng trước</label>
+                <label class="wk-radio"><input type="radio" name="preset" value="custom"> Tự chọn</label>
+            </div>
+        </fieldset>
+        <div class="wk-times">
+            <div class="field">
+                <label for="export-from">Từ ngày</label>
+                <date-field id="export-from" input-class="wk-input"></date-field>
+            </div>
+            <div class="field">
+                <label for="export-to">Đến ngày</label>
+                <date-field id="export-to" input-class="wk-input"></date-field>
+            </div>
+        </div>
+        <label class="wk-check"><input type="checkbox" id="export-completed" checked> Chỉ ca đã xác nhận</label>
+        <label class="wk-check"><input type="checkbox" id="export-note"> Kèm ghi chú</label>
+        <p class="wk-ferr" id="export-problem" role="alert" hidden></p>
+        <div class="wk-dlg-foot">
+            <div class="wk-foot-main">
+                <button class="btn" type="button" data-close>Đóng</button>
+                <a class="btn pri" id="export-link" href="#" download><span class="ic" aria-hidden="true">download</span>Tải file CSV</a>
+            </div>
+        </div>
+    </form>
+</dialog>
+
+<!-- "Thu nhập" (Phase 2): the estimate of a year from the hours and wages typed, the reference thresholds, the pay
+     records ("Bảng lương") compared with it. Script: assets/js/pages/work-income.js -->
+<dialog class="wk-dlg wk-dlg-wide" id="dlg-income" aria-labelledby="income-title">
+    <div class="wk-dlg-in">
+        <div class="wk-dlg-head">
+            <h3 id="income-title">Thu nhập ước tính</h3>
+            <button class="btn sm" type="button" data-close><span class="ic" aria-hidden="true">close</span><span class="sr-only">Đóng</span></button>
+        </div>
+        <div class="wk-year" role="group" aria-label="Chọn năm">
+            <button class="btn sm" type="button" data-year-step="-1" id="income-prev"><span class="ic" aria-hidden="true">chevron_left</span><span class="sr-only">Năm trước</span></button>
+            <b id="income-year">Năm</b>
+            <button class="btn sm" type="button" data-year-step="1" id="income-next"><span class="ic" aria-hidden="true">chevron_right</span><span class="sr-only">Năm sau</span></button>
+        </div>
+        <p class="sr-only" id="income-status" aria-live="polite"></p>
+        <div class="wk-income" id="income-body"><p class="note">Đang tải…</p></div>
+        <section class="wk-pay" id="income-pay" aria-labelledby="pay-title" hidden>
+            <h4 class="wk-subhead" id="pay-title">Bảng lương đã nhận</h4>
+            <p class="note">Ghi số tiền trên bảng lương (給与明細) để so với ước tính. Chỉ bạn xem được.</p>
+            <div id="pay-list-view" class="wk-pay-view">
+                <p class="note" id="pay-summary" aria-live="polite"></p>
+                <p><button class="btn pri sm" type="button" data-act="pay-new"><span class="ic" aria-hidden="true">add</span>Thêm bảng lương</button></p>
+                <ul class="wk-list" id="pay-list"></ul>
+            </div>
+            <form id="pay-form" class="wk-pay-form" novalidate hidden>
+                <h5 class="wk-subhead" id="pay-form-title">Thêm bảng lương</h5>
+                <p class="alert error" id="pay-error" role="alert" hidden></p>
+                <div class="wk-times">
+                    <div class="field">
+                        <label for="pay-place">Nơi làm</label>
+                        <select class="select" id="pay-place" aria-describedby="err-pay-workPlaceId"></select>
+                    </div>
+                    <div class="field">
+                        <label for="pay-month">Tháng</label>
+                        <select class="select" id="pay-month" aria-describedby="err-pay-month"></select>
+                    </div>
+                </div>
+                <p class="wk-ferr" id="err-pay-workPlaceId" hidden></p>
+                <p class="wk-ferr" id="err-pay-month" hidden></p>
+                <div class="wk-money">
+                    <div class="field">
+                        <label for="pay-gross">Tổng lương (総支給額)</label>
+                        <span class="wk-inline"><input class="wk-input wk-yen" id="pay-gross" type="text" inputmode="numeric" autocomplete="off" required
+                               aria-describedby="err-pay-grossYen"> yên</span>
+                    </div>
+                    <div class="field">
+                        <label for="pay-transport">Trong đó tiền đi lại (không bắt buộc)</label>
+                        <span class="wk-inline"><input class="wk-input wk-yen" id="pay-transport" type="text" inputmode="numeric" autocomplete="off"
+                               aria-describedby="err-pay-transportYen"> yên</span>
+                    </div>
+                    <div class="field">
+                        <label for="pay-net">Sau khấu trừ (差引支給額, không bắt buộc)</label>
+                        <span class="wk-inline"><input class="wk-input wk-yen" id="pay-net" type="text" inputmode="numeric" autocomplete="off"
+                               aria-describedby="err-pay-netYen"> yên</span>
+                    </div>
+                </div>
+                <p class="wk-ferr" id="err-pay-grossYen" hidden></p>
+                <p class="wk-ferr" id="err-pay-transportYen" hidden></p>
+                <p class="wk-ferr" id="err-pay-netYen" hidden></p>
+                <div class="field">
+                    <label for="pay-note">Ghi chú (không bắt buộc)</label>
+                    <textarea class="wk-input" id="pay-note" rows="2" maxlength="200" aria-describedby="err-pay-note"></textarea>
+                    <p class="wk-ferr" id="err-pay-note" hidden></p>
+                </div>
+                <div class="wk-pay-foot">
+                    <button class="btn" type="button" data-act="pay-back">Hủy</button>
+                    <button class="btn pri" type="submit" id="pay-submit">Lưu bảng lương</button>
+                </div>
+            </form>
+        </section>
+        <div class="wk-disclaimers" id="income-disclaimers"></div>
+    </div>
+</dialog>
+
+<!-- "Ca mẫu định kỳ" (Phase 1b): templates by weekday, then "Áp dụng ca mẫu" (preview, choose, apply) like "Chép tuần
+     trước". Script: assets/js/pages/work-templates.js -->
+<dialog class="wk-dlg" id="dlg-templates" aria-labelledby="tpl-title">
+    <div class="wk-dlg-in">
+        <div class="wk-dlg-head">
+            <h3 id="tpl-title">Ca mẫu</h3>
+            <button class="btn sm" type="button" data-close><span class="ic" aria-hidden="true">close</span><span class="sr-only">Đóng</span></button>
+        </div>
+        <div id="tpl-list-view">
+            <p class="note">Ca lặp lại theo thứ trong tuần (ví dụ T2, T4, T6 18:00–22:00). Ca mẫu chỉ là khuôn: bấm “Áp dụng ca mẫu” để tạo ca đã lên lịch cho các ngày bạn chọn.</p>
+            <p class="note" id="tpl-summary" aria-live="polite">Đang tải…</p>
+            <p class="wk-tpl-buttons">
+                <button class="btn pri sm" type="button" data-act="tpl-apply"><span class="ic" aria-hidden="true">event_available</span>Áp dụng ca mẫu</button>
+                <button class="btn sm" type="button" data-act="tpl-new"><span class="ic" aria-hidden="true">add</span>Thêm ca mẫu</button>
+            </p>
+            <ul class="wk-list" id="tpl-list"></ul>
+        </div>
+        <form id="tpl-form" novalidate hidden>
+            <p class="alert error" id="tpl-error" role="alert" hidden></p>
+            <div class="field">
+                <label for="tpl-place">Nơi làm</label>
+                <select class="select" id="tpl-place" aria-describedby="err-tpl-workPlaceId"></select>
+                <p class="wk-ferr" id="err-tpl-workPlaceId" hidden></p>
+            </div>
+            <div class="field">
+                <label for="tpl-name">Tên ca mẫu (không bắt buộc)</label>
+                <input class="wk-input" id="tpl-name" type="text" maxlength="60" autocomplete="off" placeholder="Ví dụ: Ca tối"
+                       aria-describedby="err-tpl-name">
+                <p class="wk-ferr" id="err-tpl-name" hidden></p>
+            </div>
+            <fieldset class="field">
+                <legend class="field-title">Các thứ trong tuần</legend>
+                <div class="wk-weekdays" id="tpl-weekdays"></div>
+                <p class="wk-ferr" id="err-tpl-weekdays" hidden></p>
+            </fieldset>
+            <div class="wk-times">
+                <div class="field">
+                    <label for="tpl-start">Giờ vào</label>
+                    <time-field id="tpl-start" input-class="wk-input" required aria-describedby="err-tpl-start"></time-field>
+                </div>
+                <div class="field">
+                    <label for="tpl-end">Giờ ra <span class="badge lan" id="tpl-nextday" hidden>+1 ngày</span></label>
+                    <time-field id="tpl-end" input-class="wk-input" required aria-describedby="err-tpl-end"></time-field>
+                </div>
+            </div>
+            <p class="wk-ferr" id="err-tpl-start" hidden></p>
+            <p class="wk-ferr" id="err-tpl-end" hidden></p>
+            <div class="field">
+                <label for="tpl-break">Nghỉ giữa ca</label>
+                <span class="wk-inline"><input class="wk-input wk-num" id="tpl-break" type="number" inputmode="numeric" min="0" max="1439" step="1" value="0"
+                       aria-describedby="err-tpl-breakMinutes"> phút</span>
+                <p class="wk-ferr" id="err-tpl-breakMinutes" hidden></p>
+            </div>
+            <div class="field wk-nightbreak" id="tpl-nightbreak-box" hidden>
+                <label for="tpl-nightbreak">Phút nghỉ trong khung 22:00–5:00</label>
+                <span class="wk-inline"><input class="wk-input wk-num" id="tpl-nightbreak" type="number" inputmode="numeric" min="0" step="1"
+                       placeholder="chưa rõ" aria-describedby="tpl-nightbreak-note err-tpl-nightBreakMinutes"> phút</span>
+                <p class="note" id="tpl-nightbreak-note">Để trống: sổ coi giờ nghỉ nằm ngoài khung đêm, phụ cấp đêm chỉ là ước tính.</p>
+                <p class="wk-ferr" id="err-tpl-nightBreakMinutes" hidden></p>
+            </div>
+            <label class="wk-check"><input type="checkbox" id="tpl-active" checked> Đang dùng (được chọn sẵn khi áp dụng)</label>
+            <div class="wk-dlg-foot">
+                <div class="wk-foot-main">
+                    <button class="btn" type="button" data-act="tpl-back">Quay lại</button>
+                    <button class="btn pri" type="submit" id="tpl-submit">Lưu ca mẫu</button>
+                </div>
+            </div>
+        </form>
+        <form id="apply-form" novalidate hidden>
+            <p class="note">Tạo ca đã lên lịch từ ca mẫu cho các ngày trong khoảng. Ngày đã có ca giống hệt, ca trùng giờ hay nơi làm đã nghỉ sẽ được bỏ qua.</p>
+            <div class="wk-times">
+                <div class="field">
+                    <label for="apply-from">Từ ngày</label>
+                    <date-field id="apply-from" input-class="wk-input" required aria-describedby="err-apply-from"></date-field>
+                </div>
+                <div class="field">
+                    <label for="apply-to">Đến ngày</label>
+                    <date-field id="apply-to" input-class="wk-input" required aria-describedby="err-apply-to"></date-field>
+                </div>
+            </div>
+            <p class="wk-ferr" id="err-apply-from" hidden></p>
+            <p class="wk-ferr" id="err-apply-to" hidden></p>
+            <fieldset class="field">
+                <legend class="field-title">Ca mẫu dùng</legend>
+                <ul class="wk-copy-list" id="apply-templates"></ul>
+            </fieldset>
+            <p class="alert error" id="apply-error" role="alert" hidden></p>
+            <div id="apply-body" class="wk-apply-body" aria-live="polite"></div>
+            <p class="wk-ferr" id="err-apply-selected" hidden></p>
+            <div class="wk-dlg-foot">
+                <div class="wk-foot-main">
+                    <button class="btn" type="button" data-act="tpl-back">Quay lại</button>
+                    <button class="btn pri" type="submit" id="apply-submit" hidden>Tạo ca</button>
+                </div>
+            </div>
+        </form>
+    </div>
+</dialog>
+
+<!-- "Cài đặt" (Phase 2/3): reminders on the bell, the calendar file and the private calendar address.
+     Script: assets/js/pages/work-settings.js -->
+<dialog class="wk-dlg" id="dlg-settings" aria-labelledby="settings-title">
+    <div class="wk-dlg-in">
+        <div class="wk-dlg-head">
+            <h3 id="settings-title">Cài đặt sổ làm thêm</h3>
+            <button class="btn sm" type="button" data-close><span class="ic" aria-hidden="true">close</span><span class="sr-only">Đóng</span></button>
+        </div>
+        <p class="alert error" id="settings-error" role="alert" hidden></p>
+        <section class="wk-set" aria-labelledby="set-alerts-title">
+            <h4 class="wk-subhead" id="set-alerts-title">Nhắc trên chuông thông báo</h4>
+            <label class="wk-switch">
+                <input type="checkbox" role="switch" id="set-alerts" aria-describedby="set-alerts-note" disabled>
+                <span>Nhắc khi lịch dự kiến vượt giới hạn giờ làm và khi có ca đã qua chưa xác nhận</span>
+            </label>
+            <p class="note" id="set-alerts-note">Nhắc mỗi sáng nhiều nhất một lần, chỉ khi có điều mới. Thông báo chỉ báo có điều cần xem
+                trong Sổ làm thêm: không ghi số giờ, số tiền hay tên nơi làm.</p>
+            <p class="note" id="set-alerts-status" aria-live="polite"></p>
+        </section>
+        <section class="wk-set" aria-labelledby="set-ics-title">
+            <h4 class="wk-subhead" id="set-ics-title">Tải file lịch (.ics)</h4>
+            <p class="note">Các ca trong khoảng ngày, mở bằng Google Calendar, Lịch của iPhone hay Outlook. File không tự cập nhật khi bạn sửa ca.</p>
+            <div class="wk-times">
+                <div class="field">
+                    <label for="ics-from">Từ ngày</label>
+                    <date-field id="ics-from" input-class="wk-input" aria-describedby="ics-problem"></date-field>
+                </div>
+                <div class="field">
+                    <label for="ics-to">Đến ngày</label>
+                    <date-field id="ics-to" input-class="wk-input" aria-describedby="ics-problem"></date-field>
+                </div>
+            </div>
+            <p class="wk-ferr" id="ics-problem" role="alert" hidden></p>
+            <p><a class="btn sm" id="ics-link" href="#" download><span class="ic" aria-hidden="true">download</span>Tải file lịch (.ics)</a></p>
+        </section>
+        <section class="wk-set" aria-labelledby="set-feed-title">
+            <h4 class="wk-subhead" id="set-feed-title">Đăng ký lịch</h4>
+            <p class="note">Ứng dụng lịch tự cập nhật các ca qua một đường dẫn riêng của bạn.</p>
+            <div class="wk-danger" role="note">
+                <span class="ic" aria-hidden="true">visibility</span>
+                <div><b>Ai có đường dẫn này cũng xem được giờ làm và tên nơi làm của bạn.</b> Đừng gửi cho người khác. Nếu lỡ chia sẻ,
+                    hãy tạo đường dẫn mới hoặc tắt đường dẫn.</div>
+            </div>
+            <p id="feed-state" aria-live="polite">Đang tải…</p>
+            <div class="wk-feed-out" id="feed-out" hidden>
+                <label for="feed-url"><b>Đường dẫn đăng ký</b> <span class="note">(chỉ hiện một lần, hãy sao chép ngay)</span></label>
+                <input class="wk-input" id="feed-url" type="text" readonly>
+                <div class="wk-feed-acts">
+                    <button class="btn sm pri" type="button" id="feed-copy"><span class="ic" aria-hidden="true">content_copy</span>Sao chép</button>
+                    <a class="btn sm" id="feed-webcal" href="#"><span class="ic" aria-hidden="true">calendar_month</span>Mở bằng ứng dụng lịch</a>
+                    <a class="btn sm" id="feed-google" href="#" target="_blank" rel="noopener noreferrer"><span class="ic" aria-hidden="true">open_in_new</span>Thêm vào Google Calendar<span class="sr-only">, mở trong thẻ mới</span></a>
+                </div>
+                <p class="note" id="feed-copied" aria-live="polite"></p>
+            </div>
+            <p class="wk-feed-acts">
+                <button class="btn sm" type="button" id="feed-create" disabled><span class="ic" aria-hidden="true">link</span><span>Tạo đường dẫn đăng ký lịch</span></button>
+                <button class="btn sm dan" type="button" id="feed-delete" hidden><span class="ic" aria-hidden="true">link_off</span>Tắt đường dẫn</button>
+            </p>
+        </section>
+        <p class="note wk-disclaimer" id="settings-disclaimer"></p>
+    </div>
+</dialog>
+
+<script type="module" src="/assets/js/pages/work.js"></script>
+</body>
+</html>

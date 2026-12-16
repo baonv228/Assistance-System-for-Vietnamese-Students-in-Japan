@@ -90,8 +90,9 @@ async function renderMember(notice = "") {
                 ${welcomeCard(home)}
                 ${safely(() => forYouSection(home, notice), forYouFallback)}
             </div>
-            <aside class="mh-side" aria-label="Cẩm nang, Trợ lý Senpai, tiếng Nhật, review và sự kiện cho bạn">
+            <aside class="mh-side" aria-label="Cẩm nang, giờ làm thêm, Trợ lý Senpai, tiếng Nhật, review và sự kiện cho bạn">
                 ${side(() => guideWidget(home))}
+                ${workCard || `<div data-work-card hidden></div>`}
                 ${side(assistantWidget)}
                 ${side(() => phraseWidget(home.phrase))}
                 ${side(() => reviewWidget(home))}
@@ -104,6 +105,57 @@ async function renderMember(notice = "") {
     bindSearch();
     bindAskAssistant();
     bindForYou(home);
+    fillWorkCard();
+}
+
+// ---------------------------------------------------------------- "Giờ làm tuần này" (Sổ làm thêm)
+
+/** The card's HTML once read ("" = not shown), kept for the redraws of "Điều chỉnh"; read once per page. */
+let workCard = "";
+let workAsked = false;
+
+/**
+ * "Giờ làm tuần này": asked after the Home is drawn (GET /api/me/work/summary), shown only to a member who has a
+ * workplace in "Sổ làm thêm": this week (Monday–Sunday, as the week calendar of /work) against the limit, a worse 7-day
+ * window across two weeks, shifts waiting for "Xác nhận ca", the next
+ * shift and "Mở Sổ làm thêm". Any error (the module off, a database not migrated yet, another answer shape) leaves the
+ * card out; the rest of the Home never waits for it. Never hours of other people, money or notes.
+ */
+async function fillWorkCard() {
+    if (!main.querySelector("[data-work-card]") || (user?.role && user.role !== "USER")) return;
+    if (!workAsked) {
+        workAsked = true;
+        try {
+            const summary = await apiClient.workSummary();
+            if (summary?.hasPlaces) {
+                const { workCardModel } = await import("../lib/work-view.js");
+                const model = workCardModel(summary);
+                workCard = model ? safely(() => workWidget(model), () => "") : "";
+            }
+        } catch (error) {
+            if (!(error instanceof ApiError)) console.error(error);
+            workCard = "";
+        }
+    }
+    const slot = main.querySelector("[data-work-card]");   // the Home may have been drawn again meanwhile
+    if (slot && workCard) slot.outerHTML = workCard;
+}
+
+function workWidget(model) {
+    const w = model.window;
+    const body = `
+        ${w ? `<div class="mh-work-win tone-${esc(w.level.tone)}">
+            <div class="mh-progress-row"><span>${esc(w.title)}</span><b>${esc(w.figure)}</b></div>
+            <div class="bar2${w.over ? " over" : ""}" role="img" aria-label="${esc(`${w.figure}: ${w.level.label}`)}"><span style="width:${esc(w.percent)}%"></span></div>
+            <p class="mh-work-level">${ic(w.level.icon)}<span><b>${esc(w.level.label)}.</b> ${esc(w.sentence)}</span></p>
+        </div>` : `<p class="mh-meta">Hôm nay không có giới hạn giờ làm nào áp dụng.</p>`}
+        ${model.cross ? `<p class="mh-work-level tone-${esc(model.cross.level.tone)}">${ic(model.cross.level.icon)}<span><b>${esc(model.cross.where)}:</b> ${esc(model.cross.sentence)}</span></p>` : ""}
+        ${model.later ? `<p class="mh-work-level tone-${esc(model.later.tone)}">${ic(model.later.icon)}<span>Những ngày tới: ${esc(model.later.label.toLowerCase())} theo lịch dự kiến.</span></p>` : ""}
+        ${model.pending ? `<a class="mh-work-pending" href="/work">${ic("pending_actions")}<span>${esc(model.pending)}</span>${ic("chevron_right")}</a>` : ""}
+        ${model.next ? `<p class="mh-work-next">${ic("event")}<span>Ca tới: <b>${esc(model.next.text)}</b>${model.next.placeName ? ` · ${esc(model.next.placeName)}` : ""}</span></p>` : ""}
+        <div class="mh-actions"><a class="btn sm" href="/work">${ic("schedule")}Mở Sổ làm thêm</a></div>
+        <p class="mh-meta">${esc(model.disclaimer)}</p>`;
+    return `<div class="mh-work">${widget("schedule", "Giờ làm tuần này", body, headLink("/work", "Mở", "Mở Sổ làm thêm"))}</div>`;
 }
 
 /** The greeting with the user's stage and points, the site search, then shortcuts to what members do most. */

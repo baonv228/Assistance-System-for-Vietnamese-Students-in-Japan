@@ -37,6 +37,12 @@ public class ProfileService {
     static final ZoneId JAPAN = ZoneId.of("Asia/Tokyo");
     /** reject_reason of the tag requests still pending when their owner deletes the account. */
     static final String DELETED_ACCOUNT_REASON = "Tài khoản đã xóa";
+    /**
+     * "Sổ làm thêm" (V32, V33) tables emptied at "Xóa tài khoản", in this order (shifts, templates, pay records and
+     * wages hold the place foreign key). A table this database does not have yet is skipped.
+     */
+    private static final List<String> WORK_TABLES = List.of("work_shifts", "work_shift_templates", "work_pay_records",
+            "work_place_wages", "work_alert_marks", "work_member_settings", "work_vacations", "work_places");
 
     private final UserRepository users;
     private final UserAuthProviderRepository providers;
@@ -227,6 +233,22 @@ public class ProfileService {
         // commit and is then refused, holding no rating row these statements need (no deadlock)
         jdbc.update("DELETE FROM blog_ratings WHERE user_id = ?", userId);
         jdbc.update("DELETE FROM comment_ratings WHERE user_id = ?", userId);
+        // "Sổ làm thêm": shifts, templates, pay records, wages, alert marks, settings, long vacations and work places
+        // (private to the member, nothing is kept). After the users row is locked, the order of every work write
+        // (MemberGuard.lockMember), so a shift saved at this moment waits and is then refused. The tables holding the
+        // (user_id, work_place_id) foreign key go before work_places. A database that has not run V32/V33 yet (the
+        // shared one keeps Flyway off) lacks some of them and has nothing there to delete: the account is deleted all
+        // the same
+        List<String> workTables = jdbc.queryForList("""
+                SELECT LOWER(table_name) FROM information_schema.tables
+                WHERE table_schema = DATABASE() AND LOWER(table_name) IN (%s)""".formatted(
+                        String.join(", ", WORK_TABLES.stream().map(table -> "'" + table + "'").toList())),
+                String.class);
+        for (String table : WORK_TABLES) {
+            if (workTables.contains(table)) {
+                jdbc.update("DELETE FROM " + table + " WHERE user_id = ?", userId);
+            }
+        }
         user.anonymize(now);
         // Write the DELETED status now, so the recount (plain SQL in this transaction) sees it
         users.flush();

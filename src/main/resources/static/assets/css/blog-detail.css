@@ -86,6 +86,8 @@
 .counter { font-variant-numeric: tabular-nums; }
 .field-error { color: var(--crit); font-size: 13.5px; }
 
+.comment-thread { display: grid; gap: 4px; min-width: 0; }
+.comment-order { margin-top: -6px; }
 .comment-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .comment { display: grid; gap: 6px; padding: 12px 0 4px; border-top: 1px solid var(--line); }
 .comment-list .comment-list { margin-top: 4px; padding-left: 18px; border-left: 2px solid var(--line); }
