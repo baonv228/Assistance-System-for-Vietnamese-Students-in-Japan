@@ -636,8 +636,15 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   `Ratings.helpfulForOrder`): top level = the best answer first (questions), then the most helpful ratings (4–5★,
   `Ratings.HELPFUL_FROM`) by ACTIVE accounts, counted only once the comment has `rating_min_count` ratings (else 0),
   then oldest, then id; a placeholder counts 0; replies at every depth oldest first. Every viewer sees the same order;
-  rank, points and likes never count (the "Senpai tin cậy" perk "answers listed first" is gone). JSON unchanged, no
-  sort control on the page yet. Tests: `CommentOrderTest`, `CommentOrderFlowTest`.
+  rank, points and likes never count (the "Senpai tin cậy" perk "answers listed first" is gone). JSON unchanged.
+  "Phù hợp nhất ▾" / "Mới nhất ▾" above the list once there are 2 top-level items (user request 11/12/2026, as on
+  Facebook; `lib/comment-order.js`, sorted in the browser, no API parameter): "Phù hợp nhất" (default, also after a
+  reload) draws the server's order; "Mới nhất" puts the newest top-level items first (time, then higher id), the best
+  answer still first (BR-CR-11), replies oldest first under their parent. The choice stays through every redraw while
+  the page is open (send, edit, delete, report, best answer); changing it redraws only the list (`.comment-thread`,
+  drafts kept). The menu uses `post-menu.js openMenu` (shared with the "…" menu; one open at a time; left edges lined
+  up; radio items, focus on the checked one). Tests: `CommentOrderTest`, `CommentOrderFlowTest`,
+  `src/test/js/comment-order.test.mjs`.
 - "Đánh giá từ cộng đồng" (user decision 09/12/2026, analysis `docs/contribution/danh-gia-bai-viet-va-binh-luan.md`;
   review and Phase 1 of 10/12/2026 in `docs/contribution/ra-soat-danh-gia-cong-dong.md`; `feature/blog/Ratings`, V31
   `blog_ratings`, `comment_ratings`): what Members think of a content, never a verification (the post's block says so
