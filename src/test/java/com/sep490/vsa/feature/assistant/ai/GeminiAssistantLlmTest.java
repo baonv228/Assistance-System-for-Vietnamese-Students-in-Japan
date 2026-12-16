@@ -38,9 +38,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class GeminiAssistantLlmTest {
 
+    /** The wait before asking an overloaded model again, short in tests. */
+    private static final Duration RETRY = Duration.ofMillis(20);
+
     private static final String KEY = "test-assistant-key-0123456789";
     private static final String MODEL = "gemini-3.5-flash-lite";
     private static final String PATH = "/v1beta/models/gemini-3.5-flash-lite:generateContent";
+    private static final String FALLBACK = "gemini-3.1-flash-lite";
+    private static final String FALLBACK_PATH = "/v1beta/models/gemini-3.1-flash-lite:generateContent";
     private static final byte[] PHOTO = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 1, 2, 3, (byte) 0xFB, (byte) 0xEF};
 
     private final ObjectMapper json = new ObjectMapper();
@@ -104,11 +109,16 @@ class GeminiAssistantLlmTest {
 
     private GeminiAssistantLlm llm(int perMinute, Duration slotWait, Duration pause, Duration readTimeout) {
         return new GeminiAssistantLlm(KEY, MODEL, base + "/", perMinute, json, counted::add, slotWait, pause,
-                readTimeout);
+                readTimeout, RETRY);
     }
 
     private GeminiAssistantLlm llm() {
         return llm(60, Duration.ofSeconds(2), Duration.ofMinutes(2), Duration.ofSeconds(5));
+    }
+
+    private GeminiAssistantLlm withFallback(Duration pause) {
+        return new GeminiAssistantLlm(KEY, MODEL, List.of(" " + FALLBACK + " ", "", MODEL), base + "/", 60, json,
+                counted::add, Duration.ofSeconds(2), pause, Duration.ofSeconds(5), RETRY);
     }
 
     private LlmRequest request(String usage) {
@@ -327,16 +337,103 @@ class GeminiAssistantLlmTest {
     }
 
     @Test
-    void aServerErrorIsBusyAndTheServiceIsAskedAgainAfterThePause() throws Exception {
+    void anOverloadedModelIsAskedOnceMoreAndAnswers() {
+        reply(503, googleError(503, "UNAVAILABLE", "This model is currently experiencing high demand"));
+        reply(200, answer("{\"found\":true}", "STOP"));
+        GeminiAssistantLlm llm = llm();
+        assertThat(llm.generate(request("GEMINI_ASSISTANT_CHAT")).text()).isEqualTo("{\"found\":true}");
+        // Both requests went out and are counted; no pause after the one that answered
+        assertThat(received).hasSize(2);
+        assertThat(counted).containsExactly("GEMINI_ASSISTANT_CHAT", "GEMINI_ASSISTANT_CHAT");
+        assertThat(llm.generate(request("GEMINI_ASSISTANT_CHAT")).text()).isEqualTo("{\"found\":true}");
+        assertThat(received).hasSize(3);
+    }
+
+    @Test
+    void aServerErrorTwiceIsBusyAndTheServiceIsAskedAgainAfterThePause() throws Exception {
         reply(503, googleError(503, "UNAVAILABLE", "The model is overloaded"));
+        reply(500, googleError(500, "INTERNAL", "Internal error"));
         reply(200, answer("{\"found\":true}", "STOP"));
         GeminiAssistantLlm llm = llm(60, Duration.ofSeconds(2), Duration.ofMillis(300), Duration.ofSeconds(5));
-        assertThat(kindOf(() -> llm.generate(request("GEMINI_ASSISTANT_CHAT")))).isEqualTo(LlmException.Kind.BUSY);
-        assertThat(kindOf(() -> llm.generate(request("GEMINI_ASSISTANT_CHAT")))).isEqualTo(LlmException.Kind.BUSY);
-        assertThat(received).hasSize(1);
+        LlmException busy = failureOf(() -> llm.generate(request("GEMINI_ASSISTANT_CHAT")));
+        assertThat(busy.kind()).isEqualTo(LlmException.Kind.BUSY);
+        assertThat(LlmRequestException.wasSent(busy)).isTrue();
+        assertThat(received).hasSize(2);
+        // Paused: nothing sent
+        LlmException paused = failureOf(() -> llm.generate(request("GEMINI_ASSISTANT_CHAT")));
+        assertThat(paused.kind()).isEqualTo(LlmException.Kind.BUSY);
+        assertThat(LlmRequestException.wasSent(paused)).isFalse();
+        assertThat(received).hasSize(2);
         Thread.sleep(400);
         assertThat(llm.generate(request("GEMINI_ASSISTANT_CHAT")).text()).isEqualTo("{\"found\":true}");
+        assertThat(received).hasSize(3);
+        assertThat(counted).hasSize(3);
+    }
+
+    @Test
+    void anOverloadedModelPausesLessThanARateLimit() {
+        reply(503, googleError(503, "UNAVAILABLE", "The model is overloaded"));
+        GeminiAssistantLlm llm = llm();
+        assertThat(failureOf(() -> llm.generate(request("GEMINI_ASSISTANT_CHAT"))).getMessage()).contains("503");
+        String paused = failureOf(() -> llm.generate(request("GEMINI_ASSISTANT_CHAT"))).getMessage();
+        // OVERLOAD_PAUSE (20 s), not FAILURE_PAUSE (2 min)
+        long left = Long.parseLong(paused.replaceAll(".*before (\\d+) ms from now.*", "$1"));
+        assertThat(left).isPositive().isLessThanOrEqualTo(GeminiAssistantLlm.OVERLOAD_PAUSE.toMillis());
         assertThat(received).hasSize(2);
+    }
+
+    @Test
+    void anOverloadedModelHandsTheQuestionToTheFallbackModelAtOnce() {
+        reply(503, googleError(503, "UNAVAILABLE", "This model is currently experiencing high demand"));
+        reply(200, answer("{\"found\":true}", "STOP"));
+        GeminiAssistantLlm llm = withFallback(Duration.ofMinutes(2));
+        assertThat(llm.model()).isEqualTo(MODEL);
+        assertThat(llm.fallbackModels()).containsExactly(FALLBACK);
+        assertThat(llm.generate(request("GEMINI_ASSISTANT_CHAT")).text()).isEqualTo("{\"found\":true}");
+        assertThat(received).extracting(Received::path).containsExactly(PATH, FALLBACK_PATH);
+        assertThat(counted).hasSize(2);
+        // The overloaded model rests; the fallback answers meanwhile
+        assertThat(llm.generate(request("GEMINI_ASSISTANT_CHAT")).text()).isEqualTo("{\"found\":true}");
+        assertThat(received).extracting(Received::path).containsExactly(PATH, FALLBACK_PATH, FALLBACK_PATH);
+    }
+
+    @Test
+    void aModelOutOfItsQuotaHandsTheQuestionToTheFallbackModel() {
+        reply(429, googleError(429, "RESOURCE_EXHAUSTED", "Quota exceeded for metric"));
+        reply(200, answer("{\"found\":true}", "STOP"));
+        GeminiAssistantLlm llm = withFallback(Duration.ofMinutes(2));
+        assertThat(llm.generate(request("GEMINI_ASSISTANT_CHAT")).text()).isEqualTo("{\"found\":true}");
+        assertThat(received).extracting(Received::path).containsExactly(PATH, FALLBACK_PATH);
+    }
+
+    @Test
+    void whenTheFallbackIsOverloadedTooItIsAskedOnceMoreThenEveryModelRests() throws Exception {
+        reply(503, googleError(503, "UNAVAILABLE", "high demand"));
+        reply(503, googleError(503, "UNAVAILABLE", "high demand"));
+        reply(503, googleError(503, "UNAVAILABLE", "high demand"));
+        reply(200, answer("{\"found\":true}", "STOP"));
+        GeminiAssistantLlm llm = withFallback(Duration.ofMillis(300));
+        LlmException busy = failureOf(() -> llm.generate(request("GEMINI_ASSISTANT_CHAT")));
+        assertThat(busy.kind()).isEqualTo(LlmException.Kind.BUSY);
+        assertThat(LlmRequestException.wasSent(busy)).isTrue();
+        assertThat(received).extracting(Received::path).containsExactly(PATH, FALLBACK_PATH, FALLBACK_PATH);
+        // Both rest: nothing sent, nothing counted
+        LlmException paused = failureOf(() -> llm.generate(request("GEMINI_ASSISTANT_CHAT")));
+        assertThat(LlmRequestException.wasSent(paused)).isFalse();
+        assertThat(received).hasSize(3);
+        assertThat(counted).hasSize(3);
+        // After the pause the model is asked first again
+        Thread.sleep(400);
+        assertThat(llm.generate(request("GEMINI_ASSISTANT_CHAT")).text()).isEqualTo("{\"found\":true}");
+        assertThat(received.get(3).path()).isEqualTo(PATH);
+    }
+
+    @Test
+    void aRequestTheModelRefusesIsNotHandedToTheFallback() {
+        reply(400, googleError(400, "INVALID_ARGUMENT", "Request payload size exceeds the limit"));
+        GeminiAssistantLlm llm = withFallback(Duration.ofMinutes(2));
+        assertThat(kindOf(() -> llm.generate(request("GEMINI_ASSISTANT_CHAT")))).isEqualTo(LlmException.Kind.ERROR);
+        assertThat(received).extracting(Received::path).containsExactly(PATH);
     }
 
     @Test
@@ -390,7 +487,7 @@ class GeminiAssistantLlmTest {
             closedPort = socket.getLocalPort();
         }
         GeminiAssistantLlm llm = new GeminiAssistantLlm(KEY, MODEL, "http://127.0.0.1:" + closedPort, 60, json,
-                counted::add, Duration.ofSeconds(2), Duration.ofMinutes(2), Duration.ofSeconds(5));
+                counted::add, Duration.ofSeconds(2), Duration.ofMinutes(2), Duration.ofSeconds(5), RETRY);
         LlmException refused = failureOf(() -> llm.generate(request("GEMINI_ASSISTANT_CHAT")));
         assertThat(refused.kind()).isEqualTo(LlmException.Kind.BUSY);
         // It was tried (counted), so it counts as sent; the calls of the pause after it are not
@@ -414,17 +511,21 @@ class GeminiAssistantLlmTest {
     @Test
     void withoutAKeyTheConfigurationGivesTheDisabledStandIn() {
         AssistantLlmConfig config = new AssistantLlmConfig();
-        AssistantLlm none = config.assistantLlm("  ", MODEL, base, 8, json, counted::add);
+        AssistantLlm none = config.assistantLlm("  ", MODEL, "", base, 8, json, counted::add);
         assertThat(none.aiEnabled()).isFalse();
         assertThat(none.model()).isEqualTo("none");
         assertThat(kindOf(() -> none.generate(request("GEMINI_ASSISTANT_CHAT")))).isEqualTo(LlmException.Kind.DISABLED);
         assertThat(received).isEmpty();
         assertThat(counted).isEmpty();
 
-        AssistantLlm gemini = config.assistantLlm(" " + KEY + " ", MODEL, base, 8, json, counted::add);
+        AssistantLlm gemini = config.assistantLlm(" " + KEY + " ", MODEL, " " + FALLBACK + " , ,", base, 8, json,
+                counted::add);
         assertThat(gemini).isInstanceOf(GeminiAssistantLlm.class);
         assertThat(gemini.aiEnabled()).isTrue();
         assertThat(gemini.model()).isEqualTo(MODEL);
+        assertThat(((GeminiAssistantLlm) gemini).fallbackModels()).containsExactly(FALLBACK);
+        assertThat(((GeminiAssistantLlm) config.assistantLlm(KEY, MODEL, "", base, 8, json, counted::add))
+                .fallbackModels()).isEmpty();
     }
 
     @Test

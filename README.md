@@ -53,6 +53,48 @@ Cùng lúc đó app nạp dữ liệu mẫu từ prototype (địa điểm, revi
   chuyển App mode sang **Live**, nếu không chỉ người có vai trò trong app mới đăng nhập được.
 - Lỗi đăng nhập được ghi vào log server: "Social sign-in with google failed: …".
 
+### Trợ lý Senpai: bật AI và nút "Đọc giấy tờ"
+Code giống nhau trên mọi nhánh, nhưng Trợ lý chỉ dùng AI khi app có **khóa Gemini**. Không có khóa thì trang
+`/assistant` hiện dòng "Trợ lý đang ở chế độ trích dẫn…", chỉ trích nguyên văn Cẩm nang/FAQ và **ẩn nút "Đọc giấy
+tờ"**. Khóa không nằm trên git (`application-local.properties` bị `.gitignore`), nên mỗi máy phải tự đặt.
+
+**Trên máy mình**
+1. Lấy khóa (miễn phí, không cần thẻ): mở https://aistudio.google.com/apikey, đăng nhập Google, bấm **Create API
+   key**, chép khóa (bắt đầu bằng `AIza`). Mỗi người tự tạo khóa riêng: hạn mức miễn phí tính theo từng project
+   Google, dùng chung một khóa thì cả nhóm chia nhau. **Không** gửi khóa vào nhóm chat, không commit.
+2. Mở `src/main/resources/application-local.properties` (chưa có thì chép từ file `.example`, xem mục 0) và thêm dòng
+   sau (không có dấu `#` ở đầu):
+   ```properties
+   app.assistant.gemini.api-key=AIza...khóa-của-bạn
+   ```
+   Cách khác: IntelliJ → Run → Edit Configurations… → `VietnameseStudentAssistanceApplication` → Environment
+   variables: `ASSISTANT_GEMINI_API_KEY=AIza...`. File đã có dòng `app.moderation.gemini.api-key=…` thì Trợ lý tự dùng
+   khóa đó, không cần thêm.
+   **Không** đặt `app.assistant.knowledge.write=true` trên máy mình: chỉ server được ghi kho tri thức.
+3. Dừng hẳn app rồi chạy lại (Stop rồi Run). Log khởi động phải có dòng
+   `Trợ lý Senpai answers with Gemini (…)`. Còn thấy WARN `Trợ lý Senpai has no Gemini key…` nghĩa là app chưa đọc
+   được khóa (xem bảng dưới).
+4. Đăng nhập `user@gmail.com` (Trợ lý chỉ dành cho Người dùng; tài khoản Admin, Moderator, Biên tập viên không mở được),
+   mở `/assistant`, bấm Ctrl+F5. Dòng "chế độ trích dẫn" phải mất, nút **Đọc giấy tờ** hiện cạnh "Còn N câu hỏi hôm nay".
+
+Khi thử "Đọc giấy tờ", dùng giấy tờ mẫu hoặc che thông tin cá nhân: với gói miễn phí, Google có thể dùng nội dung gửi
+lên để cải thiện sản phẩm.
+
+**Trên server (https://senpaioi.com)**: đặt biến môi trường `ASSISTANT_GEMINI_API_KEY=<khóa>` (nên là khóa của một
+project Google riêng cho server) và `ASSISTANT_KB_WRITE=true` (chỉ server đặt, để ghi kho tri thức), cùng chỗ với
+`DB_URL`, `APP_PUBLIC_URL`, rồi khởi động lại app. Ví dụ trên Windows, PowerShell mở bằng quyền Administrator:
+```powershell
+[Environment]::SetEnvironmentVariable("ASSISTANT_GEMINI_API_KEY", "AIza...", "Machine")
+```
+Biến môi trường chỉ có tác dụng với chương trình mở sau đó: mở lại cửa sổ dòng lệnh hoặc dịch vụ đang chạy file jar.
+
+| Thấy gì | Lý do | Cách sửa |
+|---|---|---|
+| Log vẫn có WARN `Trợ lý Senpai has no Gemini key…` | Dòng khóa còn `#` ở đầu, sai tên, sai file (phải là `src/main/resources/application-local.properties`), hoặc app chạy profile khác `local` (file này chỉ được đọc với profile `local`) | Sửa dòng, Stop rồi Run lại |
+| Không còn "chế độ trích dẫn" nhưng vẫn không có nút, hoặc bấm nút thì báo "Chức năng đọc giấy tờ đang tắt." | Admin đặt "Số lần đọc giấy tờ tối đa/ngày" = 0 | `admin@gmail.com` → "Cấu hình & Từ khóa", nhóm "Trợ lý Senpai": đặt lớn hơn 0 (mặc định 5) |
+| Hỏi thì báo "Trợ lý gặp lỗi khi soạn câu trả lời…", log có `Assistant model request failed, check the key…` | Khóa sai hoặc đã bị xóa | Tạo khóa mới, thay vào, chạy lại app |
+| "Trợ lý đang bận, bạn thử lại sau ít phút nhé." | Quá 8 yêu cầu một phút, hoặc hết hạn mức miễn phí trong ngày của khóa (log: `paused 120 s`) | Chờ vài phút, hoặc hôm sau |
+
 ### Thay đổi database (quan trọng)
 - Mọi bảng được tạo bởi các file **Flyway migration** trong `src/main/resources/db/migration/`.
   Hibernate **không** tự tạo hay sửa bảng (`ddl-auto=none`).

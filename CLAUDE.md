@@ -1367,7 +1367,9 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   reaches `min-keyword-coverage` (0.6). Lucene logs a harmless WARN about `jdk.incubator.vector`.
 - Embeddings (`ai/EmbeddingConfig`): with a key `GeminiEmbeddingClient` (`gemini-embedding-001`, 768 dimensions,
   `batchEmbedContents` ≤ 50 RETRIEVAL_DOCUMENT with the title, `embedContent` RETRIEVAL_QUERY, L2-normalised,
-  `embed-requests-per-minute` 20, 2 minutes' rest after a failure, counted `GEMINI_EMBED`); without one
+  `embed-requests-per-minute` 20 and `embed-texts-per-minute` 90, every text of a batch counted as Google's free tier
+  does (100 a minute: the 169 passages embedded at a start met 429 on 15/12/2026), passages at most 80 % of it so
+  questions keep their vector during a synchronisation, 2 minutes' rest after a failure, counted `GEMINI_EMBED`); without one
   `DevEmbeddingClient` ("dev-hash@768", hashed folded words and word pairs, offline), whose vectors are **never written
   to `kb_chunks`**. Dimensions are checked at start: 8–1024 (Lucene 9's HNSW limit; more would leave the index empty).
   Changing the `Chunker` re-chunks everything at the writer's next run (new hashes, every passage embedded again).
@@ -1423,7 +1425,13 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   Unicode space or dash between groups, full-width digits; a 12-digit number stays readable when the nearest label is
   a tracking, inquiry or payment one such as お問い合わせ番号, 払込番号, "mã tra cứu"). Letters cannot be rated (400). `related` = confident passages for docType + summary (top 3).
   Usage counted `GEMINI_ASSISTANT_DOCUMENT` (questions `GEMINI_ASSISTANT_CHAT`), at most `requests-per-minute` (8) for
-  the server, 2 minutes' rest after Google failed.
+  the server, 2 minutes' rest after Google failed, per model. Fallback models (`app.assistant.gemini.fallback-models`,
+  env `ASSISTANT_GEMINI_FALLBACK_MODELS`, default `gemini-3.1-flash-lite`; `gemini-flash-lite-latest` is 3.5-flash-lite
+  itself, `gemini-3.5-flash` took 225 s on 15/12/2026): a model overloaded (HTTP 500/502/503/504, "high demand"; c=26
+  on 15/12/2026 got "Trợ lý đang bận" twice from it) or out of its quota (429, counted per model) hands the request to
+  the next model not resting at once, and rests itself (20 s `OVERLOAD_PAUSE` / 2 min) while the others answer; with no
+  other model, an overloaded one is asked once more after 1.5 s. Every request sent is counted. A 400 or a network
+  failure is never handed on.
 - Other Member APIs (`AssistantController`, `/api/me/assistant`): `GET /overview` (aiEnabled, documentsEnabled, limits
   and what is left today, keepDays, suggestions, newest 20 conversations), `GET /conversations?page=` (20, pages 0–199),
   `GET|DELETE /conversations/{id}` (own only, else 404 "Không tìm thấy cuộc trò chuyện."), `POST
