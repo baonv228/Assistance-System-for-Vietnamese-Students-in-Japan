@@ -28,7 +28,8 @@ const BADGES = {
     TAG_GRANTED: ["verified", "ok"],
     TAG_REJECTED: ["block", "crit"],
     TAG_EXPIRED: ["schedule", "warn"],
-    QUEST_STREAK: ["local_fire_department", "lan"]
+    QUEST_STREAK: ["local_fire_department", "lan"],
+    WORK_ALERT: ["schedule", "warn"]
 };
 const DEFAULT_BADGE = ["notifications", "br"];
 

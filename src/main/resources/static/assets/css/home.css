@@ -196,6 +196,28 @@
 .mh-done { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 12px; background: var(--ok-soft); color: var(--ok); font-size: 14px; font-weight: 600; }
 .mh-sub { display: grid; gap: 4px; padding-top: 4px; }
 
+/* "Giờ làm tuần này" (Sổ làm thêm): the 7 days around today against the limit, coloured by level */
+.mh-work { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.mh-work .tone-ok { --tone: var(--ok); }
+.mh-work .tone-info { --tone: var(--brand); }
+.mh-work .tone-warn, .mh-work .tone-reach { --tone: var(--warn); }
+.mh-work .tone-crit { --tone: var(--crit); }
+.mh-work-win { display: grid; gap: 6px; }
+.mh-work-win .mh-progress-row b { color: var(--ink); white-space: nowrap; }
+.mh-work-win .mh-progress-row span { min-width: 0; overflow-wrap: anywhere; }
+.mh-work-win .bar2 span { background: var(--tone, var(--brand)); }
+.mh-work-level { display: flex; align-items: flex-start; gap: 6px; font-size: 13px; line-height: 1.45; color: var(--ink); }
+.mh-work-level .ic { flex: none; font-size: 18px; color: var(--tone, var(--brand)); }
+.mh-work-level span { min-width: 0; overflow-wrap: anywhere; }
+.mh-work-pending { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 12px; background: var(--warn-soft);
+    color: var(--ink); font-size: 14px; font-weight: 600; text-decoration: none; }
+.mh-work-pending > span { flex: 1; min-width: 0; }
+.mh-work-pending .ic { flex: none; font-size: 20px; color: var(--warn); }
+.mh-work-pending:hover > span { text-decoration: underline; }
+.mh-work-next { display: flex; align-items: flex-start; gap: 6px; font-size: 14px; line-height: 1.45; }
+.mh-work-next .ic { flex: none; font-size: 18px; color: var(--muted); }
+.mh-work-next span { min-width: 0; overflow-wrap: anywhere; }
+
 /* "Hỏi Trợ lý Senpai": the question box opens /assistant?q= */
 .mh-ask { min-height: 46px; padding-left: 12px; border-radius: 12px; }
 .mh-ask input { height: 36px; }

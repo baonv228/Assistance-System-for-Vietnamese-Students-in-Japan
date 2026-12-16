@@ -15,6 +15,8 @@ const state = {
  size: 12
 };
 const id = location.pathname.match(/^\/guides\/(\d+)\/?$/)?.[1];
+/** The guide about part-time work and its hour limits: Members get "Theo dõi giờ làm" → "Sổ làm thêm" (/work) on it. */
+const WORK_GUIDE_ID = 39;
 function el(tag, className, text) {
  const node = document.createElement(tag);
  if (className) node.className = className;
@@ -155,6 +157,13 @@ function memberActions(row, guide, viewer, tabs) {
    return state.done ? "Đã đánh dấu xong cẩm nang này." : "Đã bỏ đánh dấu đã xong.";
   }));
   row.append(done);
+ }
+ if (Number(guide.id) === WORK_GUIDE_ID) {
+  const work = link("", "/work", "btn sm");
+  const glyph = el("span", "ic", "schedule"); glyph.setAttribute("aria-hidden", "true");
+  work.replaceChildren(glyph, "Theo dõi giờ làm");
+  work.title = "Mở Sổ làm thêm: ghi ca làm và xem tổng giờ so với giới hạn";
+  row.append(work);
  }
  row.append(status); row.hidden = false;
 }

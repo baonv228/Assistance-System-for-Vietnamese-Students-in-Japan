@@ -247,7 +247,8 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
 - App pages use `assets/css/tokens.css` + `site.css` and `components/site-header.js` (top nav on desktop,
   bottom tab bar on phones). Links to features not built yet go to `/coming-soon?f=<feature>`.
   - Navigation (`TABS` in site-header.js: key, label, icon, href, on the phone tab bar, desktop priority): desktop
-    shows the 7 links (Hỏi-Đáp after Blog, then Cẩm nang; FAQ is a tab of Hỏi-Đáp, no link of its own);
+    shows the 8 links (Hỏi-Đáp after Blog, then Cẩm nang; "Sổ làm thêm" last with the lowest priority, so it is the
+    first to move into "Thêm"; FAQ is a tab of Hỏi-Đáp, no link of its own);
     the red "Khẩn cấp" button (`emergencyButton`, `/emergency`) sits before the account buttons for guests and Members;
     "Trợ lý Senpai" is not a link of the bar (user decision 10/12/2026) but a round button in the bottom right corner
     (`assistantButton`, `.assistant-fab` in site.css: a brand-coloured circle, 60 px / 54 px on phones, the robot icon
@@ -864,7 +865,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   neighbouring word pairs 3 / 1; related from half of what the text can reach, at least 1, at most 4; Japanese runs
   match inside longer ones; published entries only, newest 1000 read). Tests `FaqMatcherTest` (the V19 entries),
   `FaqFlowTest` (own database `asvsj_faq_test_20261103`).
-- Navbar: see "Navigation" under Roles, homepage, profile (7 links on desktop with a "Thêm" menu for what does not
+- Navbar: see "Navigation" under Roles, homepage, profile (8 links on desktop with a "Thêm" menu for what does not
   fit; 5 tabs on phones, the last opening the "Thêm" sheet; "Trợ lý Senpai" is the corner button).
 
 ## Nhật ngữ (feature/phrase)
