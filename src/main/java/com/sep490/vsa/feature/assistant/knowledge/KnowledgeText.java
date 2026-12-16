@@ -7,11 +7,13 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.text.Normalizer;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * Text helpers of the knowledge base: the words the keyword search and the offline embeddings see, the question words
@@ -38,10 +40,124 @@ public final class KnowledgeText {
             "ve", "vi", "viet", "voi", "z",
             "cach", "may", "muon");
 
+    /**
+     * The question words of {@link #COMMON} as they are written with their accents: a word typed with accents is a
+     * question word only when it is one of these ("người", "làm", "đâu"), so "thẻ", "vé", "đau", "nhà", "đăng",
+     * "vay", "thời" typed with accents are words of the subject although they fold to common words ("the", "ve",
+     * "dau", "nha", "dang", "vay", "thoi"). The second line: fillers of a question typed with accents ("cả… lẫn", "cùng
+     * lúc", "xem", "hơn", "khoảng") whose letters without accents are words of a subject ("cá", "lần", "lục"), so only
+     * {@link #COMMON} keeps them for text typed without accents. Compared by {@link #accentKey}.
+     */
+    static final Set<String> ACCENTED_COMMON = Set.of(
+            "ah", "ai", "anh", "bạn", "bao", "bị", "biết", "bn", "các", "cần", "chỉ", "chị", "chi", "cho", "chứ",
+            "chưa", "có", "của", "cũng", "đã", "dạ", "đang", "đâu", "đây", "đấy", "dc", "để", "đến", "đi", "đó", "do",
+            "đỡ", "du", "đủ", "dù", "được", "em", "gì", "giúp", "hay", "học", "hỏi", "hơi", "khi", "không", "ko",
+            "là", "làm", "lâu", "lên", "mà", "mình", "mới", "mỗi", "mọi", "một", "nào", "này", "nay", "nên", "nếu",
+            "người", "nha", "nhá", "nhật", "nhất", "nhé", "nhỉ", "nhiều", "nhiêu", "như", "những", "nhưng", "ntn",
+            "ơi", "phải", "ra", "rồi", "sang", "sao", "sẽ", "sinh", "thế", "thì", "thôi", "tôi", "tới", "từ", "tự",
+            "và", "vào", "vậy", "về", "vì", "việt", "viết", "với", "cách", "mấy", "muốn", "hả", "vâng", "ấy", "kia",
+            "cả", "lẫn", "cùng", "lúc", "hẳn", "xem", "hơn", "khoảng", "lắm", "rất", "quá", "nữa", "luôn", "thật",
+            "đều", "vừa", "hết", "gồm");
+    private static final Set<String> ACCENTED_COMMON_KEYS = ACCENTED_COMMON.stream().map(KnowledgeText::accentKey)
+            .collect(Collectors.toUnmodifiableSet());
+    /** The five tone marks (NFD): moved to the end by {@link #accentKey}. */
+    private static final String TONE_MARKS = "̣̀́̃̉";
+
     private static final Pattern WORD_SPLIT = Pattern.compile("[^\\p{L}\\p{N}]+");
+    /** One Vietnamese syllable without accents: initial consonant, one to three vowels, final consonant. */
+    private static final Pattern SYLLABLE = Pattern.compile(
+            "(ngh|ng|nh|ch|gh|gi|kh|ph|qu|th|tr|[bcdghklmnpqrstvx])?[aeiouy]{1,3}(ch|ng|nh|[cmnpt])?");
     private static final Pattern SPACES = Pattern.compile("\\s+");
 
+    /**
+     * One word of a question as the search weighs it.
+     *
+     * @param folded   the word as {@link #tokens} gives it
+     * @param accent   {@link #accentKey} of the word as typed when it was typed with Vietnamese accents (then a passage
+     *                 holds it only with the same accents: "mưa" is not "mua"), null otherwise (any accents match)
+     * @param content  a word of the subject: Japanese, or two characters or more and not a question word
+     *                 ({@link #COMMON}; {@link #ACCENTED_COMMON} for a word typed with accents)
+     */
+    public record Term(String folded, String accent, boolean content) {
+
+        /** True when {@code words} ({@link #tokens}) and {@code accents} ({@link #accentKeys}) hold this word. */
+        public boolean in(Set<String> words, Set<String> accents) {
+            return words.contains(folded) && (accent == null || accents.contains(accent));
+        }
+    }
+
     private KnowledgeText() {
+    }
+
+    /**
+     * The words of a question in order, with how they were typed (see {@link Term}). Same length and order as
+     * {@link #tokens}.
+     */
+    public static List<Term> terms(String text) {
+        List<String> folded = tokens(text);
+        List<String> accented = accentedTokens(text);
+        boolean aligned = folded.size() == accented.size();
+        List<Term> terms = new ArrayList<>(folded.size());
+        for (int i = 0; i < folded.size(); i++) {
+            String word = folded.get(i);
+            String typed = aligned ? accented.get(i) : word;
+            boolean marked = !isJapanese(word.codePointAt(0)) && VietnameseText.hasDiacritics(typed);
+            boolean content = marked
+                    ? word.codePointCount(0, word.length()) >= 2 && !ACCENTED_COMMON_KEYS.contains(accentKey(typed))
+                    : meaningful(word);
+            terms.add(new Term(word, marked ? accentKey(typed) : null, content));
+        }
+        return terms;
+    }
+
+    /** True when the text holds a word of a subject ({@link Term#content}): "visa", "đau", "ゴミ"; not "đi", "???". */
+    public static boolean hasContent(String text) {
+        return terms(text).stream().anyMatch(Term::content);
+    }
+
+    /**
+     * The word as typed with its accents, the tone mark moved to the end, so the two ways of placing it compare
+     * equal ("hóa" / "hoá", "thủy" / "thuỷ") while other accents stay apart ("mưa" ≠ "mua", "lạnh" ≠ "lãnh").
+     */
+    public static String accentKey(String word) {
+        String nfd = Normalizer.normalize(word.toLowerCase(Locale.ROOT), Normalizer.Form.NFD);
+        StringBuilder base = new StringBuilder(nfd.length());
+        char tone = 0;
+        for (int i = 0; i < nfd.length(); i++) {
+            char c = nfd.charAt(i);
+            if (TONE_MARKS.indexOf(c) >= 0) {
+                tone = c;
+            } else {
+                base.append(c);
+            }
+        }
+        String key = Normalizer.normalize(base, Normalizer.Form.NFC);
+        return tone == 0 ? key : key + '\'' + (TONE_MARKS.indexOf(tone) + 1);
+    }
+
+    /** {@link #accentKey} of every word of a text that carries Vietnamese accents (the others need none). */
+    public static Set<String> accentKeys(String text) {
+        Set<String> keys = new HashSet<>();
+        for (String word : accentedTokens(text)) {
+            if (!isJapanese(word.codePointAt(0)) && VietnameseText.hasDiacritics(word)) {
+                keys.add(accentKey(word));
+            }
+        }
+        return keys;
+    }
+
+    /**
+     * True when the text holds at least one of the question's words of a subject, as {@link Term#in} reads it; true
+     * too when the question has none ("ở đâu?" has nothing a passage must hold).
+     */
+    public static boolean holdsAnyContent(List<Term> question, String text) {
+        List<Term> content = question.stream().filter(Term::content).toList();
+        if (content.isEmpty()) {
+            return true;
+        }
+        Set<String> words = new HashSet<>(tokens(text));
+        Set<String> accents = accentKeys(text);
+        return content.stream().anyMatch(term -> term.in(words, accents));
     }
 
     /** The words of a text in order (see the class comment); empty for null or blank text. */
@@ -96,9 +212,24 @@ public final class KnowledgeText {
         return isJapanese(token.codePointAt(0)) || token.codePointCount(0, token.length()) >= 2 && !COMMON.contains(token);
     }
 
-    /** {@link #meaningful} for a word of {@link #accentedTokens}. */
+    /**
+     * {@link #meaningful} for a word of {@link #accentedTokens}: a word with Vietnamese accents is a question word only
+     * when it is one of {@link #ACCENTED_COMMON} ("làm", "đâu"; not "thẻ", "đau").
+     */
     public static boolean meaningfulAccented(String token) {
-        return meaningful(VietnameseText.foldKeepingKanaMarks(token));
+        String folded = VietnameseText.foldKeepingKanaMarks(token);
+        if (!folded.isEmpty() && !isJapanese(folded.codePointAt(0)) && VietnameseText.hasDiacritics(token)) {
+            return folded.codePointCount(0, folded.length()) >= 2 && !ACCENTED_COMMON_KEYS.contains(accentKey(token));
+        }
+        return meaningful(folded);
+    }
+
+    /**
+     * True when a folded word has the shape of one Vietnamese syllable ("khu", "bien", "nguyen"); not a loanword or
+     * term of several syllables ("visa", "gomi", "nenkin", "konbini") nor an abbreviation ("atm", "jlpt").
+     */
+    public static boolean vietnameseSyllable(String folded) {
+        return folded != null && SYLLABLE.matcher(folded).matches();
     }
 
     /** True when both words come from the same kind of run (two Japanese pairs, or two Latin words). */

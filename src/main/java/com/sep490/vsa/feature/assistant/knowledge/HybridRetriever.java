@@ -73,11 +73,11 @@ public class HybridRetriever implements Retriever {
         }).toList();
         long millis = (System.nanoTime() - started) / 1_000_000;
         if (log.isDebugEnabled()) {
-            log.debug("Retrieval {} in {} ms: {} passages, confident {}, best cosine {}, best coverage {}",
-                    outcome.mode(), millis, chunks.size(), outcome.confident(),
+            log.debug("Retrieval {} in {} ms: {} passages, confident {}, plausible {}, best cosine {}, best coverage {}",
+                    outcome.mode(), millis, chunks.size(), outcome.confident(), outcome.plausible(),
                     String.format("%.3f", outcome.bestCosine()), String.format("%.2f", outcome.bestCoverage()));
         }
-        return new RetrievalResult(chunks, outcome.confident(), outcome.mode(), millis);
+        return new RetrievalResult(chunks, outcome.confident(), outcome.plausible(), outcome.mode(), millis);
     }
 
     /**

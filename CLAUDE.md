@@ -1365,6 +1365,19 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   cosine reaches `app.assistant.retrieval.min-vector-score` (blank = 0.70 for Gemini, 0.30 for the offline hash
   vectors) or the best keyword coverage (share of the question's content words a passage holds, weighed by idf)
   reaches `min-keyword-coverage` (0.6). Lucene logs a harmless WARN about `jdk.incubator.vector`.
+  Words as typed (user report 15/12/2026, conversations c=16 / c=26: single words answered from the wrong guide;
+  `KnowledgeText.terms`): a word typed with Vietnamese accents counts only with the same accents ("mưa" ≠ "mua",
+  "lạnh" ≠ "Lãnh sự quán", "đau" ≠ "đâu"; `accentKey`: hóa = hoá), and is a word of the subject unless it is in
+  `ACCENTED_COMMON` (question words and fillers: "làm", "đâu", "cả… lẫn", "cùng lúc", "xem", "hơn"); "thẻ", "nhà",
+  "đau" are words of the subject although "the", "nha", "dau" (without accents) are question words: such "soft" words
+  raise the coverage when a passage holds them and never lower it. Text without accents reads as before. A question
+  of one Vietnamese word ("rác", "biển", "yêu"; typed with accents or shaped as one syllable,
+  `KnowledgeText.vietnameseSyllable`) is sure only from a passage whose title or heading holds it ("biển hiệu",
+  "khu phố" in a text do not count); a term of its own ("nenkin", "konbini") or Japanese counts anywhere.
+  `QueryAliases`: slang, romaji and English the knowledge base does not hold are searched as its word ("baito",
+  "part time" → làm thêm, "tax" → thuế, "zairyu card" → thẻ cư trú, "garbage" → rác…); "gomi"/"ゴミ" get "rác" in
+  front. `plausible` (`Outcome`, `RetrievalResult`): confident, or the best cosine within 0.06 of the threshold with
+  a passage covering ≥ 0.4 ("mất visa thì cần làm gì": cosine 0.68, the residence card guide).
 - Embeddings (`ai/EmbeddingConfig`): with a key `GeminiEmbeddingClient` (`gemini-embedding-001`, 768 dimensions,
   `batchEmbedContents` ≤ 50 RETRIEVAL_DOCUMENT with the title, `embedContent` RETRIEVAL_QUERY, L2-normalised,
   `embed-requests-per-minute` 20 and `embed-texts-per-minute` 90, every text of a batch counted as Google's free tier
