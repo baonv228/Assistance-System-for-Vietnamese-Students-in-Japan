@@ -18,8 +18,9 @@ import java.util.regex.Pattern;
  * is also matched against the unaccented forms of the words that stay unambiguous without them ("cap cuu", "dong
  * dat"); words that turn into everyday ones without accents ("tự tử" → "tu tu" = "từ từ", "bị đánh" → "bi danh" = "bí
  * danh", "cháy" → "chay" = "chạy", "ngất" → "ngat" = "ngắt", "hôn mê" → "hon me" = "hơn mẹ", "treo cổ" → "treo co" =
- * "treo cờ") are only matched with their accents. "cháy" alone never counts ("rác cháy được"), nor "ngất" in "ngất
- * ngây", "ngây ngất", "ngất ngưởng" or "cao ngất". A question <i>about</i> emergency numbers ("gọi 119", "số khẩn
+ * "treo cờ") are only matched with their accents. "cháy" inside a question never counts ("rác cháy được"), only a
+ * message that is nothing but the cry ("Cháy!", "cháy rồi", "cháy cháy"); nor "ngất" in "ngất ngây", "ngây ngất",
+ * "ngất ngưởng" or "cao ngất". A question <i>about</i> emergency numbers ("gọi 119", "số khẩn
  * cấp") counts too: the card answers it best.
  */
 public final class EmergencyDetector {
@@ -48,6 +49,9 @@ public final class EmergencyDetector {
      */
     private static final Pattern FAINTED = Pattern.compile(Normalizer.normalize("(?<![\\p{L}\\p{N}])(?<!ngây )"
             + "(?<!cao )ngất(?![\\p{L}\\p{N}])(?! (?:ngây|ngưởng|ngư|trời)(?![\\p{L}\\p{N}]))", Normalizer.Form.NFC));
+    /** A message that is only a cry of fire: "Cháy!", "cháy rồi", "Cháy cháy!!" (1–3 times, then rồi / kìa / ơi). */
+    private static final Pattern FIRE_CRY = Pattern.compile(Normalizer.normalize(
+            "cháy(?:[ !.,]+cháy){0,2}(?: (?:rồi|kìa|ơi))*[ !.]*", Normalizer.Form.NFC));
     /** Japanese words and the numbers themselves, matched anywhere. */
     private static final List<String> ANYWHERE = List.of("救急", "火事", "火災", "地震", "津波", "助けて", "110番",
             "119番", "#7119");
@@ -76,7 +80,7 @@ public final class EmergencyDetector {
                 return true;
             }
         }
-        if (NUMBERS.matcher(lower).find()) {
+        if (NUMBERS.matcher(lower).find() || FIRE_CRY.matcher(lower.strip()).matches()) {
             return true;
         }
         for (Pattern pattern : ACCENTED_PATTERNS) {

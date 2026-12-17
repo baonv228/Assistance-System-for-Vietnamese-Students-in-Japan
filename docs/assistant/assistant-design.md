@@ -102,6 +102,7 @@ app.assistant.gemini.embedding-model=gemini-embedding-001
 app.assistant.gemini.embedding-dimensions=768
 app.assistant.gemini.requests-per-minute=8          (generateContent, chat + documents, whole server)
 app.assistant.gemini.embed-requests-per-minute=20   (embedContent / batchEmbedContents)
+app.assistant.gemini.embed-texts-per-minute=90      (each text of a batch counts, as in Google's free tier; passages at most 80 %)
 ```
 
 `api_usage.service` names: `GEMINI_ASSISTANT_CHAT`, `GEMINI_ASSISTANT_DOCUMENT`, `GEMINI_EMBED` (count every HTTP

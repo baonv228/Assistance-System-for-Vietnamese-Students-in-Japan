@@ -19,6 +19,8 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.Base64;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -35,7 +37,13 @@ import java.util.regex.Pattern;
  * 5xx); BLOCKED when Google refused the content ({@code promptFeedback.blockReason}, a safety {@code finishReason});
  * ERROR for everything else (other 4xx, an answer without text, an answer cut by its length). A failure of the service
  * itself, and a configuration problem (403, 404, 400 FAILED_PRECONDITION, an invalid key), start the pause in which
- * nothing is sent, so a broken key or a Google outage costs no waiting per question. Every failure is an
+ * nothing is sent, so a broken key or a Google outage costs no waiting per question. Each model has its own pause.
+ * Fallback models ({@code app.assistant.gemini.fallback-models}): when a model is overloaded (HTTP 500, 502, 503,
+ * 504: "The model is overloaded", "high demand", which come and go within seconds and often hit one model only) or
+ * out of its quota (429: the free tier counts per model), the next model not paused is asked at once, within the
+ * same budget, and the failed model rests ({@link #OVERLOAD_PAUSE} after an overload, {@link #FAILURE_PAUSE} after
+ * a 429) while the others answer. With no other model to ask, an overloaded model is asked once more after
+ * {@link #RETRY_DELAY}. Every failure is an
  * {@link LlmRequestException}: {@code sent} is false only when nothing went out (no slot, the pause, the request could
  * not be written), and {@code truncated} marks an answer cut at {@code maxOutputTokens} ({@code finishReason
  * MAX_TOKENS}, an ERROR), which the caller may ask again more briefly.
@@ -55,6 +63,10 @@ public class GeminiAssistantLlm implements AssistantLlm {
     static final Duration SLOT_WAIT = Duration.ofSeconds(15);
     /** After a failure of the service itself, nothing is sent for this long (calls answer BUSY at once). */
     static final Duration FAILURE_PAUSE = Duration.ofMinutes(2);
+    /** The wait before asking an overloaded model (HTTP 5xx) once more. */
+    static final Duration RETRY_DELAY = Duration.ofMillis(1500);
+    /** The pause after the model was overloaded twice in a row (at most {@link #FAILURE_PAUSE}). */
+    static final Duration OVERLOAD_PAUSE = Duration.ofSeconds(20);
     /** One answer: a chat answer takes a few seconds, a letter with three photos longer. */
     static final Duration READ_TIMEOUT = Duration.ofSeconds(60);
     static final long WINDOW_MS = 60_000;
@@ -70,7 +82,8 @@ public class GeminiAssistantLlm implements AssistantLlm {
             Pattern.DOTALL | Pattern.CASE_INSENSITIVE);
 
     private final String apiKey;
-    private final String model;
+    /** The model asked first ({@code app.assistant.gemini.model}), then the fallback models, each with its pause. */
+    private final List<Lane> lanes;
     private final ObjectMapper json;
     private final ApiUsageCounter usage;
     private final RestClient client;
@@ -78,8 +91,22 @@ public class GeminiAssistantLlm implements AssistantLlm {
     private final int requestsPerMinute;
     private final long slotWaitMs;
     private final long failurePauseMs;
-    /** {@link #nowMs()} of the last failure of the service; null while there has been none. */
-    private volatile Long serviceFailedAtMs;
+    private final long overloadPauseMs;
+    private final long retryDelayMs;
+
+    /** One model the client may ask, and the pause after its last failure. */
+    private static final class Lane {
+
+        final String model;
+        /** {@link #nowMs()} of the last failure of the service for this model; null while there has been none. */
+        volatile Long failedAtMs;
+        /** How long this model is not asked after that failure. */
+        volatile long pauseMs;
+
+        Lane(String model) {
+            this.model = model;
+        }
+    }
 
     /**
      * @param baseUrl e.g. https://generativelanguage.googleapis.com
@@ -87,11 +114,26 @@ public class GeminiAssistantLlm implements AssistantLlm {
      */
     public GeminiAssistantLlm(String apiKey, String model, String baseUrl, int requestsPerMinute, ObjectMapper json,
                               ApiUsageCounter usage) {
-        this(apiKey, model, baseUrl, requestsPerMinute, json, usage, SLOT_WAIT, FAILURE_PAUSE, READ_TIMEOUT);
+        this(apiKey, model, List.of(), baseUrl, requestsPerMinute, json, usage);
+    }
+
+    /** @param fallbackModels asked in this order when the model before is overloaded or out of its quota */
+    public GeminiAssistantLlm(String apiKey, String model, List<String> fallbackModels, String baseUrl,
+                              int requestsPerMinute, ObjectMapper json, ApiUsageCounter usage) {
+        this(apiKey, model, fallbackModels, baseUrl, requestsPerMinute, json, usage, SLOT_WAIT, FAILURE_PAUSE,
+                READ_TIMEOUT, RETRY_DELAY);
     }
 
     GeminiAssistantLlm(String apiKey, String model, String baseUrl, int requestsPerMinute, ObjectMapper json,
-                       ApiUsageCounter usage, Duration slotWait, Duration failurePause, Duration readTimeout) {
+                       ApiUsageCounter usage, Duration slotWait, Duration failurePause, Duration readTimeout,
+                       Duration retryDelay) {
+        this(apiKey, model, List.of(), baseUrl, requestsPerMinute, json, usage, slotWait, failurePause, readTimeout,
+                retryDelay);
+    }
+
+    GeminiAssistantLlm(String apiKey, String model, List<String> fallbackModels, String baseUrl, int requestsPerMinute,
+                       ObjectMapper json, ApiUsageCounter usage, Duration slotWait, Duration failurePause,
+                       Duration readTimeout, Duration retryDelay) {
         if (apiKey == null || apiKey.isBlank()) {
             throw new IllegalArgumentException("Gemini API key is empty");
         }
@@ -103,7 +145,14 @@ public class GeminiAssistantLlm implements AssistantLlm {
                     "app.assistant.gemini.requests-per-minute must be at least 1, was " + requestsPerMinute);
         }
         this.apiKey = apiKey.strip();
-        this.model = model.strip();
+        Set<String> models = new LinkedHashSet<>();
+        models.add(model.strip());
+        for (String fallback : fallbackModels == null ? List.<String>of() : fallbackModels) {
+            if (fallback != null && !fallback.isBlank()) {
+                models.add(fallback.strip());
+            }
+        }
+        this.lanes = models.stream().map(Lane::new).toList();
         this.json = json;
         this.usage = usage;
         String base = baseUrl.strip().replaceFirst("/+$", "");
@@ -114,6 +163,8 @@ public class GeminiAssistantLlm implements AssistantLlm {
         this.pacer = new Pacer(requestsPerMinute);
         this.slotWaitMs = slotWait.toMillis();
         this.failurePauseMs = failurePause.toMillis();
+        this.overloadPauseMs = Math.min(failurePauseMs, OVERLOAD_PAUSE.toMillis());
+        this.retryDelayMs = retryDelay.toMillis();
     }
 
     @Override
@@ -123,7 +174,12 @@ public class GeminiAssistantLlm implements AssistantLlm {
 
     @Override
     public String model() {
-        return model;
+        return lanes.get(0).model;
+    }
+
+    /** The models asked when the one before is overloaded, in order (none by default). */
+    public List<String> fallbackModels() {
+        return lanes.subList(1, lanes.size()).stream().map(lane -> lane.model).toList();
     }
 
     @Override
@@ -134,29 +190,87 @@ public class GeminiAssistantLlm implements AssistantLlm {
         } catch (JsonProcessingException e) {
             throw failure(LlmException.Kind.ERROR, "could not write the request", false);
         }
-        String notNow = mayStart();
+        Lane lane = openLane(0);
+        String notNow = lane == null ? pausedAfterFailure(lanes.get(0)) : mayStart(lane);
         if (notNow != null) {
             log.info("Assistant model request not sent: {}", notNow);
             throw failure(LlmException.Kind.BUSY, notNow, false);
         }
         long started = System.nanoTime();
-        byte[] answer;
-        try {
-            answer = client.post().uri("/v1beta/models/{model}:generateContent", model)
-                    .header(KEY_HEADER, apiKey)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(payload)
-                    .retrieve()
-                    .body(byte[].class);
-        } catch (RestClientResponseException e) {
-            throw httpFailure(e);
-        } catch (RestClientException e) {
-            throw networkFailure(e);
-        } finally {
-            count(request.usageService());
+        byte[] answer = null;
+        boolean retried = false;
+        while (answer == null) {
+            try {
+                answer = client.post().uri("/v1beta/models/{model}:generateContent", lane.model)
+                        .header(KEY_HEADER, apiKey)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(payload)
+                        .retrieve()
+                        .body(byte[].class);
+                if (answer == null) {
+                    answer = new byte[0];
+                }
+            } catch (RestClientResponseException e) {
+                int status = e.getStatusCode().value();
+                if (overloaded(status) || status == 429) {
+                    Lane next = openLane(lanes.indexOf(lane) + 1);
+                    if (next != null) {
+                        LlmException failed = httpFailure(e, lane);
+                        log.info("Assistant model {} unavailable (HTTP {}), asking {} instead", lane.model, status,
+                                next.model);
+                        String again = mayStart(next);
+                        if (again != null) {
+                            throw failure(LlmException.Kind.BUSY, failed.getMessage() + "; " + again, true);
+                        }
+                        lane = next;
+                        continue;
+                    }
+                    if (overloaded(status) && !retried) {
+                        retried = true;
+                        log.info("Assistant model {} overloaded (HTTP {}), asked once more in {} ms", lane.model,
+                                status, retryDelayMs);
+                        String again = retryStart(lane);
+                        if (again != null) {
+                            throw failure(LlmException.Kind.BUSY, "HTTP " + status + "; " + again, true);
+                        }
+                        continue;
+                    }
+                }
+                throw httpFailure(e, lane);
+            } catch (RestClientException e) {
+                throw networkFailure(e, lane);
+            } finally {
+                count(request.usageService());
+            }
         }
         long latencyMs = (System.nanoTime() - started) / 1_000_000;
-        return answer(answer, latencyMs);
+        return answer(answer, lane.model, latencyMs);
+    }
+
+    /** The first model from {@code from} on that is not resting after a failure; null when there is none. */
+    private Lane openLane(int from) {
+        for (int i = from; i < lanes.size(); i++) {
+            if (pausedAfterFailure(lanes.get(i)) == null) {
+                return lanes.get(i);
+            }
+        }
+        return null;
+    }
+
+    /** HTTP 500, 502, 503, 504: the model is overloaded or restarting, usually for seconds only. */
+    private static boolean overloaded(int status) {
+        return status == 500 || status == 502 || status == 503 || status == 504;
+    }
+
+    /** Waits {@link #RETRY_DELAY}, then reserves a request in the budget; null when it may go, otherwise why not. */
+    private String retryStart(Lane lane) {
+        try {
+            Thread.sleep(retryDelayMs);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return "interrupted while waiting to ask again";
+        }
+        return mayStart(lane);
     }
 
     // ---------------------------------------------------------------- request and answer
@@ -194,7 +308,7 @@ public class GeminiAssistantLlm implements AssistantLlm {
         return body;
     }
 
-    private LlmAnswer answer(byte[] body, long latencyMs) {
+    private LlmAnswer answer(byte[] body, String model, long latencyMs) {
         JsonNode response = parse(body);
         String version = text(response.path("modelVersion"));
         String usedModel = version == null ? model : cut(version, 100);
@@ -276,7 +390,7 @@ public class GeminiAssistantLlm implements AssistantLlm {
     // ---------------------------------------------------------------- failures
 
     /** Google's error JSON ({@code error.status}, {@code error.message}, API_KEY_INVALID), or the body itself. */
-    private LlmException httpFailure(RestClientResponseException e) {
+    private LlmException httpFailure(RestClientResponseException e, Lane lane) {
         int status = e.getStatusCode().value();
         String body = e.getResponseBodyAsString(StandardCharsets.UTF_8);
         String googleStatus = null;
@@ -301,36 +415,38 @@ public class GeminiAssistantLlm implements AssistantLlm {
         boolean severe = status == 403 || status == 404 || keyInvalid
                 || status == 400 && "FAILED_PRECONDITION".equals(googleStatus);
         if (severe) {
-            serviceFailedAtMs = nowMs();
-            log.error("Assistant model request failed, check the key, the model and the Google project: {}", what);
+            pause(lane, failurePauseMs);
+            log.error("Assistant model {} request failed, check the key, the model and the Google project: {}",
+                    lane.model, what);
             return failure(LlmException.Kind.ERROR, what, true);
         }
         if (status == 429 || status >= 500) {
-            serviceFailedAtMs = nowMs();
-            log.warn("Assistant model request failed (paused {} s): {}", failurePauseMs / 1000, what);
+            long pause = overloaded(status) ? overloadPauseMs : failurePauseMs;
+            pause(lane, pause);
+            log.warn("Assistant model {} request failed (paused {} s): {}", lane.model, pause / 1000, what);
             return failure(LlmException.Kind.BUSY, what, true);
         }
-        log.warn("Assistant model request refused: {}", what);
+        log.warn("Assistant model {} request refused: {}", lane.model, what);
         return failure(LlmException.Kind.ERROR, what, true);
     }
 
     /** No answer at all (connection refused or reset, timeout, DNS): a failure of the service. */
-    private LlmException networkFailure(RestClientException e) {
+    private LlmException networkFailure(RestClientException e, Lane lane) {
         Throwable root = e;
         while (root.getCause() != null) {
             root = root.getCause();
         }
-        serviceFailedAtMs = nowMs();
+        pause(lane, failurePauseMs);
         String what = root.getClass().getSimpleName() + ": " + cut(scrub(String.valueOf(root.getMessage())), 300);
-        log.warn("Assistant model unreachable (paused {} s): {}", failurePauseMs / 1000, what);
+        log.warn("Assistant model {} unreachable (paused {} s): {}", lane.model, failurePauseMs / 1000, what);
         return failure(LlmException.Kind.BUSY, what, true);
     }
 
     // ---------------------------------------------------------------- pacing and pause after failures
 
     /** Null when the request may start now (its start reserved, after waiting for its turn), otherwise why not. */
-    private String mayStart() {
-        String paused = pausedAfterFailure();
+    private String mayStart(Lane lane) {
+        String paused = pausedAfterFailure(lane);
         if (paused != null) {
             return paused;
         }
@@ -346,19 +462,26 @@ public class GeminiAssistantLlm implements AssistantLlm {
                 return "interrupted while waiting for a free request";
             }
         }
-        return pausedAfterFailure();
+        return pausedAfterFailure(lane);
     }
 
-    private String pausedAfterFailure() {
-        Long failedAt = serviceFailedAtMs;
+    private String pausedAfterFailure(Lane lane) {
+        Long failedAt = lane.failedAtMs;
         if (failedAt == null) {
             return null;
         }
         long ago = nowMs() - failedAt;
-        if (ago >= failurePauseMs) {
+        long pause = lane.pauseMs;
+        if (ago >= pause) {
             return null;
         }
-        return "Gemini failed " + ago + " ms ago; not asked again before " + (failurePauseMs - ago) + " ms from now";
+        return "Gemini failed " + ago + " ms ago; not asked again before " + (pause - ago) + " ms from now";
+    }
+
+    /** Starts the pause after a failure of the service: this model is not asked for {@code ms}. */
+    private static void pause(Lane lane, long ms) {
+        lane.pauseMs = ms;
+        lane.failedAtMs = nowMs();
     }
 
     private static long nowMs() {

@@ -129,7 +129,8 @@ class KnowledgeSearchEngineTest {
     void reciprocalRankFusionAddsBothRanksAndBreaksTiesByKeywordRank() {
         float[] garbage = {1, 0, 0, 0};
         float[] emergency = {0, 0, 0, 1};
-        // Only the FAQ entry has a vector: "đổ rác" finds passage 2 by its words and passage 4 by the vector
+        // Only the FAQ entry has a vector: "đổ rác" finds passage 2 by its words and passage 4 by the vector.
+        // Passage 2 has no vector, so its keyword rank stands in for the vector rank
         KnowledgeSearchEngine engine = KnowledgeSearchEngine.build(knowledge(null, null, null, emergency), "m@4");
         KnowledgeSearchEngine.Outcome outcome = engine.search("đổ rác", emergency, 5, SETTINGS);
         assertThat(outcome.mode()).isEqualTo("HYBRID");
@@ -140,7 +141,7 @@ class KnowledgeSearchEngineTest {
         assertThat(words.vectorRank()).isNull();
         assertThat(vector.vectorRank()).isEqualTo(1);
         assertThat(vector.keywordRank()).isNull();
-        assertThat(words.score()).isCloseTo(1.0 / 61, within(1e-12));
+        assertThat(words.score()).isCloseTo(2.0 / 61, within(1e-12));
         assertThat(vector.score()).isCloseTo(1.0 / 61, within(1e-12));
         assertThat(vector.cosine()).isCloseTo(1.0, within(1e-6));
         // The vector alone (cosine 1 ≥ 0.7) makes the answer confident
@@ -153,6 +154,25 @@ class KnowledgeSearchEngineTest {
         assertThat(fused.hits().get(0).score()).isCloseTo(2.0 / 61, within(1e-12));
         assertThat(fused.hits().get(1).score()).isCloseTo(1.0 / 62, within(1e-12));
         assertThat(fused.hits().get(1).cosine()).isCloseTo(0.0, within(1e-6));
+
+        // Without a query vector nothing stands in: keyword ranks only
+        KnowledgeSearchEngine.Outcome words2 = engine.search("đổ rác", (float[]) null, 5, SETTINGS);
+        assertThat(words2.mode()).isEqualTo("KEYWORD");
+        assertThat(words2.hits().get(0).score()).isCloseTo(1.0 / 61, within(1e-12));
+    }
+
+    @Test
+    void aPassageWaitingForItsVectorIsNotPushedDownByPassagesFoundBothWays() {
+        // Passage 1 (the lost card) has no vector yet; the bank passage mentions the card too and has a vector
+        // close to the question: before, its two ranks beat the lost card's single keyword rank
+        float[] question = {0, 1, 0, 0};
+        KnowledgeSearchEngine engine = KnowledgeSearchEngine.build(
+                knowledge(null, new float[]{1, 0, 0, 0}, new float[]{0, 1, 0, 0}, new float[]{0, 0, 0, 1}), "m@4");
+        KnowledgeSearchEngine.Outcome outcome = engine.search("mất thẻ cư trú", question, 5, SETTINGS);
+        assertThat(outcome.mode()).isEqualTo("HYBRID");
+        assertThat(top(outcome)).isEqualTo(1);
+        assertThat(outcome.hits().get(0).vectorRank()).isNull();
+        assertThat(outcome.confident()).isTrue();
     }
 
     @Test
@@ -229,6 +249,91 @@ class KnowledgeSearchEngineTest {
         for (String query : List.of("mất thẻ cư trú", "gọi cấp cứu số mấy", "đổ rác ngày nào")) {
             assertThat(engine.search(query, dev, 5, settings).confident()).as(query).isTrue();
         }
+    }
+
+    @Test
+    void aWordTypedWithAccentsIsNotTheSameLettersWithOtherAccents() {
+        List<Passage> list = new ArrayList<>(knowledge());
+        list.add(passage(7, 7, "FAQ", "Mua SIM ở đâu?", "Mua SIM ở đâu?",
+                "Mua SIM ở cửa hàng điện thoại hoặc qua mạng.", null));
+        list.add(passage(8, 8, "GUIDE", "Lãnh sự quán", "Liên hệ", "Lãnh sự quán Việt Nam tại Osaka.", null));
+        KnowledgeSearchEngine engine = KnowledgeSearchEngine.build(list, null);
+        // "mưa" (rain) is not "mua" (buy), "lạnh" (cold) not "Lãnh sự quán", "đau" not "đâu"
+        for (String query : List.of("mưa", "trời lạnh quá", "đau bụng")) {
+            KnowledgeSearchEngine.Outcome outcome = engine.search(query, (float[]) null, 5, SETTINGS);
+            assertThat(outcome.confident()).as(query).isFalse();
+            assertThat(outcome.bestCoverage()).as(query).isLessThan(0.6);
+        }
+        // Typed with the right accents, or without any (any accents match then)
+        for (String query : List.of("mua SIM", "mua sim o dau", "Mua SIM ở đâu?", "lãnh sự quán")) {
+            KnowledgeSearchEngine.Outcome outcome = engine.search(query, (float[]) null, 5, SETTINGS);
+            assertThat(outcome.confident()).as(query).isTrue();
+        }
+        assertThat(top(engine.search("mua", (float[]) null, 5, SETTINGS))).isEqualTo(7);
+        // hóa = hoá: the tone mark's place does not count
+        assertThat(KnowledgeText.accentKey("hóa")).isEqualTo(KnowledgeText.accentKey("hoá"));
+    }
+
+    @Test
+    void aOneWordQuestionIsConfidentOnlyWhenAPassageIsAboutIt() {
+        KnowledgeSearchEngine engine = KnowledgeSearchEngine.build(knowledge(), null);
+        // "rác" is the subject of passage 2 (title); "khu" is only a word of its text ("khu phố")
+        assertThat(engine.search("rác", (float[]) null, 5, SETTINGS).confident()).isTrue();
+        assertThat(engine.search("Rác", (float[]) null, 5, SETTINGS).confident()).isTrue();
+        KnowledgeSearchEngine.Outcome inText = engine.search("khu", (float[]) null, 5, SETTINGS);
+        assertThat(inText.hits()).isNotEmpty();
+        assertThat(inText.confident()).isFalse();
+        // "thẻ" is a word of a subject through its accents ("the" without them is a question word: "thế")
+        assertThat(engine.search("thẻ", (float[]) null, 5, SETTINGS).confident()).isTrue();
+        assertThat(engine.search("the", (float[]) null, 5, SETTINGS).confident()).isFalse();
+    }
+
+    @Test
+    void aCloseQuestionIsPlausibleButNotConfident() {
+        float[] passport = {1, 0, 0, 0};
+        float[] other = {0, 0, 1, 0};
+        List<Passage> list = new ArrayList<>(knowledge(other, other, other, other, other, other));
+        list.add(passage(7, 7, "GUIDE", "Hộ chiếu", "Khi bị mất",
+                "Khi mất hộ chiếu hãy báo cảnh sát rồi đến Đại sứ quán.", passport));
+        KnowledgeSearchEngine engine = KnowledgeSearchEngine.build(list, "m@4");
+        // Half the question's words ("visa" and "ga" are in no passage): coverage between 0.4 and 0.6
+        String question = "mất hộ chiếu visa ở ga";
+        KnowledgeSearchEngine.Outcome close = engine.search(question, unit(0.67), 5, SETTINGS);
+        assertThat(top(close)).isEqualTo(7);
+        assertThat(close.bestCoverage()).isBetween(0.4, 0.6);
+        assertThat(close.confident()).isFalse();
+        assertThat(close.plausible()).isTrue();
+        // Too far: neither
+        KnowledgeSearchEngine.Outcome far = engine.search(question, unit(0.5), 5, SETTINGS);
+        assertThat(far.confident()).isFalse();
+        assertThat(far.plausible()).isFalse();
+        // Near enough: confident, so plausible too
+        KnowledgeSearchEngine.Outcome near = engine.search(question, unit(0.75), 5, SETTINGS);
+        assertThat(near.confident()).isTrue();
+        assertThat(near.plausible()).isTrue();
+        // Without the vector search there is no plausible band
+        assertThat(engine.search(question, (float[]) null, 5, SETTINGS).plausible()).isFalse();
+    }
+
+    /** A unit vector whose cosine with {1, 0, 0, 0} is {@code cos} and with {0, 0, 1, 0} is 0. */
+    private static float[] unit(double cos) {
+        return new float[]{(float) cos, (float) Math.sqrt(1 - cos * cos), 0, 0};
+    }
+
+    @Test
+    void slangAndEnglishWordsAreSearchedWithTheKnowledgeBaseWords() {
+        KnowledgeSearchEngine engine = KnowledgeSearchEngine.build(knowledge(), null);
+        assertThat(engine.withAliases("garbage day")).isEqualTo("rác day");
+        KnowledgeSearchEngine.Outcome garbage = engine.search("garbage", (float[]) null, 5, SETTINGS);
+        assertThat(top(garbage)).isEqualTo(2);
+        assertThat(garbage.confident()).isTrue();
+        assertThat(top(engine.search("zairyu card", (float[]) null, 5, SETTINGS))).isEqualTo(1);
+        assertThat(engine.search("bank", (float[]) null, 5, SETTINGS).confident()).isTrue();
+        // A word the knowledge base holds itself is searched as typed
+        List<Passage> list = new ArrayList<>(knowledge());
+        list.add(passage(7, 7, "GUIDE", "Làm baito", "Tìm việc", "Tìm baito ở konbini gần nhà.", null));
+        assertThat(KnowledgeSearchEngine.build(list, null).withAliases("baito ở đâu")).isEqualTo("baito ở đâu");
+        assertThat(engine.withAliases("baito ở đâu")).isEqualTo("làm thêm ở đâu");
     }
 
     @Test

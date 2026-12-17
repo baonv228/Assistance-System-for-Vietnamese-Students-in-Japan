@@ -95,12 +95,33 @@ class FollowUpSearchTest {
             return this;
         }
 
+        /** Sure or not, but no passage holds a word of the subject of the question asked. */
+        FakeSearch elsewhere(String text, boolean sure, String... documents) {
+            results.put(text, new Found(sure, List.of(documents), false));
+            return this;
+        }
+
         Choice<Found> run(String question, String previous) {
             return FollowUpSearch.search(question, previous, text -> {
                 asked.add(text);
                 return results.getOrDefault(text, new Found(false, List.of()));
             }, found -> found);
         }
+    }
+
+    @Test
+    void aShortQuestionIsNotJoinedWhenTheJoinedPassagesAreOnlyAboutThePreviousOne() {
+        // "đau" after a question on visa: joined, sure on the visa guide, but none of its passages holds "đau"
+        String visa = "Gia hạn visa cần gì?";
+        FakeSearch search = new FakeSearch()
+                .on("đau", false, "G24")
+                .elsewhere(visa + "\nđau", true, "G34", "G34", "G44");
+        Choice<Found> choice = search.run("đau", visa);
+        assertThat(choice.joined()).isFalse();
+        assertThat(choice.query()).isEqualTo("đau");
+        // The same joined search holding the asked word is kept
+        search.on(visa + "\nđau", true, "G34", "G34", "G44");
+        assertThat(search.run("đau", visa).joined()).isTrue();
     }
 
     @Test

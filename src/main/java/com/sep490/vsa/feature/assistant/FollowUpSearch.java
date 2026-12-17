@@ -24,7 +24,9 @@ import java.util.regex.Pattern;
  *       visa guide). When the joined search is not sure, the question alone.</li>
  *   <li>Any other question is searched alone first, as before: only a short one (at most {@value #SHORT_WORDS} words,
  *       {@link Kind#SHORT}) that finds nothing sure is searched again together with the previous question, kept when
- *       that is sure. So a new topic is never pushed out by an earlier one ("Gia hạn visa cần chuẩn bị gì?" right
+ *       that is sure and its passages hold one of the short question's own words of a subject ({@link Found#holdsAsked}:
+ *       "phí bao nhiêu?" after a question about renewing a visa; not "đau" after "visa", whose joined search is sure of
+ *       the visa only). So a new topic is never pushed out by an earlier one ("Gia hạn visa cần chuẩn bị gì?" right
  *       after "Cách phân loại rác ở Nhật?" is searched alone).</li>
  *   <li>The question alone is searched without its opening follow-up words ({@link #withoutOpener}: "Còn gia hạn
  *       visa thì sao?" → "gia hạn visa thì sao?"), which say nothing about the subject but weigh on the keyword
@@ -74,13 +76,20 @@ public final class FollowUpSearch {
     /**
      * One search as this rule reads it.
      *
-     * @param sure      the search found passages good enough to answer from
-     * @param documents the document of each passage, best first (any key that tells documents apart)
+     * @param sure       the search found passages good enough to answer from
+     * @param documents  the document of each passage, best first (any key that tells documents apart)
+     * @param holdsAsked the passages hold at least one word of a subject of the question asked (not of the previous
+     *                   one), or that question has none ("ở đâu?")
      */
-    public record Found(boolean sure, List<String> documents) {
+    public record Found(boolean sure, List<String> documents, boolean holdsAsked) {
 
         public Found {
             documents = documents == null ? List.of() : List.copyOf(documents);
+        }
+
+        /** A search whose passages are taken to hold the question's words. */
+        public Found(boolean sure, List<String> documents) {
+            this(sure, documents, true);
         }
     }
 
@@ -175,7 +184,9 @@ public final class FollowUpSearch {
             return new Choice<>(alone, own, false);
         }
         R together = search.apply(joined);
-        return read.apply(together).sure() ? new Choice<>(joined, together, true) : new Choice<>(alone, own, false);
+        Found found = read.apply(together);
+        return found.sure() && found.holdsAsked() ? new Choice<>(joined, together, true)
+                : new Choice<>(alone, own, false);
     }
 
     /**

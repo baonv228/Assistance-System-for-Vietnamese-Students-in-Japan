@@ -18,7 +18,8 @@ const TABS = [
     ["fest", "Sự kiện", "celebration", "/events", false, 5],
     ["blog", "Blog", "forum", "/blog", true, 7],
     ["qa", "Hỏi-Đáp", "contact_support", "/qa", true, 6],
-    ["guide", "Cẩm nang", "menu_book", "/guides", false, 4]
+    ["guide", "Cẩm nang", "menu_book", "/guides", false, 4],
+    ["work", "Sổ làm thêm", "schedule", "/work", false, 0]
     // "Câu hỏi thường gặp" (FAQ) is a tab of Hỏi-Đáp (/qa?tab=faq)
     // "Trợ lý Senpai" is the round button in the bottom right corner (assistantButton), not a link of the bar
 ];

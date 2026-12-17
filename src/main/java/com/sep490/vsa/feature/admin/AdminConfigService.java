@@ -143,6 +143,13 @@ public class AdminConfigService {
                 "Cuộc trò chuyện không có tin mới quá số ngày này thì bị xóa hẳn",
                 1, 365));
 
+        // Nhóm: Sổ làm thêm (feature/work): read on every request
+        SETTING_METADATA.put("work_warn_minutes", SettingMeta.applied(
+                "Mức nhắc sắp đạt giới hạn 7 ngày (phút)", "Sổ làm thêm",
+                "Sổ làm thêm nhắc thành viên sắp đạt giới hạn 28 giờ khi tổng giờ của 7 ngày đạt từ số phút này trở"
+                        + " lên (1440 = 24 giờ)",
+                60, 1679));
+
         // Nhóm: Quản trị & Bảo mật
         SETTING_METADATA.put("max_moderators", SettingMeta.applied(
                 "Số lượng Moderator tối đa", "Quản trị & Bảo mật",

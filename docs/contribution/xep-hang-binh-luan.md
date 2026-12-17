@@ -20,7 +20,8 @@ Nhóm đã duyệt báo cáo ngày 11/12/2026. Quyết định ở mục 15:
 - C4: số lượt hữu ích chỉ tính khi bình luận đã đủ `rating_min_count` lượt đánh giá (G2, mặc định 3).
 - C5: phản hồi ở mọi tầng giữ cũ trước.
 - C6: bỏ quyền lợi "Câu trả lời trong Hỏi đáp được hiện trước" của Senpai tin cậy, không thêm quyền lợi mới.
-- C7: chưa làm chế độ sắp xếp trên giao diện.
+- C7: chưa làm chế độ sắp xếp trên giao diện. **Cập nhật 11/12/2026:** người dùng yêu cầu làm như Facebook, đã làm
+  "Phù hợp nhất" (mặc định) / "Mới nhất" theo mục 7.5 (xem cuối danh sách "Đã làm").
 - C8: chưa thêm quy tắc tuổi tài khoản.
 - C9: báo cáo này thay đề xuất cũ "≥ 4,0 → Senpai → cũ nhất".
 
@@ -37,6 +38,11 @@ xem thấy cùng một thứ tự.
   `ra-soat-danh-gia-cong-dong.md` đã ghi chú thay đổi.
 - Test: `CommentOrderTest` (unit), `CommentOrderFlowTest` (MockMvc, database riêng).
 - Không đổi database, không migration. Hình dạng JSON giữ nguyên, chỉ đổi thứ tự.
+- Chế độ sắp xếp trên trang (11/12/2026): nút "Phù hợp nhất ▾" / "Mới nhất ▾" phía trên danh sách khi có từ 2 bình
+  luận (câu trả lời) gốc, `lib/comment-order.js`. "Phù hợp nhất" vẽ đúng thứ tự server; "Mới nhất" sắp cấp gốc ở trình
+  duyệt theo thời gian giảm dần rồi id giảm dần, câu hay nhất vẫn ghim đầu (BR-CR-11), phản hồi giữ cũ trước. Lựa chọn
+  giữ nguyên qua mọi lần vẽ lại trong lúc mở trang, tải lại trang thì về "Phù hợp nhất". Không thêm tham số API.
+  Test Node `src/test/js/comment-order.test.mjs`.
 
 Chưa làm:
 
@@ -524,7 +530,8 @@ tin cậy' come first among answers that the community rated equally helpful"*. 
   của phản hồi. `CommentTree` dùng lớp này. Không có nơi nào khác sắp xếp bình luận.
 - **Ý nghĩa của các mức sao nằm ở `Ratings`:** thêm hằng `HELPFUL_FROM = 4` cạnh `HIGH_FROM` và `LOW_UNDER`, và hàm
   `helpfulForOrder`. Nghĩa của sao được định nghĩa một lần, dùng chung cho mọi nơi.
-- **Frontend và ứng dụng di động:** vẽ theo thứ tự server trả về, không tự sắp lại.
+- **Frontend và ứng dụng di động:** vẽ theo thứ tự server trả về, không tự sắp lại. Ngoại lệ duy nhất là chế độ
+  "Mới nhất" người đọc tự chọn trên trang web (`lib/comment-order.js`, 11/12/2026), chỉ sắp theo thời gian.
 
 ### 8.2 Thay đổi theo file
 
@@ -795,7 +802,7 @@ Mọi lượt chấm có trọng số 1 (`COUNT` / `SUM` trên từng dòng). Kh
 | C4 | Số lượt hữu ích tính từ 1 lượt hay từ `rating_min_count` lượt? | **Từ `rating_min_count`** (G2) |
 | C5 | Phản hồi có xếp theo hữu ích không? | **Không**, giữ cũ trước |
 | C6 | Quyền lợi của Senpai tin cậy sau khi bỏ "câu trả lời hiện trước"; sửa mục perks của SRS cho khớp code | Bỏ dòng đó, không thêm quyền lợi mới. Sửa luôn hai dòng "Bài nổi bật" đang sai |
-| C7 | Có làm chế độ sắp xếp trên giao diện không? | **Chưa.** Khi có chuỗi trên khoảng 10 bình luận gốc thì làm "Mới nhất" ở frontend |
+| C7 | Có làm chế độ sắp xếp trên giao diện không? | **Chưa.** Khi có chuỗi trên khoảng 10 bình luận gốc thì làm "Mới nhất" ở frontend. *Đã làm ngày 11/12/2026 theo yêu cầu người dùng.* |
 | C8 | Có chỉ tính lượt chấm của tài khoản từ 7 ngày tuổi không? | **Chưa.** Lúc mới ra mắt, mọi tài khoản đều mới |
 | C9 | Có thay đề xuất cũ "≥ 4,0 → Senpai → cũ nhất" (`danh-gia-bai-viet-va-binh-luan.md:282`) không? | **Có**, báo cáo này thay đề xuất đó |
 | C10 | Có hiện huy hiệu "Người mới" cạnh nội dung không? | Theo C1 của `ghi-nhan-dong-gop.md`: **không**, để giảm reputation bias |

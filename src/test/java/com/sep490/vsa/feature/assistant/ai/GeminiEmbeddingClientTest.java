@@ -241,18 +241,18 @@ class GeminiEmbeddingClientTest {
     void theApplicationDoesNotStartWithDimensionsLuceneCannotIndex() {
         EmbeddingConfig config = new EmbeddingConfig();
         // Both branches: with a key (Gemini) and without (the offline stand-in uses the same setting)
-        assertThatThrownBy(() -> config.embeddingClient(KEY, MODEL, base, 1536, 20, json, ApiUsageCounter.NONE))
+        assertThatThrownBy(() -> config.embeddingClient(KEY, MODEL, base, 1536, 20, 90, json, ApiUsageCounter.NONE))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("app.assistant.gemini.embedding-dimensions must be within 8–1024");
-        assertThatThrownBy(() -> config.embeddingClient("", MODEL, base, 3072, 20, json, ApiUsageCounter.NONE))
+        assertThatThrownBy(() -> config.embeddingClient("", MODEL, base, 3072, 20, 90, json, ApiUsageCounter.NONE))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("was 3072");
-        assertThatThrownBy(() -> config.embeddingClient("", MODEL, base, 4, 20, json, ApiUsageCounter.NONE))
+        assertThatThrownBy(() -> config.embeddingClient("", MODEL, base, 4, 20, 90, json, ApiUsageCounter.NONE))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThat(config.embeddingClient("", MODEL, base, 1024, 20, json, ApiUsageCounter.NONE))
+        assertThat(config.embeddingClient("", MODEL, base, 1024, 20, 90, json, ApiUsageCounter.NONE))
                 .isInstanceOf(DevEmbeddingClient.class)
                 .extracting(EmbeddingClient::dimensions).isEqualTo(1024);
-        assertThat(config.embeddingClient(KEY, MODEL, base, 768, 20, json, ApiUsageCounter.NONE))
+        assertThat(config.embeddingClient(KEY, MODEL, base, 768, 20, 90, json, ApiUsageCounter.NONE))
                 .isInstanceOf(GeminiEmbeddingClient.class)
                 .extracting(EmbeddingClient::model).isEqualTo("gemini-embedding-001@768");
     }
@@ -467,6 +467,46 @@ class GeminiEmbeddingClientTest {
         assertThat(documents.kind()).isEqualTo(LlmException.Kind.BUSY);
         assertThat(requests).hasSize(1);
         assertThat(counted).hasSize(1);
+    }
+
+    @Test
+    void everyTextOfABatchCountsInTheBudgetOfTexts() {
+        GeminiEmbeddingClient client = new GeminiEmbeddingClient(KEY, MODEL, base, DIMS, 20, 60, json, counted::add,
+                Duration.ofMillis(200), Duration.ofMillis(200), Duration.ofSeconds(30));
+        assertThat(client.embedDocuments(numbered(40))).hasSize(40);
+        // Passages use 80 % of the 60 texts: 40 + 9 would pass 48 in the minute, not sent
+        LlmException batch = catchThrowableOfType(() -> client.embedDocuments(numbered(9)), LlmException.class);
+        assertThat(batch.kind()).isEqualTo(LlmException.Kind.BUSY);
+        assertThat(batch.getMessage()).contains("9 texts");
+        assertThat(client.embedDocuments(numbered(8))).hasSize(8);
+        // The rest stays for questions: 12 more, then none
+        for (int i = 0; i < 12; i++) {
+            assertThat(client.embedQuery("thẻ cư trú " + i)).hasSize(DIMS);
+        }
+        LlmException query = catchThrowableOfType(() -> client.embedQuery("thẻ cư trú"), LlmException.class);
+        assertThat(query.kind()).isEqualTo(LlmException.Kind.BUSY);
+        assertThat(requests).hasSize(14);
+        assertThatThrownBy(() -> new GeminiEmbeddingClient(KEY, MODEL, base, DIMS, 20, -1, json, counted::add))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("embed-texts-per-minute");
+    }
+
+    @Test
+    void thePacerReservesTheTextsOfABatchTogether() {
+        GeminiEmbeddingClient.Pacer pacer = new GeminiEmbeddingClient.Pacer(5);
+        assertThat(pacer.reserve(0, 0, 3, 5)).isZero();
+        // 3 + 3 > 5: the first start must be a minute old
+        assertThat(pacer.reserve(10, 1_000, 3, 5)).isEqualTo(-1);
+        assertThat(pacer.reserve(10, 60_000, 3, 5)).isEqualTo(59_990);
+        // A single start fits beside them only after the second of the first three is a minute old
+        assertThat(pacer.reserve(20, 120_000, 1, 5)).isEqualTo(59_980);
+        // More than the budget is reserved as the whole budget
+        assertThat(pacer.reserve(200_000, 0, 9, 5)).isZero();
+
+        // A smaller limit leaves room for the others
+        GeminiEmbeddingClient.Pacer shared = new GeminiEmbeddingClient.Pacer(5);
+        assertThat(shared.reserve(0, 0, 4, 4)).isZero();
+        assertThat(shared.reserve(0, 0, 1, 4)).isEqualTo(-1);
+        assertThat(shared.reserve(0, 0, 1, 5)).isZero();
     }
 
     @Test

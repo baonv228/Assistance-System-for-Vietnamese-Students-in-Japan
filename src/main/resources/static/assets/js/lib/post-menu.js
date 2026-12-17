@@ -4,7 +4,9 @@
 // The open menu is one element added to <body> (a card clips what overflows it), placed under its button and kept
 // inside the screen; it opens upwards when there is no room below (the phone tab bar counted). Keyboard as a menu
 // button: the first item takes the focus, ↑ ↓ Home End move, Escape and Tab close it and give the focus back to "…".
-// Also the report dialog of the cards (the post page keeps its own, shared with the comments). Styles: blog.css.
+// The opening, placing and keys are shared with the menu "Phù hợp nhất / Mới nhất" of the comments (`openMenu`,
+// lib/comment-order.js). Also the report dialog of the cards (the post page keeps its own, shared with the comments).
+// Styles: blog.css.
 import { esc, ic, loginUrl } from "./ui.js";
 
 const NO_RIGHT = "Tài khoản của bạn không thực hiện được thao tác này.";
@@ -69,14 +71,29 @@ export function closePostMenu({ focus = false } = {}) {
  * and the focus is back on "…", so a dialog opened by it gives the focus back there too. Links (a guest's) just go.
  */
 export function openPostMenu(button, items, word, onPick) {
+    if (!items.length) {
+        closePostMenu();
+        return;
+    }
+    openMenu(button, postMenuHtml(items, word), onPick);
+}
+
+/**
+ * Opens a menu under `button`, or closes it when it is the one open (pressing its button again). `html` = one `.pmenu`
+ * element (id "pmenu") whose choices are `.pmenu-item`, each naming itself in `data-pmenu`; `onPick(value)` as in
+ * {@link openPostMenu}. Shared by the "…" menu and the order of the comments (lib/comment-order.js); one menu is open at
+ * a time and {@link closePostMenu} closes either. `align` "end": right edges lined up (the "…" at the right of a post),
+ * "start": left edges lined up. The focus goes to the checked choice (`aria-checked="true"`), else to the first one.
+ */
+export function openMenu(button, html, onPick, { align = "end" } = {}) {
     const again = open?.button === button;
     closePostMenu();
-    if (again || !items.length) return;
+    if (again) return;
     const holder = document.createElement("div");
-    holder.innerHTML = postMenuHtml(items, word);
+    holder.innerHTML = html;
     const menu = holder.firstElementChild;
     document.body.append(menu);
-    place(menu, button);
+    place(menu, button, align);
     button.setAttribute("aria-expanded", "true");
     button.setAttribute("aria-controls", menu.id);
 
@@ -126,11 +143,14 @@ export function openPostMenu(button, items, word, onPick) {
             window.removeEventListener("resize", onResize);
         }
     };
-    entries()[0]?.focus({ preventScroll: true });
+    (menu.querySelector('.pmenu-item[aria-checked="true"]') || entries()[0])?.focus({ preventScroll: true });
 }
 
-/** Under the button, right edges lined up, inside the screen; above it when the room below is too small. */
-function place(menu, button) {
+/**
+ * Under the button, right edges lined up ("end") or left edges ("start"), inside the screen; above it when the room
+ * below is too small.
+ */
+function place(menu, button, align) {
     const gap = 6;
     const edge = 8;
     const r = button.getBoundingClientRect();
@@ -140,7 +160,7 @@ function place(menu, button) {
     const tabbar = document.querySelector(".tabbar");
     const tabbarTop = tabbar && tabbar.offsetParent !== null ? tabbar.getBoundingClientRect().top : window.innerHeight;
     const bottom = Math.min(window.innerHeight, tabbarTop);
-    const left = Math.max(edge, Math.min(r.right - width, screenWidth - width - edge));
+    const left = Math.max(edge, Math.min(align === "start" ? r.left : r.right - width, screenWidth - width - edge));
     const up = r.bottom + gap + height > bottom - edge && r.top - gap - height >= edge;
     const top = up ? r.top - gap - height : r.bottom + gap;
     menu.classList.toggle("up", up);

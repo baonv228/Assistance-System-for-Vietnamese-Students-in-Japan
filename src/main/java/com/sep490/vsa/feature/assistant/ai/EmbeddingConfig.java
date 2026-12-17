@@ -46,13 +46,15 @@ public class EmbeddingConfig {
                                     @Value("${app.assistant.gemini.base-url:https://generativelanguage.googleapis.com}") String baseUrl,
                                     @Value("${app.assistant.gemini.embedding-dimensions:768}") int dimensions,
                                     @Value("${app.assistant.gemini.embed-requests-per-minute:20}") int requestsPerMinute,
+                                    @Value("${app.assistant.gemini.embed-texts-per-minute:90}") int textsPerMinute,
                                     ObjectMapper json,
                                     ApiUsageCounter usage) {
         checkDimensions(dimensions);
         if (apiKey != null && !apiKey.isBlank()) {
-            log.info("Trợ lý Senpai embeds its knowledge base with Gemini ({}, {} dimensions, at most {} requests a"
-                    + " minute).", model.strip(), dimensions, requestsPerMinute);
-            return new GeminiEmbeddingClient(apiKey.strip(), model, baseUrl, dimensions, requestsPerMinute, json, usage);
+            log.info("Trợ lý Senpai embeds its knowledge base with Gemini ({}, {} dimensions, at most {} requests and {}"
+                    + " texts a minute).", model.strip(), dimensions, requestsPerMinute, textsPerMinute);
+            return new GeminiEmbeddingClient(apiKey.strip(), model, baseUrl, dimensions, requestsPerMinute,
+                    textsPerMinute, json, usage);
         }
         log.warn("Trợ lý Senpai has no Gemini key (app.assistant.gemini.api-key): its knowledge base is embedded with"
                 + " hashed words (dev-hash), the search finds wording, not meaning.");
