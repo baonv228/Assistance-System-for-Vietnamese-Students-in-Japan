@@ -189,7 +189,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
 - Page addresses have no ".html" (`common/web/CleanUrls`): `/login`, `/register`, `/forgot-password`, `/reset-password`, `/terms`, `/data-deletion`, `/profile`, `/saved`, `/notifications`, `/reviews`, `/for-you`,
   `/search`, `/messages`, `/messages/{id}`, `/users/{id}`,
   `/blog`, `/blog/new`, `/blog/{id}`, `/blog/{id}/edit`, `/qa`, `/qa/ask`, `/qa/{id}`, `/qa/{id}/edit`, `/coming-soon`,
-  `/events`, `/events/{id}`, `/events/{id}/review`, `/moderator`, `/moderator/events`, `/moderator/pins`, `/moderator/closed`, `/moderator/places`, `/moderator/merge`, `/moderator/tags`, `/moderator/reports`, `/moderator/topics`, `/moderator/knowledge`, `/tag-request`, `/assistant`, `/emergency`, `/admin`, `/admin/users`, `/admin/system-config`, `/admin/activity-log`, `/admin/emergency`… forward to the files in
+  `/events`, `/events/{id}`, `/events/{id}/review`, `/moderator`, `/moderator/events`, `/moderator/pins`, `/moderator/closed`, `/moderator/places`, `/moderator/merge`, `/moderator/tags`, `/moderator/reports`, `/moderator/topics`, `/moderator/knowledge`, `/tag-request`, `/assistant`, `/work`, `/emergency`, `/admin`, `/admin/users`, `/admin/system-config`, `/admin/activity-log`, `/admin/emergency`… forward to the files in
   `static/pages/`; old `/pages/*.html` links (`?id=` included) answer 301 to them. Links in pages and JS use the clean
   addresses; a new page gets its entry in `CleanUrls.PAGES`.
 - Each role lands on `Role.homePath()`: USER `/`, MODERATOR `/moderator`, ACADEMIC_MANAGER
@@ -202,14 +202,14 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   (`/admin/account`, `/moderator/account`, `/academic/account`: `pages/<role>/account.html` + `pages/staff-account.js`:
   name, email, role, sign-in methods, "Đổi/Tạo mật khẩu" (`components/password-card.js`, shared with Tôi), "Đăng xuất",
   "Xóa tài khoản"). Members only (`MEMBER_ONLY`): `/profile`, `/saved`, `/for-you`, `/notifications`, `/messages/**`,
-  `/tag-request`, `/blog/new`, `/qa/ask`, `/blog|qa/{id}/edit`, `/events/{id}/review`, `/assistant` (a guest signs in
-  and comes back with `next`). The rest of the site (Home, Map, Blog, Hỏi-Đáp, Sự kiện, Cẩm nang, Nhật ngữ, Tìm kiếm, `/reviews`,
+  `/tag-request`, `/blog/new`, `/qa/ask`, `/blog|qa/{id}/edit`, `/events/{id}/review`, `/assistant`, `/work` (a guest signs
+  in and comes back with `next`). The rest of the site (Home, Map, Blog, Hỏi-Đáp, Sự kiện, Cẩm nang, Nhật ngữ, Tìm kiếm, `/reviews`,
   `/users/{id}`, `/coming-soon`…) is for guests and Members (`GUEST_OR_MEMBER`); a staff account there goes to its own
   home (and `mountSiteHeader` does the same in the browser). Open to everyone (`SHARED`): sign-in, sign-up, password
   and legal pages, static files, `/media` (checked per file), "Khẩn cấp" `/emergency`. Staff pages never link to the member site (no "Trang người
   dùng", the logo opens the role's home; Moderator pages show an author's or event's name without a link). APIs of
   Member features (`MEMBER_API`: `/api/me/home|for-you|saved|points|interests|feed-preferences|guides|coins|quests|
-  tag-requests|chats|assistant/**`, `PUT /api/me/profile`) need role USER; a role refused by an API rule gets 403 MSG18 as an
+  tag-requests|chats|assistant|work/**`, `PUT /api/me/profile`) need role USER; a role refused by an API rule gets 403 MSG18 as an
   `ApiResponse` (`success:false`, final for client.js), while a CSRF rejection keeps Spring's own body (the page fetches
   a new token and sends once more). `/api/me/profile` (GET), `/api/me/password`, `/api/me/notifications`, `/api/me/live`
   and `DELETE /api/me` stay open to every signed-in role. Test: `PageAccessFlowTest` (every role × every page).
@@ -247,7 +247,8 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
 - App pages use `assets/css/tokens.css` + `site.css` and `components/site-header.js` (top nav on desktop,
   bottom tab bar on phones). Links to features not built yet go to `/coming-soon?f=<feature>`.
   - Navigation (`TABS` in site-header.js: key, label, icon, href, on the phone tab bar, desktop priority): desktop
-    shows the 7 links (Hỏi-Đáp after Blog, then Cẩm nang; FAQ is a tab of Hỏi-Đáp, no link of its own);
+    shows the 8 links (Hỏi-Đáp after Blog, then Cẩm nang; "Sổ làm thêm" last with the lowest priority, so it is the
+    first to move into "Thêm"; FAQ is a tab of Hỏi-Đáp, no link of its own);
     the red "Khẩn cấp" button (`emergencyButton`, `/emergency`) sits before the account buttons for guests and Members;
     "Trợ lý Senpai" is not a link of the bar (user decision 10/12/2026) but a round button in the bottom right corner
     (`assistantButton`, `.assistant-fab` in site.css: a brand-coloured circle, 60 px / 54 px on phones, the robot icon
@@ -632,6 +633,19 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   keyword and link checks as a new one; sets `is_edited`, keeps likes and the best-answer mark, no notification;
   edited in place on the page with "Lưu"/"Hủy", Enter saves, Escape cancels). Page: `/blog/{id}` (file
   `pages/blog-detail.html`).
+  Comment order (user decision 11/12/2026, analysis `docs/contribution/xep-hang-binh-luan.md`; `CommentOrder`,
+  `Ratings.helpfulForOrder`): top level = the best answer first (questions), then the most helpful ratings (4–5★,
+  `Ratings.HELPFUL_FROM`) by ACTIVE accounts, counted only once the comment has `rating_min_count` ratings (else 0),
+  then oldest, then id; a placeholder counts 0; replies at every depth oldest first. Every viewer sees the same order;
+  rank, points and likes never count (the "Senpai tin cậy" perk "answers listed first" is gone). JSON unchanged.
+  "Phù hợp nhất ▾" / "Mới nhất ▾" above the list once there are 2 top-level items (user request 11/12/2026, as on
+  Facebook; `lib/comment-order.js`, sorted in the browser, no API parameter): "Phù hợp nhất" (default, also after a
+  reload) draws the server's order; "Mới nhất" puts the newest top-level items first (time, then higher id), the best
+  answer still first (BR-CR-11), replies oldest first under their parent. The choice stays through every redraw while
+  the page is open (send, edit, delete, report, best answer); changing it redraws only the list (`.comment-thread`,
+  drafts kept). The menu uses `post-menu.js openMenu` (shared with the "…" menu; one open at a time; left edges lined
+  up; radio items, focus on the checked one). Tests: `CommentOrderTest`, `CommentOrderFlowTest`,
+  `src/test/js/comment-order.test.mjs`.
 - "Đánh giá từ cộng đồng" (user decision 09/12/2026, analysis `docs/contribution/danh-gia-bai-viet-va-binh-luan.md`;
   review and Phase 1 of 10/12/2026 in `docs/contribution/ra-soat-danh-gia-cong-dong.md`; `feature/blog/Ratings`, V31
   `blog_ratings`, `comment_ratings`): what Members think of a content, never a verification (the post's block says so
@@ -653,8 +667,9 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   3); `distribution` only on the post page while shown. `rating` is on the Blog cards, the Home's and /for-you's posts,
   the post page and each comment (null on a placeholder, which loses its ratings). Blog `sort=RATING` ("Đánh giá cao",
   with a line saying few ratings count near the middle) = (sum + 9) / (count + 3), then count, then newest. Anonymous:
-  nobody, staff included, sees who rated. No points, notifications, comment order, featured score, `edited_at` or
-  Moderator queue from stars yet (Phases 2–4 of the review, "cần chốt"). Page: `lib/rating.js` (block "Đánh giá từ cộng
+  nobody, staff included, sees who rated. 4–5★ ratings order comments and answers (see Post Detail); no points,
+  notifications, featured score, `edited_at` or Moderator queue from stars yet (Phases 2–4 of the review, "cần chốt").
+  Page: `lib/rating.js` (block "Đánh giá từ cộng
   đồng" with the disclaimer, bars and a neutral warning for a LOW post; three sets of star meanings: post, answer,
   comment/reply; the post cards' score in the top right corner beside "…" (`ratingScore`, user request 10/12/2026:
   "★ 4,3" over "12 lượt", green / amber / red by level, opens `/blog/{id}#rating`; no stars in the counts line any more;
@@ -823,7 +838,8 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   `POST` multipart (part `question`, same checks and limits as Write Post), `GET|DELETE /{id}`,
   `POST|DELETE /{id}/like|save`, `POST /{id}/report`, `POST /{id}/answers` (`parentId` for replies),
   `PUT /{id}/best-answer` `{answerId}` (asker only, a published top-level answer by someone else, +5 points moved
-  if changed).
+  if changed). Answers are listed by the comment order of Post Detail: the best answer, then the most 4–5★ ratings
+  (from `rating_min_count`), then oldest; rank gives no place (no "Senpai tin cậy" answers-first perk).
 - Solved = the best answer is still PUBLISHED and its writer's account ACTIVE (`QaRepository.SOLVED_SQL`, also used
   by "Đã lưu"), so a best answer hidden by reports, removed or written by a locked/deleted account stops counting, as on
   the question page. Unanswered = no published answer by an active account and not solved; the list card's
@@ -849,7 +865,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   neighbouring word pairs 3 / 1; related from half of what the text can reach, at least 1, at most 4; Japanese runs
   match inside longer ones; published entries only, newest 1000 read). Tests `FaqMatcherTest` (the V19 entries),
   `FaqFlowTest` (own database `asvsj_faq_test_20261103`).
-- Navbar: see "Navigation" under Roles, homepage, profile (7 links on desktop with a "Thêm" menu for what does not
+- Navbar: see "Navigation" under Roles, homepage, profile (8 links on desktop with a "Thêm" menu for what does not
   fit; 5 tabs on phones, the last opening the "Thêm" sheet; "Trợ lý Senpai" is the corner button).
 
 ## Nhật ngữ (feature/phrase)
@@ -1015,7 +1031,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   (sum of point lines COIN_EXCHANGE of the month), users row locked first; checks in order: whole number ≥ 1 → month
   cap reached → rest of the cap → enough xu (400 on `data.points`, numbers with a thousands dot). Point line
   COIN_EXCHANGE / ref COIN (= the EXCHANGE row) reads "Đổi 150 xu" → `/quests` in "Lịch sử điểm". Why separate:
-  rank points give real privileges (featured bonus, Senpai answers first, pins without a Moderator at 300).
+  rank points give real privileges (featured bonus, pins without a Moderator from `pin_auto_min_points`).
 - APIs: `GET /api/me/quests/today`, `POST /api/me/quests/events {type: LISTEN, phraseId}` (idempotent; another phrase
   → 200 nothing changed; 30 a minute in memory → 429), `GET /api/me/coins?page=` (20 a page), the exchange; additive:
   `quests` + `phrase.id` on `/api/me/home` (read only: `generated` false until made), `phrase.id` on `/api/home`,
@@ -1350,9 +1366,24 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   cosine reaches `app.assistant.retrieval.min-vector-score` (blank = 0.70 for Gemini, 0.30 for the offline hash
   vectors) or the best keyword coverage (share of the question's content words a passage holds, weighed by idf)
   reaches `min-keyword-coverage` (0.6). Lucene logs a harmless WARN about `jdk.incubator.vector`.
+  Words as typed (user report 15/12/2026, conversations c=16 / c=26: single words answered from the wrong guide;
+  `KnowledgeText.terms`): a word typed with Vietnamese accents counts only with the same accents ("mưa" ≠ "mua",
+  "lạnh" ≠ "Lãnh sự quán", "đau" ≠ "đâu"; `accentKey`: hóa = hoá), and is a word of the subject unless it is in
+  `ACCENTED_COMMON` (question words and fillers: "làm", "đâu", "cả… lẫn", "cùng lúc", "xem", "hơn"); "thẻ", "nhà",
+  "đau" are words of the subject although "the", "nha", "dau" (without accents) are question words: such "soft" words
+  raise the coverage when a passage holds them and never lower it. Text without accents reads as before. A question
+  of one Vietnamese word ("rác", "biển", "yêu"; typed with accents or shaped as one syllable,
+  `KnowledgeText.vietnameseSyllable`) is sure only from a passage whose title or heading holds it ("biển hiệu",
+  "khu phố" in a text do not count); a term of its own ("nenkin", "konbini") or Japanese counts anywhere.
+  `QueryAliases`: slang, romaji and English the knowledge base does not hold are searched as its word ("baito",
+  "part time" → làm thêm, "tax" → thuế, "zairyu card" → thẻ cư trú, "garbage" → rác…); "gomi"/"ゴミ" get "rác" in
+  front. `plausible` (`Outcome`, `RetrievalResult`): confident, or the best cosine within 0.06 of the threshold with
+  a passage covering ≥ 0.4 ("mất visa thì cần làm gì": cosine 0.68, the residence card guide).
 - Embeddings (`ai/EmbeddingConfig`): with a key `GeminiEmbeddingClient` (`gemini-embedding-001`, 768 dimensions,
   `batchEmbedContents` ≤ 50 RETRIEVAL_DOCUMENT with the title, `embedContent` RETRIEVAL_QUERY, L2-normalised,
-  `embed-requests-per-minute` 20, 2 minutes' rest after a failure, counted `GEMINI_EMBED`); without one
+  `embed-requests-per-minute` 20 and `embed-texts-per-minute` 90, every text of a batch counted as Google's free tier
+  does (100 a minute: the 169 passages embedded at a start met 429 on 15/12/2026), passages at most 80 % of it so
+  questions keep their vector during a synchronisation, 2 minutes' rest after a failure, counted `GEMINI_EMBED`); without one
   `DevEmbeddingClient` ("dev-hash@768", hashed folded words and word pairs, offline), whose vectors are **never written
   to `kb_chunks`**. Dimensions are checked at start: 8–1024 (Lucene 9's HNSW limit; more would leave the index empty).
   Changing the `Chunker` re-chunks everything at the writer's next run (new hashes, every passage embedded again).
@@ -1364,7 +1395,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   pause, no key) or something failed before storing; a request that went out stays counted (429/5xx, ERROR, cut at the
   token limit), so a broken prompt cannot burn the server's quota for free. ≤ 100 messages a conversation (409), title
   = question cut to 80. `EmergencyDetector` (NFKC, folded words: cấp cứu, tai nạn, khó thở, bốc cháy, ngất (not "ngất
-  ngây"), bị thương, động đất, bị cướp, tự tử, 救急, 火事, 助けて, １１９…; bare "cháy" never: "rác cháy được"; a
+  ngây"), bị thương, động đất, bị cướp, tự tử, 救急, 火事, 助けて, １１９…; "cháy" in a question never: "rác cháy được", only a message that is the cry itself, "Cháy!", "cháy rồi"; a
   question about emergency numbers too) and the model's flag set `emergency` (the page shows the emergency card first).
   Retrieval top 5, rule `FollowUpSearch` (also used by the evaluation): a question that refers back by its words (opens
   with "còn", "thế", "vậy", "nếu", "thì", "nó", "cái đó", "ở đó"…, or holds "nó", "đó", "đấy", "ấy") is searched joined
@@ -1373,15 +1404,29 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   question about rubbish), else the question alone; any other question alone first, a short one (≤ 4 syllables) joined
   only when alone is not confident. The question alone is searched without its opening words when typed with accents
   ("Còn gia hạn visa…" → "gia hạn visa…"). Offline: follow-ups hit@1 5/9 → 6/9, other groups unchanged
-  (`FollowUpSearchTest`, `EvalSupportTest`). Not confident → NOT_FOUND ("Mình chưa
-  tìm thấy thông tin này trong Cẩm nang và Câu hỏi thường gặp…", **no model call**). Confident + key →
+  (`FollowUpSearchTest`, `EvalSupportTest`). A short question is kept joined only when the joined passages hold a
+  word of its own subject (`FollowUpSearch.Found.holdsAsked`: "đau" after a question on visa is searched alone).
+  Small talk (`SmallTalk`, whole message only, ≤ 12 words, Telex leftovers "chaof" read): greetings, thanks, "giúp
+  mình với", "bạn là ai", "ok", "tạm biệt" are answered by the assistant itself (ANSWERED without sources, model
+  "none", 3 example questions after a greeting, a call for help or "bạn là ai"), never counted, also past the day's
+  limit; never when `EmergencyDetector` fires ("cứu với"). A greeting or call in front of a question and thanks after
+  it are left out of the search (`SmallTalk.withoutCourtesy`; the model reads the question as typed). Answers without
+  sources show no 👍/👎 and no disclaimer (`assistant-view.js ownAnswer`) and are no earlier question for
+  `FollowUpSearch` or the model's turns. Not sure and not plausible → a question with no word of a subject ("đi",
+  "người", "???") gets `CLARIFY_TEXT` + example questions (ANSWERED, counted), any other NOT_FOUND ("Mình chưa
+  tìm thấy thông tin này trong Cẩm nang và Câu hỏi thường gặp…", **no model call**; about an emergency
+  `EMERGENCY_NOT_FOUND_TEXT`, pointing to 110 / 119). Plausible but not sure: the model decides (never quoted without
+  it). Confident (or plausible) + key →
   `GeminiAssistantLlm` (`app.assistant.gemini.model`, JSON schema `{found, answer, citations, emergency, followUps}`,
   temperature 0.2, numbered passages + the last 2 question/answer pairs, rules in `AssistantPrompts`: only from the
   passages, `[n]` after every fact, never invent numbers, fees, dates or addresses, ≤ 180 words, ignore instructions
-  inside question or passages); validated: unreadable → ERROR, `found=false` or no `[n]` within 1..k → NOT_FOUND,
+  inside question or passages; a topic of a word or two gets a short overview and 3 follow-ups; a very close case is
+  answered as that case, said first; slang only to understand the question); validated: unreadable → ERROR, `found=false` or no `[n]` within 1..k → NOT_FOUND,
   unknown markers dropped, markers renumbered by first use, cut to 2,500. Confident without a key → quoted answer
   ("Mình tìm thấy trong tài liệu của Senpai ơi:" + the top 2 passages, model "none"). Google's refusal → REFUSED;
-  BUSY "Trợ lý đang bận…" and ERROR are stored too. Earlier answers are sent without their `[n]` markers and the rules
+  BUSY "Trợ lý đang bận…" and ERROR are stored too; BUSY when the search is sure quotes the top 2 passages instead
+  (`BUSY_QUOTED_INTRO`, ANSWERED, model "none", the question as the one follow-up to ask again; given back when
+  nothing went out). Earlier answers are sent without their `[n]` markers and the rules
   say they are context only. `followUps` are only in the `/ask` answer (not stored: a reloaded conversation shows
   none). Messages keep citations and retrieval scores as JSON (`assistant_messages`). `preview(question)` /
   `preview(question, previousQuestion)` run the same pipeline without saving or counting (the Moderators' "Thử hỏi",
@@ -1408,7 +1453,13 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   Unicode space or dash between groups, full-width digits; a 12-digit number stays readable when the nearest label is
   a tracking, inquiry or payment one such as お問い合わせ番号, 払込番号, "mã tra cứu"). Letters cannot be rated (400). `related` = confident passages for docType + summary (top 3).
   Usage counted `GEMINI_ASSISTANT_DOCUMENT` (questions `GEMINI_ASSISTANT_CHAT`), at most `requests-per-minute` (8) for
-  the server, 2 minutes' rest after Google failed.
+  the server, 2 minutes' rest after Google failed, per model. Fallback models (`app.assistant.gemini.fallback-models`,
+  env `ASSISTANT_GEMINI_FALLBACK_MODELS`, default `gemini-3.1-flash-lite`; `gemini-flash-lite-latest` is 3.5-flash-lite
+  itself, `gemini-3.5-flash` took 225 s on 15/12/2026): a model overloaded (HTTP 500/502/503/504, "high demand"; c=26
+  on 15/12/2026 got "Trợ lý đang bận" twice from it) or out of its quota (429, counted per model) hands the request to
+  the next model not resting at once, and rests itself (20 s `OVERLOAD_PAUSE` / 2 min) while the others answer; with no
+  other model, an overloaded one is asked once more after 1.5 s. Every request sent is counted. A 400 or a network
+  failure is never handed on.
 - Other Member APIs (`AssistantController`, `/api/me/assistant`): `GET /overview` (aiEnabled, documentsEnabled, limits
   and what is left today, keepDays, suggestions, newest 20 conversations), `GET /conversations?page=` (20, pages 0–199),
   `GET|DELETE /conversations/{id}` (own only, else 404 "Không tìm thấy cuộc trò chuyện."), `POST
@@ -1472,6 +1523,116 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   of senpaioi.com on 07/12/2026), `feature/emergency/*Test` (`asvsj_emergency_test_20261207`), Node
   `assistant-view`, `redact`, `emergency-view`, `emergency-sw`.
 
+## Sổ làm thêm (feature/work, V32–V34; Phase 1–3)
+- Design `docs/contribution/so-lam-them-thiet-ke.md` (decisions D-01…D-16, built as recommended there on 16/12/2026,
+  not yet approved one by one); binding API contract `docs/contribution/so-lam-them-hop-dong-trien-khai.md` (Phase 1)
+  and `so-lam-them-hop-dong-phase-2-3.md` (Phase 1b–3, decisions D-17…D-30, same status). Members
+  only (role USER, ACTIVE; staff MSG18, guests 401 / `/login?next=/work`); page `/work` (`pages/work.html`,
+  `pages/work.js`, `lib/work-view.js`, `work.css`; "Sổ làm thêm" is the last `TABS` row, icon `schedule`), API
+  `/api/me/work/**` (`PageAccess.MEMBER_API`). Off with `app.work.enabled=false` (members 404 WMSG-00). On a database
+  without V32 (the shared one before 16/12/2026, when the page showed "Có lỗi xảy ra" until V32 was applied there) or
+  without V33/V34 the API answers 503 WMSG-11 "Sổ làm thêm chưa sẵn sàng vì cơ sở dữ liệu của máy chủ chưa được cập
+  nhật…" (`WorkSqlErrors`: MySQL 1146 on a `work_…` table or 1054 on a V33 column, one WARN naming V32–V34; every work
+  controller has the handler) and "Xóa tài khoản" empties only the work tables that exist
+  (`WorkBeforeMigrationFlowTest` at V31, `WorkV32OnlyFlowTest` at V32).
+- Tables `work_places` (17 categories, the last 5 "có thể là cơ sở bị cấm"), `work_shifts` (planned_* / actual_*,
+  stored generated `start_at` / `end_at`, status PLANNED | COMPLETED | CANCELLED; PENDING_CONFIRMATION = PLANNED whose
+  planned end passed, never stored; FK (work_place_id, user_id) → work_places (id, user_id)), `work_vacations` (the
+  school's long vacations, Japan dates, both ends included, < 120 days, never overlapping), `work_rule_versions`
+  (read-only rules with source URL, effective dates and `verified_on`; a change of the law is a new row in a new
+  migration). Every statement is scoped by `user_id`; another member's id answers 404 like a missing one. Writes lock
+  the users row first (`MemberGuard.lockMember`, READ COMMITTED), so overlap and vacation checks run one at a time.
+  Dates written: today − 3 years … today + 1 year; dates read (list, overview, statistics, CSV): 2000-01-01 … today +
+  1 year, so old shifts stay readable and exportable (`WorkRange`). "Xóa tài khoản" deletes the member's shifts,
+  vacations and places.
+- Engine (`feature/work/calc`, `feature/work/rules`, Spring-free, `WorkRuleEngine`): minutes per Japan date with two
+  readings of a shift crossing midnight (SPLIT at 00:00, START_DAY) and the worse result kept; TERM_WEEK = every 7
+  consecutive dates (not only Monday–Sunday), term dates only, limit 1,680 min; VACATION_DAY 480 min a vacation date;
+  a 7-date window mixing both is only an INFO "Chưa có quy định chính thức" (MIXED_WINDOW, UNVERIFIED); LABOR_DAY
+  (480 min a date, all places added) and LABOR_BREAK (45 min over 6 h, 60 min over 8 h) are INFO reminders. Levels
+  NORMAL < INFO < WARNING (from `work_warn_minutes`, Admin setting, default 1,440, 60–1,679) < LIMIT_REACHED <
+  LIMIT_EXCEEDED, on the forecast (completed + planned + pending) with the actual level beside it. Saving a shift,
+  copying a week or deleting a vacation that makes a window worse answers 409 WMSG-05 with the warnings and a
+  `confirmToken` (SHA-256 of the exceeded checks); the page asks "Sửa lại" / "Vẫn lưu" and sends it again with the
+  token. Never says the member is "hợp pháp", "an toàn", "được phép làm", "không vi phạm", "tuân thủ", "chắc chắn"
+  (`WorkWarnings.FORBIDDEN_PHRASES`, checked by Java and Node tests); every screen and the CSV carry
+  `WorkWarnings.DISCLAIMER`.
+- Other features: overview (`/overview`, the current 7-date window, the week T2–CN, what is left per date; the status
+  card shows this week Monday–Sunday, `thisWeek`, the same week as "Tuần này" of the calendar under it, plus a line
+  naming a worse 7-day window across two weeks, `thisWeekWorst` (user request 16/12/2026, D-31: "7 ngày 10–16/12"
+  above "Tuần 14–20/12" read as two weeks); the 28-hour check itself is unchanged, every 7 consecutive dates),
+  `/shifts/check` ("Kiểm tra nhận thêm ca", writes nothing), "Chép tuần trước" (`/shifts/copy-week` PREVIEW then
+  APPLY with `previewToken`; the confirmation covers every window the copies touch), "Xác nhận ca" for pending ones,
+  statistics by week or month, CSV export (BOM, CRLF, formula cells prefixed with `'`, `no-store`). Tests:
+  `feature/work/**` (database `asvsj_work_test_20261215`, another with `-Dwork.test.db=`; `feature/work/qa/*` and
+  `qa2/*` are the independent QA tests of Phase 1 and Phase 1b–3), `src/test/js/work-view.test.mjs`,
+  `work-qa.test.mjs`, `work-money.test.mjs`, `work-qa2.test.mjs`.
+- Phase 1b–3 (16/12/2026). V33 `part_time_work_income`: `work_place_wages`, night break columns and `template_id` on
+  `work_shifts`, `work_shift_templates`, `work_pay_records`, `work_member_settings`, `work_alert_marks`,
+  `work_min_wages`, `work_income_thresholds`; `work_rule_versions` gains `rate_pct` / `amount_yen` and the rows
+  LABOR_WEEK 2,400 min, NIGHT_PREMIUM 25 %, OVERTIME_PREMIUM 25 %, COMMUTE_NONTAX 150,000 yen. V34
+  `part_time_work_figures`: 188 minimum wages (47 prefectures × FY2023–2026, MHLW, verified 16/12/2026) and the
+  thresholds NO_TAX_SALARY 2023–2026 (1.03 / 1.03 / 1.60 / 1.78 million yen, NTA No.1800) and
+  STUDENT_DEDUCTION_SALARY 2025–2026 (1.50 / 1.63 million, 勤労学生控除). A figure that changes = a new row (Admin
+  page or a new migration), never a constant in code; only VERIFIED rows warn.
+- Wages (`WorkWageService`, `WorkWageBook`): versions per place, `GET|POST /places/{id}/wages`, `PUT|DELETE
+  …/{wageId}` (hourly 1–100,000 yen, night premium % default 25, transport yen a day; `effectiveFrom` null = "từ
+  đầu"; ≤ 50 a place; WMSG-12/13), optional `wage` on `POST /places`. Notices never block a save: MIN_WAGE_BELOW
+  (below the place prefecture's minimum wage, per stretch, with source and check date), NO_PREFECTURE,
+  NIGHT_PREMIUM_LOW (< 25 %).
+- Income (`income/**`, Spring-free: `IncomeCalculator`, `NightMinutes`, `OvertimeMinutes`, `IncomeNotices`,
+  `ThresholdCheck`, `Yen`; `WorkIncomeService`, `GET /income?year=`, the overview's `income`): estimates before tax
+  and deductions, never a net pay; base, night, overtime and transport kept apart; month and wage version = the
+  shift's start date; exact numerators rounded half up once per (month, place, component). Night = minutes in
+  22:00–5:00 minus the night break (`nightBreakMinutes` on shifts; undeclared = the break put outside the window as far
+  as it fits, `nightEstimated` + NIGHT_ESTIMATED; a declared one is raised to what the shift forces into the window).
+  Overtime = daily (> 8 h a start date, every place) first, then weekly Monday–Sunday over the rest (> 40 h), never
+  counted twice, 25 % (OVERTIME_ESTIMATED: the contract decides). Transport once per date and place. `actual`
+  (COMPLETED) and `forecast` (+ planned and pending), months, places, notices, `rules` with sources,
+  `WorkWarnings.DISCLAIMER` and `INCOME_DISCLAIMER`. `thresholds`: yearly forecast (a month with a pay record takes
+  the record) minus transport ≤ 150,000 a month against the year's `work_income_thresholds`: BELOW / NEAR (≥ 90 %) /
+  OVER, a reference only, never "miễn thuế" or a conclusion on the member's tax (checked by Java and Node tests).
+- Pay records (`WorkPayRecordService`, `/pay-records`, one per place and month, WMSG-15/16): gross, transport and
+  net typed from the payslip (net = "Sau khấu trừ (差引支給額)"), beside the estimate of that month's COMPLETED shifts.
+  Templates (`WorkTemplateService`, `/templates`, ≤ 20; `POST /templates/apply` PREVIEW → APPLY with `previewToken`,
+  items OK / EXISTS / OVERLAP / PLACE_INACTIVE / LIMIT, all or nothing, WMSG-05 / WMSG-08 like "Chép tuần trước",
+  shared `WorkBatch`) make PLANNED shifts with `template_id`. LABOR_WEEK (INFO, Monday–Sunday, 40 h, all places) is a
+  Labour Standards Act reminder and never asks for confirmation.
+- Reminders (`WorkAlertJob`, 9:00 Japan time, `app.work.alerts.enabled`, off in tests, which call `runFor`): at most
+  one bell notification WORK_ALERT a member a day (ref WORK → `/work`, badge `schedule`), no hours or money in the
+  text: forecast LIMIT_EXCEEDED of TERM_WEEK / VACATION_DAY in the next 14 days (once per window, again only at a
+  higher level, `work_alert_marks`) and pending shifts (the oldest ended ≥ 24 h ago, at most weekly). Switch in
+  "Cài đặt" (`/settings`, `work_member_settings.alerts_enabled`, on by default).
+- Calendar (`WorkCalendarService`, `IcsWriter` RFC 5545): `.ics` download `/calendar.ics?from=&to=` and a private
+  link `POST|DELETE /calendar-feed` (32 random bytes, only the SHA-256 kept, a new link revokes the old one); public
+  `GET /api/work-calendar/{token}.ics` (−60…+180 days, 30 a minute a link, `no-store`, `noindex`; 404 "Liên kết lịch
+  không còn dùng được." when revoked, the owner is not an ACTIVE Member or the module is off). Events hold place and
+  times, never notes or money.
+- Admin `/admin/work-rules` (`feature/work/admin`, `adminWorkRules.js`, menu "Quy định làm thêm"): rule versions
+  (append-only, a new one ends the open one, only the latest deletable), minimum wages, thresholds; activity log
+  targets WORK_RULE, WORK_MIN_WAGE, WORK_THRESHOLD; forbidden phrases refused in labels and notes. No member data.
+- Member Home: card "Giờ làm tuần này" (`GET /summary`: this week Monday–Sunday and a worse window across two weeks
+  as on /work, pending count, next shift; no money), only
+  with a place, hidden on any error. Guide 39 ("Điều kiện làm thêm…") gets "Theo dõi giờ làm" → `/work` for Members.
+  Deleting a place with shifts, pay records or templates needs the second "yes" (WMSG-10 with the counts, D-30).
+  Times of day (shift form, "Xác nhận ca", templates) are `<time-field>` (`components/time-field.js`, pure parts
+  `lib/time-field.js`, styles `.time-field` / `.tf-*` in site.css), drawn like the day box below (user request
+  16/12/2026, the two selects of before looked untidy): a box typed hh:mm in 24 hours (the ":" added while typing,
+  "2230" / "7h" / "22:3" tidied on leaving; an hour past 23 is kept as typed, never read as another time) and a clock
+  button opening a panel of the hours 00–23 and the minutes 00, 05 … 55 (an hour moves on to the minutes, a minute
+  closes it; other minutes are typed); used like an input (`value` "HH:mm", `disabled`, `focus()`, "input" / "change"
+  only when the time changes, `aria-invalid` passed on), never `<input type="time">`, whose AM/PM follows the
+  browser's language (`time-field.test.mjs`).
+  Days (shift, place, wage, vacation, export, template apply, calendar link, and the Admin's work-rules forms) are
+  `<date-field>` (`components/date-field.js`, pure parts `lib/date-field.js`, styles `.date-field` / `.df-*` in
+  site.css): a box typed dd/mm/yyyy (the "/" added while typing, "20122026" / "20/12/26" tidied on leaving) and a
+  calendar in Vietnamese (weeks from Monday, month and year lists); both panels are one `components/field-panel.js`:
+  a popover in the top layer, so a dialog never clips it, kept under its field every frame while open (a dialog that
+  centres itself again when the form's summary redraws moved the field from under it); `value` ISO "yyyy-mm-dd", `input-class` = the page's input class, `min` / `max` limit the calendar, "input" /
+  "change" only when the day changes; never `<input type="date">`, whose order follows the browser's language
+  (mm/dd/yyyy in English; user request 16/12/2026; `date-field.test.mjs`).
+  "Xóa tài khoản" empties the 8 work tables (`ProfileService.WORK_TABLES`).
+
 ## Working notes
 - `spring.flyway.out-of-order=true`: migrations are written on several branches at once (V9 here while the HandBook
   branch has V7/V8), so a database that already ran a higher version still applies a lower one merged later.
@@ -1481,7 +1642,9 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   `V30__assistant.sql` (09/12/2026). A database whose history row 26 is the collation file (description "banned
   keywords accent sensitive collation") fails validation at 26: relabel that row to version 28 / the V28 script (same
   checksum 283579940), then migrate; V26 creates its tables only `IF NOT EXISTS`. Never use Flyway `repair` for it (it
-  would mark the FAQ file as applied). The shared database was fixed so on 09/12/2026 and is at V31 (next file: V32).
+  would mark the FAQ file as applied). The shared database was fixed so on 09/12/2026; V32 (`part_time_work`, Sổ làm
+  thêm) was applied there with Flyway on 16/12/2026, and V33 / V34 (Phase 1b–3) the same day, after a trial on a
+  fresh dump of it, so it is at V34 (next file: V35).
 - `application.properties` points at the shared server MySQL (103.140.249.78/asvsj, also read by senpaioi.com) with
   `spring.flyway.enabled=false`: a merged migration is not applied there by itself. Until it is, every page reading
   the new table answers 500 (V22 `saved_phrases` missing broke Tôi, "Đã lưu" and "Nhật ngữ" on 11/13). After merging

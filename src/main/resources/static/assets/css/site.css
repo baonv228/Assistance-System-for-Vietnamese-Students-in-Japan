@@ -623,6 +623,105 @@ button.card:hover, a.card:hover { border-color: var(--brand); }
 }
 .select:focus { outline: none; border-color: var(--brand); box-shadow: var(--focus); }
 .select[aria-invalid="true"] { border-color: var(--crit); }
+/* <date-field> and <time-field> (components/date-field.js, time-field.js): a day written dd/mm/yyyy and a time of day
+   hh:mm in 24 hours, never in the browser's own order or with AM/PM. The box takes the page's input class
+   (`input-class`); the button on its right opens the panel (calendar, or hours and minutes), shown in the top layer
+   (popover, components/field-panel.js), so a dialog never clips it. */
+.date-field, .time-field { position: relative; display: block; min-width: 0; }
+:is(.date-field, .time-field) .field-box { width: 100%; padding-right: 46px; font-variant-numeric: tabular-nums; }
+:is(.date-field, .time-field) .field-open {
+    position: absolute;
+    top: 50%;
+    right: 4px;
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    transform: translateY(-50%);
+}
+:is(.date-field, .time-field) .field-open .ic { font-size: 22px; }
+:is(.date-field, .time-field) .field-open:hover { background: var(--surface-2); color: var(--ink); }
+:is(.date-field, .time-field) .field-open:focus-visible { outline: none; box-shadow: var(--focus); }
+:is(.date-field, .time-field) .field-open[aria-expanded="true"] { background: var(--brand-soft); color: var(--brand); }
+:is(.date-field, .time-field) .field-open:disabled { cursor: default; opacity: .5; background: transparent; }
+.field-pop {
+    position: fixed;
+    inset: auto;
+    z-index: 1000;
+    height: auto;
+    margin: 0;
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--surface);
+    color: var(--ink);
+    box-shadow: 0 16px 40px rgba(47, 62, 110, .22);
+    overflow: visible;
+}
+.field-pop[hidden] { display: none; }
+.field-pop:focus { outline: none; }
+.df-pop { width: min(300px, calc(100vw - 16px)); }
+.tf-pop { width: min(276px, calc(100vw - 16px)); }
+.df-head { display: flex; align-items: center; gap: 4px; margin-bottom: 6px; }
+.df-head select {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 36px;
+    padding: 0 4px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    color: inherit;
+    font: inherit;
+    font-weight: 600;
+}
+.df-head select:focus-visible { outline: none; border-color: var(--brand); box-shadow: var(--focus); }
+.df-nav, .df-foot button, .tf-foot button {
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    cursor: pointer;
+}
+.df-nav { display: grid; place-items: center; flex: 0 0 36px; width: 36px; height: 36px; padding: 0; }
+.df-nav:hover, .df-day:hover, .tf-cell:hover { background: var(--surface-2); }
+.df-nav:disabled, .df-foot button:disabled { cursor: default; opacity: .35; background: transparent; }
+.df-nav:focus-visible, .df-foot button:focus-visible, .tf-foot button:focus-visible { outline: none; box-shadow: var(--focus); }
+.df-grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.df-grid th { padding: 4px 0; color: var(--muted); font-size: 12px; font-weight: 600; text-align: center; }
+.df-grid td { padding: 1px; text-align: center; }
+.df-day, .tf-cell {
+    width: 100%;
+    height: 36px;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+}
+.df-day.out { color: var(--muted); }
+.df-day[aria-current="date"] { box-shadow: inset 0 0 0 1px var(--brand); font-weight: 700; }
+.df-day[aria-pressed="true"], .tf-cell[aria-pressed="true"] { background: var(--brand); color: var(--on-brand); font-weight: 700; }
+.df-day:focus-visible, .tf-cell:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.df-day:disabled, .tf-cell:disabled { cursor: default; opacity: .3; background: transparent; }
+.df-foot, .tf-foot { display: flex; justify-content: space-between; gap: 8px; margin-top: 6px; }
+.tf-foot { justify-content: flex-end; }
+.tf-foot[hidden] { display: none; }
+.df-foot button, .tf-foot button { height: 34px; padding: 0 12px; color: var(--brand); font-weight: 600; }
+.df-foot button:hover, .tf-foot button:hover { background: var(--brand-soft); }
+.tf-title { margin: 0 4px 4px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.tf-grid + .tf-title { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.tf-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px; }
 /* "Đổi mật khẩu" on Tôi */
 #pw-form { display: grid; gap: 12px; margin-top: 8px; max-width: 420px; }
 #pw-form .alert[hidden] { display: none; }

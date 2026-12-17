@@ -2,6 +2,7 @@
 // viewer may take. Guests can read; every action that writes data sends them to sign in first.
 import { apiClient } from "../api/client.js";
 import { mountSiteHeader } from "../components/site-header.js";
+import { commentOrderButton, openCommentOrderMenu, RELEVANT, sortComments } from "../lib/comment-order.js";
 import { loadLeaflet, OSM_CREDIT, OSM_TILES } from "../lib/map.js";
 import { closePostMenu, openPostMenu, postMenuButton, postMenuItems } from "../lib/post-menu.js";
 import { bindMediaGrids, mediaGrid } from "../lib/post-media.js";
@@ -62,6 +63,7 @@ let replyTo = null;         // comment id whose reply box is open
 let editing = null;         // { id, draft }: the one comment being edited in place (Update Comment / Answer)
 let ratingOpen = null;      // comment id whose row of stars ("Đánh giá") is open
 let reportTarget = null;    // { kind: "blog" | "comment", id }
+let commentOrder = RELEVANT; // "Phù hợp nhất" (the server's order) or "Mới nhất" (lib/comment-order.js), while the page is open
 
 // ---------------------------------------------------------------- drafts
 // What the user is typing in the comment box and in each reply box, so that redrawing the page (a like, the map, a
@@ -199,11 +201,35 @@ function render(data) {
         <section class="card comments" id="comments" aria-labelledby="comments-title">
             <h2 id="comments-title">${question ? "Câu trả lời" : "Bình luận"} <span class="note">(${data.commentCount})</span></h2>
             ${commentForm(null)}
-            ${data.comments.length
-                ? `<ol class="comment-list">${data.comments.map((c) => commentHtml(c, 0)).join("")}</ol>`
-                : `<p class="note empty-comments">${question ? "Chưa có câu trả lời. Bạn biết câu trả lời thì chia sẻ nhé." : "Chưa có bình luận nào."}</p>`}
+            <div class="comment-thread">${commentThreadHtml(data)}</div>
         </section>`;
     mountPlaceMap(data.places);
+}
+
+/**
+ * The comments (answers) in the order the reader chose, with "Phù hợp nhất ▾" / "Mới nhất ▾" above them once there are
+ * two top-level ones to order.
+ */
+function commentThreadHtml(data) {
+    const question = data.type === "QA";
+    if (!data.comments.length) {
+        return `<p class="note empty-comments">${question ? "Chưa có câu trả lời. Bạn biết câu trả lời thì chia sẻ nhé." : "Chưa có bình luận nào."}</p>`;
+    }
+    return `${data.comments.length > 1 ? `<div class="row comment-order">${commentOrderButton(commentOrder, question)}</div>` : ""}
+        <ol class="comment-list">${sortComments(data.comments, commentOrder).map((c) => commentHtml(c, 0)).join("")}</ol>`;
+}
+
+/**
+ * Another order chosen: only the list is drawn again (the post, its video or map and the comment box stay as they are;
+ * reply and edit boxes keep their text through `drafts` / `editing`), and the focus returns to the button.
+ */
+function setCommentOrder(order) {
+    if (order === commentOrder) return;
+    commentOrder = order;
+    const thread = content.querySelector(".comment-thread");
+    if (!thread || !post) return;
+    thread.innerHTML = commentThreadHtml(post);
+    thread.querySelector('[data-act="comment-order"]')?.focus();
 }
 
 // ---------------------------------------------------------------- rating ("Đánh giá từ cộng đồng", lib/rating.js)
@@ -786,6 +812,9 @@ content.addEventListener("click", async (event) => {
             break;
         case "focus-comment":
             showComments(true);
+            break;
+        case "comment-order":
+            openCommentOrderMenu(button, commentOrder, QUESTION, setCommentOrder);
             break;
         case "delete-post":
             if (await confirmDialog(MSG.MSG16_POST)) {

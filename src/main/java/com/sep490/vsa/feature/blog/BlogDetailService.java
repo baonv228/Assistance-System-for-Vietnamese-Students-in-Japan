@@ -64,8 +64,7 @@ public class BlogDetailService {
         userIds.add(blog.authorId());
         rows.forEach(r -> userIds.add(r.authorId()));
         Map<Long, List<Tag>> tags = feedRepository.tagsOf(userIds);
-        List<RankRow> ranks = repository.ranks();
-        int senpaiMin = ranks.isEmpty() ? Integer.MAX_VALUE : ranks.get(0).minPoints();
+        List<RankRow> ranks = repository.ranks();               // names only: a rank never changes the order
 
         // The best answer only counts while it is still visible (published, by an active account)
         Long best = rows.stream().filter(r -> r.id().equals(blog.bestCommentId()) && CommentTree.visible(r, viewerId))
@@ -75,10 +74,12 @@ public class BlogDetailService {
         Map<Long, Ratings.Sum> commentRatings = rows.isEmpty() ? Map.of() : repository.commentRatings(blogId);
         Map<Long, Integer> myCommentStars = viewerId == null || rows.isEmpty() ? Map.of()
                 : repository.myCommentStars(blogId, viewerId);
-        List<CommentNode> comments = CommentTree.build(rows, viewerId, best, "QA".equals(blog.type()), senpaiMin,
-                liked, r -> new Author(r.authorId(), r.authorName(), r.avatarUrl(),
+        // Order (CommentOrder): best answer, then 4–5★ ratings once the average shows, then oldest; same for everyone
+        List<CommentNode> comments = CommentTree.build(rows, viewerId, best, liked,
+                r -> new Author(r.authorId(), r.authorName(), r.avatarUrl(),
                         tags.getOrDefault(r.authorId(), List.of()), rankName(ranks, r.authorPoints())),
-                r -> Ratings.fromSum(commentRatings.get(r.id()), ratingMin, myCommentStars.get(r.id())));
+                r -> Ratings.fromSum(commentRatings.get(r.id()), ratingMin, myCommentStars.get(r.id())),
+                r -> Ratings.helpfulForOrder(commentRatings.get(r.id()), ratingMin));
 
         boolean published = "PUBLISHED".equals(blog.status());
         boolean member = me != null && "USER".equals(me.role());

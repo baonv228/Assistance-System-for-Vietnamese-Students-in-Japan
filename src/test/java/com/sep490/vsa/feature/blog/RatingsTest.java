@@ -137,6 +137,39 @@ class RatingsTest {
         assertThat(Ratings.minCount(Integer.MAX_VALUE)).isEqualTo(20);
     }
 
+    // ---------------------------------------------------------------- helpful ratings for the order of comments
+
+    @Test
+    void helpfulRatingsStartAtFourStars() {
+        assertThat(Ratings.HELPFUL_FROM).isEqualTo(4);
+    }
+
+    @Test
+    void aSumWithoutTheHelpfulCountHasNone() {
+        Ratings.Sum sum = new Ratings.Sum(4, 17);
+        assertThat(sum.count()).isEqualTo(4);
+        assertThat(sum.sum()).isEqualTo(17);
+        assertThat(sum.helpful()).isZero();
+        assertThat(sum).isEqualTo(new Ratings.Sum(4, 17, 0));
+    }
+
+    @Test
+    void helpfulRatingsCountForTheOrderOnlyOnceTheAverageShows() {
+        assertThat(Ratings.helpfulForOrder(null, 3)).as("no rating").isZero();
+        assertThat(Ratings.helpfulForOrder(new Ratings.Sum(0, 0, 0), 3)).as("count 0").isZero();
+        assertThat(Ratings.helpfulForOrder(new Ratings.Sum(2, 10, 2), 3)).as("count < min").isZero();
+        assertThat(Ratings.helpfulForOrder(new Ratings.Sum(3, 9, 2), 3)).as("count == min").isEqualTo(2);
+        assertThat(Ratings.helpfulForOrder(new Ratings.Sum(7, 30, 5), 3)).as("count > min").isEqualTo(5);
+        assertThat(Ratings.helpfulForOrder(new Ratings.Sum(4, 20, 4), 5)).as("count < raised min").isZero();
+        assertThat(Ratings.helpfulForOrder(new Ratings.Sum(3, 3, 0), 3)).as("only 1★").isZero();
+        // The same condition as the average shown on the page
+        for (int count = 0; count <= 6; count++) {
+            Ratings.Sum sum = new Ratings.Sum(count, 5L * count, count);
+            boolean shown = Ratings.fromSum(sum, 4, null).average() != null;
+            assertThat(Ratings.helpfulForOrder(sum, 4)).as("count %d", count).isEqualTo(shown ? count : 0);
+        }
+    }
+
     // ---------------------------------------------------------------- stars (RT-09)
 
     @Test

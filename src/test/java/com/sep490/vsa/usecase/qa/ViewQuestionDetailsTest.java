@@ -64,8 +64,9 @@ class ViewQuestionDetailsTest extends QuestionTestSupport {
     }
 
     @Test
-    @DisplayName("TC-1.18-02 [Luồng chính 4] – Thứ tự câu trả lời: câu trả lời hay nhất trước, rồi của \"Senpai tin cậy\", rồi các câu khác cũ trước; phản hồi nằm dưới câu trả lời, cũ trước")
-    void answersAreOrderedBestThenSenpaiThenOldest() throws Exception {
+    @DisplayName("TC-1.18-02 [Luồng chính 4] – Thứ tự câu trả lời: câu trả lời hay nhất trước, rồi các câu khác cũ trước, cấp bậc không ảnh hưởng; phản hồi nằm dưới câu trả lời, cũ trước")
+    void answersAreOrderedBestThenOldestWhateverTheRank() throws Exception {
+        // Follows the decision of 11/12/2026 (CLAUDE.md, docs/contribution/xep-hang-binh-luan.md), not SRS UC 1.15 step 4
         String t = token();
         long asker = member();
         long first = member();
@@ -87,12 +88,12 @@ class ViewQuestionDetailsTest extends QuestionTestSupport {
         JsonNode q = data(getAs(null, "/api/questions/{id}", id));
         JsonNode answers = q.get("comments");
 
-        assertThat(ids(answers)).containsExactly(aBest, aSenpai, a1, a3);
+        assertThat(ids(answers)).containsExactly(aBest, a1, aSenpai, a3);
         assertThat(answers.at("/0/best").asBoolean()).isTrue();
         assertThat(answers.at("/1/best").asBoolean()).isFalse();
-        assertThat(answers.at("/1/author/rankName").asText()).isEqualTo("Senpai tin cậy");
-        assertThat(ids(answers.at("/2/replies"))).containsExactly(r1, r2);
-        assertThat(answers.at("/2/replies/0/parentId").asLong()).isEqualTo(a1);
+        assertThat(ids(answers.at("/1/replies"))).containsExactly(r1, r2);
+        assertThat(answers.at("/1/replies/0/parentId").asLong()).isEqualTo(a1);
+        assertThat(answers.at("/2/author/rankName").asText()).isEqualTo("Senpai tin cậy");
         assertThat(q.get("commentCount").asInt()).isEqualTo(6);
         assertThat(q.get("bestCommentId").asLong()).isEqualTo(aBest);
     }

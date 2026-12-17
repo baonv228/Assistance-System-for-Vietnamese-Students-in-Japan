@@ -57,7 +57,15 @@ import java.util.function.Predicate;
  * {@code confident} (= worth answering from) when the best cosine similarity of the hits returned reaches
  * {@link Settings#minVectorScore()} or the best keyword coverage reaches {@link Settings#minKeywordCoverage()}: the
  * share of the question's content words a passage holds (title, heading and content), each word weighed by its rarity
- * in the knowledge base (BM25's idf), so "thẻ cư trú" counts more than "Nhật".
+ * in the knowledge base (BM25's idf), so "thẻ cư trú" counts more than "Nhật". A word typed with Vietnamese accents
+ * counts only with the same accents ({@link KnowledgeText#terms}: "mưa" is not "mua", "lạnh" not "lãnh"; "đau", "thẻ",
+ * "nhà" typed with accents are words of the subject, not "đâu", "thế", "nha"). A question of one such word ("rác",
+ * "visa") counts only for passages whose title or heading holds it: a word that only turns up in the text ("biển" of
+ * "biển hiệu", "trời" of "trời tối") says nothing about what the passage is about. {@code plausible} (= worth asking
+ * the model, which may still find no answer) when confident, or when the best cosine is at most
+ * {@value #PLAUSIBLE_MARGIN} under the threshold and a passage holds at least {@value #PLAUSIBLE_COVERAGE} of the
+ * question's content words ("mất visa thì cần làm gì": the passages about a lost passport and a lost residence card).
+ * Words of {@link QueryAliases} the knowledge base does not hold are searched as its own word ("baito" → "làm thêm").
  * <p>
  * Passages with the same normalised content are indexed once (the lowest document id, then chunk id, wins): guides
  * 34/44 of the live site repeat each other. A passage without a vector (or with one of another length) is found by
@@ -71,6 +79,10 @@ public final class KnowledgeSearchEngine {
     /** 0.30: best trade-off of the offline evaluation (docs/assistant/evaluation.md, 08/12/2026). */
     public static final double DEV_MIN_VECTOR_SCORE = 0.30;
     public static final double MIN_KEYWORD_COVERAGE = 0.60;
+    /** How far under {@code minVectorScore} the best cosine may be for a {@code plausible} search. */
+    public static final double PLAUSIBLE_MARGIN = 0.06;
+    /** Share of the question's content words a passage must hold for a {@code plausible} search. */
+    public static final double PLAUSIBLE_COVERAGE = 0.4;
     public static final int CANDIDATES = 20;
     public static final int RRF_K = 60;
     /** Words of a question read at most (a question is ≤ 500 characters). */
@@ -123,25 +135,39 @@ public final class KnowledgeSearchEngine {
                       double coverage, boolean phrase) {
     }
 
-    /** mode = HYBRID (both searches ran), KEYWORD (words only) or EMPTY (nothing indexed). */
-    public record Outcome(List<Hit> hits, boolean confident, String mode, double bestCosine, double bestCoverage) {
+    /**
+     * mode = HYBRID (both searches ran), KEYWORD (words only) or EMPTY (nothing indexed); {@code plausible}: see the
+     * class comment (always true when {@code confident}).
+     */
+    public record Outcome(List<Hit> hits, boolean confident, boolean plausible, String mode, double bestCosine,
+                          double bestCoverage) {
+    }
+
+    /**
+     * What the coverage reads of a passage: folded words and pairs of title, heading and content ({@code words}),
+     * {@link KnowledgeText#accentKeys} of the same text ({@code accents}), and both for the title and heading alone.
+     */
+    private record Words(Set<String> words, Set<String> accents, Set<String> topic, Set<String> topicAccents) {
+        static final Words NONE = new Words(Set.of(), Set.of(), Set.of(), Set.of());
     }
 
     private final List<Passage> passages;
-    private final List<Set<String>> words;
+    private final List<Words> words;
     private final Map<String, Integer> documentFrequency;
+    private final Map<String, Integer> accentFrequency;
     private final IndexSearcher searcher;
     private final String vectorModel;
     private final int dimensions;
     private final int vectorCount;
     private final int duplicates;
 
-    private KnowledgeSearchEngine(List<Passage> passages, List<Set<String>> words,
-                                  Map<String, Integer> documentFrequency, IndexSearcher searcher, String vectorModel,
+    private KnowledgeSearchEngine(List<Passage> passages, List<Words> words, Map<String, Integer> documentFrequency,
+                                  Map<String, Integer> accentFrequency, IndexSearcher searcher, String vectorModel,
                                   int dimensions, int vectorCount, int duplicates) {
         this.passages = passages;
         this.words = words;
         this.documentFrequency = documentFrequency;
+        this.accentFrequency = accentFrequency;
         this.searcher = searcher;
         this.vectorModel = vectorModel;
         this.dimensions = dimensions;
@@ -151,7 +177,7 @@ public final class KnowledgeSearchEngine {
 
     /** An engine holding nothing (mode EMPTY). */
     public static KnowledgeSearchEngine empty() {
-        return new KnowledgeSearchEngine(List.of(), List.of(), Map.of(), null, null, 0, 0, 0);
+        return new KnowledgeSearchEngine(List.of(), List.of(), Map.of(), Map.of(), null, null, 0, 0, 0);
     }
 
     /**
@@ -181,8 +207,9 @@ public final class KnowledgeSearchEngine {
             return empty();
         }
         int duplicates = input.size() - kept.size();
-        List<Set<String>> words = new ArrayList<>(kept.size());
+        List<Words> words = new ArrayList<>(kept.size());
         Map<String, Integer> df = new HashMap<>();
+        Map<String, Integer> accentDf = new HashMap<>();
         int vectors = 0;
         ByteBuffersDirectory directory = new ByteBuffersDirectory();
         try (IndexWriter writer = new IndexWriter(directory, new IndexWriterConfig(new SpaceAnalyzer()))) {
@@ -204,8 +231,15 @@ public final class KnowledgeSearchEngine {
                 List<String> bodyField = new ArrayList<>(titleWords);
                 bodyField.add(SEPARATOR);
                 bodyField.addAll(contentWords);
-                words.add(all);
+                Set<String> topic = new HashSet<>(titleWords);
+                topic.addAll(headingWords);
+                Set<String> topicAccents = KnowledgeText.accentKeys(passage.title());
+                topicAccents.addAll(KnowledgeText.accentKeys(passage.heading()));
+                Set<String> accents = new HashSet<>(topicAccents);
+                accents.addAll(KnowledgeText.accentKeys(passage.content()));
+                words.add(new Words(all, accents, topic, topicAccents));
                 all.forEach(word -> df.merge(word, 1, Integer::sum));
+                accents.forEach(word -> accentDf.merge(word, 1, Integer::sum));
 
                 org.apache.lucene.document.Document doc = new org.apache.lucene.document.Document();
                 doc.add(new StoredField(FIELD_ID, i));
@@ -229,8 +263,9 @@ public final class KnowledgeSearchEngine {
         }
         try {
             IndexSearcher searcher = new IndexSearcher(DirectoryReader.open(directory));
-            return new KnowledgeSearchEngine(List.copyOf(kept), List.copyOf(words), Map.copyOf(df), searcher,
-                    vectors > 0 ? vectorModel : null, vectors > 0 ? dims : 0, vectors, duplicates);
+            return new KnowledgeSearchEngine(List.copyOf(kept), List.copyOf(words), Map.copyOf(df),
+                    Map.copyOf(accentDf), searcher, vectors > 0 ? vectorModel : null, vectors > 0 ? dims : 0, vectors,
+                    duplicates);
         } catch (IOException e) {
             throw new UncheckedIOException("Could not open the knowledge index", e);
         }
@@ -278,15 +313,35 @@ public final class KnowledgeSearchEngine {
      * its model; a failure (busy, no key) falls back to the keyword search.
      */
     public Outcome search(String query, EmbeddingClient embeddings, int topK, Settings settings) {
+        String text = withAliases(query);
         float[] vector = null;
-        if (embeddings != null && acceptsQueryVectorsOf(embeddings.model()) && query != null && !query.isBlank()) {
+        if (embeddings != null && acceptsQueryVectorsOf(embeddings.model()) && text != null && !text.isBlank()) {
             try {
-                vector = embeddings.embedQuery(query);
+                vector = embeddings.embedQuery(text);
             } catch (LlmException e) {
                 vector = null;
             }
         }
-        return search(query, vector, topK, settings);
+        return search(text, vector, topK, settings);
+    }
+
+    /** The question with the {@link QueryAliases} this knowledge base does not hold replaced by its own words. */
+    public String withAliases(String query) {
+        return passages.isEmpty() ? query : QueryAliases.rewrite(query, this::holds);
+    }
+
+    /** True when some passage holds every word of the text and, for two words or more, each pair of neighbours. */
+    private boolean holds(String text) {
+        List<String> tokens = KnowledgeText.tokens(text);
+        if (tokens.isEmpty() || !tokens.stream().allMatch(documentFrequency::containsKey)) {
+            return false;
+        }
+        for (int i = 0; i + 1 < tokens.size(); i++) {
+            if (!documentFrequency.containsKey(tokens.get(i) + ' ' + tokens.get(i + 1))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** True when a question embedded by this model can be compared with the passages' vectors. */
@@ -297,17 +352,26 @@ public final class KnowledgeSearchEngine {
     /** The search itself; {@code queryVector} null (or of another length) = keyword search only. */
     public Outcome search(String query, float[] queryVector, int topK, Settings settings) {
         if (passages.isEmpty()) {
-            return new Outcome(List.of(), false, "EMPTY", 0, 0);
+            return new Outcome(List.of(), false, false, "EMPTY", 0, 0);
         }
         int limit = Math.max(1, topK);
-        List<String> tokens = KnowledgeText.tokens(query);
-        if (tokens.size() > MAX_QUERY_TOKENS) {
-            tokens = tokens.subList(0, MAX_QUERY_TOKENS);
+        query = withAliases(query);
+        List<KnowledgeText.Term> typed = KnowledgeText.terms(query);
+        if (typed.size() > MAX_QUERY_TOKENS) {
+            typed = typed.subList(0, MAX_QUERY_TOKENS);
         }
+        List<String> tokens = typed.stream().map(KnowledgeText.Term::folded).toList();
+        // The question's words of the subject, once each by their letters, as first typed ("kết quả … tối qua"
+        // weighs "qua" once): typed with accents, a passage holds the word only with them ("mưa" is not "mua")
+        Set<KnowledgeText.Term> contentTerms = new LinkedHashSet<>();
         Set<String> terms = new LinkedHashSet<>();
-        for (String token : tokens) {
-            if (KnowledgeText.meaningful(token)) {
-                terms.add(token);
+        Set<String> seen = new HashSet<>();
+        for (KnowledgeText.Term term : typed) {
+            if (term.content() && seen.add(term.folded())) {
+                contentTerms.add(new KnowledgeText.Term(term.folded(), term.accent(), true));
+                if (KnowledgeText.meaningful(term.folded())) {
+                    terms.add(term.folded());
+                }
             }
         }
         boolean vectorSearch = queryVector != null && vectorCount > 0 && queryVector.length == dimensions
@@ -336,50 +400,84 @@ public final class KnowledgeSearchEngine {
             throw new UncheckedIOException("Knowledge search failed", e);
         }
 
+        // Weights of the coverage. "Soft" words are words of the subject only through their accents ("thẻ", "nhà",
+        // "bán", "mượn": without accents "the", "nha", "ban", "muon" are question words): a passage holding one covers
+        // more, one without it does not cover less, unless the question has no other word of its subject
         double totalWeight = 0;
-        Map<String, Double> weights = new HashMap<>();
-        for (String term : terms) {
+        double softWeight = 0;
+        Map<KnowledgeText.Term, Double> weights = new LinkedHashMap<>();
+        Set<KnowledgeText.Term> soft = new HashSet<>();
+        for (KnowledgeText.Term term : contentTerms) {
             double w = idf(term);
             weights.put(term, w);
-            totalWeight += w;
+            if (KnowledgeText.meaningful(term.folded())) {
+                totalWeight += w;
+            } else {
+                soft.add(term);
+                softWeight += w;
+            }
         }
         // Neighbouring content words of the question ("tong thong", "gia han", "在留 留カ"): a passage holding the
         // syllables of a question but none of its words ("cư" and "trú" apart) does not count as covering it. Only
         // pairs some passage holds are asked for: a pair across two words of the question ("rác ngày" in "đổ rác ngày
         // nào") is in no passage; when no pair of the question is, the passage must hold every content word instead
-        Set<String> contentPairs = new LinkedHashSet<>();
-        for (int i = 0; i + 1 < tokens.size(); i++) {
-            String a = tokens.get(i);
-            String b = tokens.get(i + 1);
-            if (KnowledgeText.meaningful(a) && KnowledgeText.meaningful(b) && KnowledgeText.sameScript(a, b)) {
-                contentPairs.add(a + ' ' + b);
+        Set<List<KnowledgeText.Term>> contentPairs = new LinkedHashSet<>();
+        for (int i = 0; i + 1 < typed.size(); i++) {
+            KnowledgeText.Term a = typed.get(i);
+            KnowledgeText.Term b = typed.get(i + 1);
+            if (a.content() && b.content() && KnowledgeText.sameScript(a.folded(), b.folded())) {
+                contentPairs.add(List.of(a, b));
             }
         }
-        List<String> knownPairs = contentPairs.stream().filter(documentFrequency::containsKey).toList();
+        List<List<KnowledgeText.Term>> knownPairs = contentPairs.stream()
+                .filter(pair -> words.stream().anyMatch(w -> holdsPair(w, pair))).toList();
+        // One Vietnamese word ("rác", "nhà", "biển", "khu"): the passage must be about it (title or heading); in a
+        // text it is often part of another word ("biển hiệu", "yêu cầu", "khu phố"). A term of its own ("nenkin",
+        // "konbini") or a Japanese word counts wherever a passage holds it
+        KnowledgeText.Term onlyWord = contentTerms.size() == 1 ? contentTerms.iterator().next() : null;
+        if (onlyWord != null && (KnowledgeText.isJapanese(onlyWord.folded().codePointAt(0))
+                || onlyWord.accent() == null && !KnowledgeText.vietnameseSyllable(onlyWord.folded()))) {
+            onlyWord = null;
+        }
         List<Hit> hits = new ArrayList<>();
         for (Map.Entry<Integer, int[]> entry : ranks.entrySet()) {
             int pid = entry.getKey();
             int keywordRank = entry.getValue()[0];
             int vectorRank = entry.getValue()[1];
+            // A passage still waiting for its vector (the embedding quota ran out at a start, 16/12/2026: the
+            // train guide, first by its words, fell out of the top 5 behind passages found both ways) cannot be
+            // ranked by meaning: its keyword rank stands in for the vector rank
+            int meaningRank = vectorRank > 0 ? vectorRank
+                    : vectorSearch && passages.get(pid).vector() == null ? keywordRank : 0;
             double score = (keywordRank > 0 ? 1.0 / (settings.rrfK() + keywordRank) : 0)
-                    + (vectorRank > 0 ? 1.0 / (settings.rrfK() + vectorRank) : 0);
+                    + (meaningRank > 0 ? 1.0 / (settings.rrfK() + meaningRank) : 0);
             Double cosine = cosines.get(pid);
             if (cosine == null && vectorSearch && passages.get(pid).vector() != null) {
                 cosine = cosine(queryVector, passages.get(pid).vector());
             }
             double coverage = 0;
-            Set<String> passageWords = words.get(pid);
-            if (totalWeight > 0) {
+            Words passageWords = words.get(pid);
+            if (totalWeight + softWeight > 0) {
                 double found = 0;
-                for (Map.Entry<String, Double> w : weights.entrySet()) {
-                    if (passageWords.contains(w.getKey())) {
-                        found += w.getValue();
+                double foundSoft = 0;
+                for (Map.Entry<KnowledgeText.Term, Double> w : weights.entrySet()) {
+                    if (w.getKey().in(passageWords.words(), passageWords.accents())) {
+                        if (soft.contains(w.getKey())) {
+                            foundSoft += w.getValue();
+                        } else {
+                            found += w.getValue();
+                        }
                     }
                 }
-                coverage = found / totalWeight;
+                coverage = totalWeight > 0 ? (found + foundSoft) / (totalWeight + foundSoft) : foundSoft / softWeight;
             }
-            boolean phrase = contentPairs.isEmpty() || knownPairs.stream().anyMatch(passageWords::contains)
-                    || knownPairs.isEmpty() && coverage > 0.999;
+            boolean phrase;
+            if (onlyWord != null) {
+                phrase = onlyWord.in(passageWords.topic(), passageWords.topicAccents());
+            } else {
+                phrase = contentPairs.isEmpty() || knownPairs.stream().anyMatch(pair -> holdsPair(passageWords, pair))
+                        || knownPairs.isEmpty() && coverage > 0.999;
+            }
             hits.add(new Hit(passages.get(pid), score, vectorRank > 0 ? vectorRank : null,
                     keywordRank > 0 ? keywordRank : null, cosine, coverage, phrase));
         }
@@ -419,7 +517,9 @@ public final class KnowledgeSearchEngine {
         boolean confident = !hits.isEmpty()
                 && (vectorSearch && bestCosine >= settings.minVectorScore()
                 || bestCoverage >= settings.minKeywordCoverage());
-        return new Outcome(List.copyOf(hits), confident, vectorSearch ? "HYBRID" : "KEYWORD", bestCosine,
+        boolean plausible = confident || vectorSearch && bestCosine >= settings.minVectorScore() - PLAUSIBLE_MARGIN
+                && hits.stream().anyMatch(hit -> hit.coverage() >= PLAUSIBLE_COVERAGE);
+        return new Outcome(List.copyOf(hits), confident, plausible, vectorSearch ? "HYBRID" : "KEYWORD", bestCosine,
                 bestCoverage);
     }
 
@@ -478,8 +578,9 @@ public final class KnowledgeSearchEngine {
             clauses += 2;
         }
         // Typed with accents: the same words and pairs again in the accented field, a bonus for the passages that
-        // hold them as typed ("động đất", not "đồng đặt", which folds to the same "dong dat")
-        if (clauses > 0 && VietnameseText.hasDiacritics(text)) {
+        // hold them as typed ("động đất", not "đồng đặt", which folds to the same "dong dat"); a word that is a word
+        // of the subject only with its accents ("thẻ", "đau", "nhà") is searched there only, with the weight of a word
+        if (VietnameseText.hasDiacritics(text)) {
             List<String> accented = KnowledgeText.accentedTokens(text);
             if (accented.size() > MAX_QUERY_TOKENS) {
                 accented = accented.subList(0, MAX_QUERY_TOKENS);
@@ -489,7 +590,10 @@ public final class KnowledgeSearchEngine {
                 String a = accented.get(i);
                 boolean meaningfulA = KnowledgeText.meaningfulAccented(a);
                 if (meaningfulA && seen.add(a)) {
-                    query.add(new BoostQuery(new TermQuery(new Term(FIELD_ACCENTED, a)), 0.5f), BooleanClause.Occur.SHOULD);
+                    boolean onlyHere = !KnowledgeText.meaningful(VietnameseText.foldKeepingKanaMarks(a));
+                    query.add(new BoostQuery(new TermQuery(new Term(FIELD_ACCENTED, a)), onlyHere ? 1.5f : 0.5f),
+                            BooleanClause.Occur.SHOULD);
+                    clauses++;
                 }
                 if (i + 1 < accented.size()) {
                     String b = accented.get(i + 1);
@@ -497,6 +601,7 @@ public final class KnowledgeSearchEngine {
                     if (KnowledgeText.sameScript(a, b) && (meaningfulA || meaningfulB) && seen.add(a + ' ' + b)) {
                         float weight = meaningfulA && meaningfulB ? 1f : 0.5f;
                         query.add(new BoostQuery(new PhraseQuery(FIELD_ACCENTED, a, b), weight), BooleanClause.Occur.SHOULD);
+                        clauses++;
                     }
                 }
             }
@@ -511,11 +616,25 @@ public final class KnowledgeSearchEngine {
         }
     }
 
-    /** BM25's idf: rare words weigh more; a word no passage holds weighs most. */
-    private double idf(String term) {
+    /**
+     * BM25's idf: rare words weigh more; a word no passage holds weighs most. A word typed with accents is counted
+     * with them ("mưa" by the passages holding "mưa", not "mua").
+     */
+    private double idf(KnowledgeText.Term term) {
         int n = passages.size();
-        int df = documentFrequency.getOrDefault(term, 0);
+        int df = term.accent() == null ? documentFrequency.getOrDefault(term.folded(), 0)
+                : Math.min(documentFrequency.getOrDefault(term.folded(), 0),
+                accentFrequency.getOrDefault(term.accent(), 0));
         return Math.log(1 + (n - df + 0.5) / (df + 0.5));
+    }
+
+    /** The passage holds both words next to each other, each with its accents when typed with them. */
+    private static boolean holdsPair(Words passage, List<KnowledgeText.Term> pair) {
+        KnowledgeText.Term a = pair.get(0);
+        KnowledgeText.Term b = pair.get(1);
+        return passage.words().contains(a.folded() + ' ' + b.folded())
+                && (a.accent() == null || passage.accents().contains(a.accent()))
+                && (b.accent() == null || passage.accents().contains(b.accent()));
     }
 
     private int pid(int doc) throws IOException {

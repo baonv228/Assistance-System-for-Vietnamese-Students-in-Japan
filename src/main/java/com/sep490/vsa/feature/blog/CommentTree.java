@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.ToIntFunction;
 
 /**
  * Builds the comment tree of a post from flat rows (by {@code parent_id}).
@@ -21,8 +22,9 @@ import java.util.function.Function;
  *   <li>Published comments are shown. Hidden, rejected or deleted comments, and comments of locked or deleted
  *       accounts ({@link ActiveAuthors}), are left out, unless they still have visible replies: then they stay as an
  *       empty placeholder (no writer, no text) so the replies keep their context.</li>
- *   <li>Top level: the best answer first; on a question, answers by "Senpai tin cậy" come next (rank perk);
- *       then oldest first. Replies are always oldest first.</li>
+ *   <li>Order ({@link CommentOrder}, the same for posts and questions and for every viewer): top level the best
+ *       answer first, then the comments with more 4–5★ ratings ({@link Ratings#helpfulForOrder}; a placeholder counts
+ *       none), then oldest first; replies always oldest first, each under its parent.</li>
  *   <li>Replies deeper than {@link BlogActionService#MAX_REPLY_DEPTH} are refused; older rows that are deeper
  *       are shown under their ancestor at that depth. So the tree, and the JSON of the page, nests at most one level
  *       more than that, whatever the data (a long chain once made the page fail for everyone).</li>
@@ -34,18 +36,25 @@ final class CommentTree {
     }
 
     /**
-     * @param senpaiMinPoints points needed for the highest rank; their answers are listed first on a question
-     * @param author          turns a comment row into its author (name, tags, rank)
+     * The tree without ratings: no comment carries stars and the top level is the best answer, then oldest first.
+     *
+     * @param author turns a comment row into its author (name, tags, rank)
      */
-    static List<CommentNode> build(List<CommentRow> rows, Long viewerId, Long bestCommentId, boolean question,
-                                   int senpaiMinPoints, Set<Long> likedByViewer, Function<CommentRow, Author> author) {
-        return build(rows, viewerId, bestCommentId, question, senpaiMinPoints, likedByViewer, author, r -> null);
+    static List<CommentNode> build(List<CommentRow> rows, Long viewerId, Long bestCommentId, Set<Long> likedByViewer,
+                                   Function<CommentRow, Author> author) {
+        return build(rows, viewerId, bestCommentId, likedByViewer, author, r -> null, r -> 0);
     }
 
-    /** @param rating the stars given to a shown comment ({@link Ratings}); placeholders get none */
-    static List<CommentNode> build(List<CommentRow> rows, Long viewerId, Long bestCommentId, boolean question,
-                                   int senpaiMinPoints, Set<Long> likedByViewer, Function<CommentRow, Author> author,
-                                   Function<CommentRow, Rating> rating) {
+    /**
+     * @param bestCommentId the best answer while it is shown (null: none, or a post); listed first
+     * @param author        turns a comment row into its author (name, tags, rank)
+     * @param rating        the stars given to a shown comment ({@link Ratings}); placeholders get none
+     * @param helpful       the 4–5★ ratings a comment brings to the order ({@link Ratings#helpfulForOrder}); read only
+     *                      for top-level rows, and 0 for a row not shown as itself, whoever looks
+     */
+    static List<CommentNode> build(List<CommentRow> rows, Long viewerId, Long bestCommentId, Set<Long> likedByViewer,
+                                   Function<CommentRow, Author> author, Function<CommentRow, Rating> rating,
+                                   ToIntFunction<CommentRow> helpful) {
         Map<Long, List<CommentRow>> children = new HashMap<>();
         List<CommentRow> roots = new ArrayList<>();
         Map<Long, Long> shownUnder = shownParents(rows);
@@ -57,14 +66,13 @@ final class CommentTree {
                 children.computeIfAbsent(parent, k -> new ArrayList<>()).add(r);
             }
         }
-        Comparator<CommentRow> oldestFirst = Comparator.comparing(CommentRow::createdAt,
-                Comparator.nullsLast(Comparator.naturalOrder())).thenComparing(CommentRow::id);
-        Comparator<CommentRow> topOrder = Comparator
-                .comparing((CommentRow r) -> r.id().equals(bestCommentId) ? 0 : 1)
-                .thenComparing(r -> question && r.authorPoints() >= senpaiMinPoints ? 0 : 1)
-                .thenComparing(oldestFirst);
+        // A placeholder (hidden, removed, author locked or deleted) keeps its place by time, even with old ratings
+        // (BR-CR-04); read without the viewer, so nobody's own comment moves up (BR-CR-09)
+        ToIntFunction<CommentRow> shownHelpful = r -> visible(r, null) ? helpful.applyAsInt(r) : 0;
+        Comparator<CommentRow> topOrder = CommentOrder.topLevel(bestCommentId, shownHelpful);
 
-        Builder builder = new Builder(children, viewerId, bestCommentId, likedByViewer, author, rating, oldestFirst);
+        Builder builder = new Builder(children, viewerId, bestCommentId, likedByViewer, author, rating,
+                CommentOrder.REPLIES);
         return roots.stream().sorted(topOrder).map(builder::node).filter(n -> n != null).toList();
     }
 

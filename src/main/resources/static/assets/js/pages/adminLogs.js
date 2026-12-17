@@ -45,6 +45,15 @@ async function main() {
                 <option value="KB_DOCUMENT_SHOWN">Hiện tài liệu Trợ lý (KB_DOCUMENT_SHOWN)</option>
                 <option value="KB_DOCUMENT_DELETED">Xóa tài liệu Trợ lý (KB_DOCUMENT_DELETED)</option>
                 <option value="KB_SYNCED">Đồng bộ kho tri thức Trợ lý (KB_SYNCED)</option>
+                <option value="WORK_RULE_CREATED">Thêm phiên bản quy định làm thêm (WORK_RULE_CREATED)</option>
+                <option value="WORK_RULE_UPDATED">Sửa phiên bản quy định làm thêm (WORK_RULE_UPDATED)</option>
+                <option value="WORK_RULE_DELETED">Xóa phiên bản quy định làm thêm (WORK_RULE_DELETED)</option>
+                <option value="WORK_MIN_WAGE_CREATED">Thêm lương tối thiểu (WORK_MIN_WAGE_CREATED)</option>
+                <option value="WORK_MIN_WAGE_UPDATED">Sửa lương tối thiểu (WORK_MIN_WAGE_UPDATED)</option>
+                <option value="WORK_MIN_WAGE_DELETED">Xóa lương tối thiểu (WORK_MIN_WAGE_DELETED)</option>
+                <option value="WORK_THRESHOLD_CREATED">Thêm mốc thu nhập (WORK_THRESHOLD_CREATED)</option>
+                <option value="WORK_THRESHOLD_UPDATED">Sửa mốc thu nhập (WORK_THRESHOLD_UPDATED)</option>
+                <option value="WORK_THRESHOLD_DELETED">Xóa mốc thu nhập (WORK_THRESHOLD_DELETED)</option>
             </select>
 
             <button type="button" class="btn sm" id="refreshLogsBtn">
@@ -106,7 +115,7 @@ function renderLogsTable(container, pageResult) {
                         <div class="note" style="font-size:12px;">Vai trò: ${esc(log.actorRole || "Chưa lưu")}</div>
                     </td>
                     <td><span class="badge ${getActionBadgeClass(log.action)}">${esc(formatAction(log.action))}</span></td>
-                    <td><code>${esc(log.targetType || "-")}${log.targetId ? ` #${log.targetId}` : ""}</code></td>
+                    <td><code>${esc(formatTarget(log.targetType))}${log.targetId ? ` #${log.targetId}` : ""}</code></td>
                     <td>${esc(log.description || "-")}</td>
                     <td>
                         <button type="button" class="btn sm" data-view-diff="${log.id}" data-log="${esc(JSON.stringify(log))}">
@@ -174,7 +183,7 @@ function renderLogsTable(container, pageResult) {
 function openDiffModal(log) {
     const actorRole = log.actorRole || "Chưa lưu";
     const target = log.targetType
-        ? `${log.targetType}${log.targetId !== null && log.targetId !== undefined ? ` #${log.targetId}` : ""}`
+        ? `${formatTarget(log.targetType)}${log.targetId !== null && log.targetId !== undefined ? ` #${log.targetId}` : ""}`
         : "-";
     const bodyHtml = `
         <div class="field">
@@ -254,7 +263,26 @@ function formatAction(action) {
         case "KB_DOCUMENT_SHOWN": return "Hiện tài liệu Trợ lý";
         case "KB_DOCUMENT_DELETED": return "Xóa tài liệu Trợ lý";
         case "KB_SYNCED": return "Đồng bộ kho tri thức";
+        case "WORK_RULE_CREATED": return "Thêm phiên bản quy định";
+        case "WORK_RULE_UPDATED": return "Sửa phiên bản quy định";
+        case "WORK_RULE_DELETED": return "Xóa phiên bản quy định";
+        case "WORK_MIN_WAGE_CREATED": return "Thêm lương tối thiểu";
+        case "WORK_MIN_WAGE_UPDATED": return "Sửa lương tối thiểu";
+        case "WORK_MIN_WAGE_DELETED": return "Xóa lương tối thiểu";
+        case "WORK_THRESHOLD_CREATED": return "Thêm mốc thu nhập";
+        case "WORK_THRESHOLD_UPDATED": return "Sửa mốc thu nhập";
+        case "WORK_THRESHOLD_DELETED": return "Xóa mốc thu nhập";
         default: return action;
+    }
+}
+
+/** Loại đối tượng của nhật ký: tên tiếng Việt cho các loại của "Quy định làm thêm", các loại khác giữ nguyên mã. */
+function formatTarget(targetType) {
+    switch (targetType) {
+        case "WORK_RULE": return "Quy định làm thêm (WORK_RULE)";
+        case "WORK_MIN_WAGE": return "Lương tối thiểu (WORK_MIN_WAGE)";
+        case "WORK_THRESHOLD": return "Mốc thu nhập (WORK_THRESHOLD)";
+        default: return targetType || "-";
     }
 }
 
@@ -278,6 +306,15 @@ function getActionBadgeClass(action) {
         case "KB_SYNCED": return "lan";
         case "KB_DOCUMENT_HIDDEN": return "warn";
         case "KB_DOCUMENT_DELETED": return "crit";
+        case "WORK_RULE_CREATED":
+        case "WORK_MIN_WAGE_CREATED":
+        case "WORK_THRESHOLD_CREATED": return "ok";
+        case "WORK_RULE_UPDATED":
+        case "WORK_MIN_WAGE_UPDATED":
+        case "WORK_THRESHOLD_UPDATED": return "lan";
+        case "WORK_RULE_DELETED":
+        case "WORK_MIN_WAGE_DELETED":
+        case "WORK_THRESHOLD_DELETED": return "crit";
         default: return "";
     }
 }

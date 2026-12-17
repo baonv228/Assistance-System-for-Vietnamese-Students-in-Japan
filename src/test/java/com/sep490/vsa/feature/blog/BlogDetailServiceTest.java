@@ -461,12 +461,18 @@ class BlogDetailServiceTest {
         }
 
         @Test
-        @DisplayName("UTC-087 Trên bài viết, bình luận của \"Senpai tin cậy\" không được đưa lên trước")
+        @DisplayName("UTC-087 Trên bài viết, bình luận của \"Senpai tin cậy\" không được đưa lên trước, kể cả khi cùng số lượt chấm 4–5★")
         void utc087_senpaiCommentIsNotMovedUpOnAPost() {
             givenBlog(post("PUBLISHED"));
             when(repository.comments(POST_ID)).thenReturn(List.of(
                     comment(301, POST_ID, null, 11, 0, "PUBLISHED", 1),
                     comment(302, POST_ID, null, 12, 450, "PUBLISHED", 2)));
+
+            assertThat(ids(service.detail(POST_ID, null, "POST").comments())).containsExactly(301L, 302L);
+
+            when(feed.ratingMinCount()).thenReturn(3);
+            when(repository.commentRatings(POST_ID)).thenReturn(Map.of(
+                    301L, new Ratings.Sum(3, 15, 3), 302L, new Ratings.Sum(3, 15, 3)));
 
             assertThat(ids(service.detail(POST_ID, null, "POST").comments())).containsExactly(301L, 302L);
         }
@@ -678,38 +684,47 @@ class BlogDetailServiceTest {
         }
 
         @Test
-        @DisplayName("UTC-224 Thứ tự: hay nhất, rồi \"Senpai tin cậy\" (450 điểm), rồi các câu khác cũ trước")
-        void utc224_senpaiAnswersComeRightAfterTheBestOne() {
+        @DisplayName("UTC-224 Thứ tự: hay nhất, rồi các câu khác cũ trước; \"Senpai tin cậy\" (450 điểm) không được đưa lên")
+        void utc224_bestAnswerFirstThenOldestSenpaiNotMovedUp() {
             List<CommentNode> answers = answersOf(question("PUBLISHED", 304L), List.of(
                     comment(301, QUESTION_ID, null, 11, 0, "PUBLISHED", 1),
                     comment(302, QUESTION_ID, null, 12, 450, "PUBLISHED", 2),
                     comment(303, QUESTION_ID, null, 13, 0, "PUBLISHED", 3),
                     comment(304, QUESTION_ID, null, 14, 0, "PUBLISHED", 4)));
 
-            assertThat(ids(answers)).containsExactly(304L, 302L, 301L, 303L);
-            assertThat(answers.get(1).author().rankName()).isEqualTo("Senpai tin cậy");
+            assertThat(ids(answers)).containsExactly(304L, 301L, 302L, 303L);
+            assertThat(answers.get(2).author().rankName()).isEqualTo("Senpai tin cậy");
         }
 
         @Test
-        @DisplayName("UTC-225 Ngưỡng Senpai: 300 điểm được đưa lên, 299 điểm thì không")
-        void utc225_senpaiThresholdIsTheHighestRank() {
+        @DisplayName("UTC-225 Câu trả lời của người 299 điểm và 300 điểm: thứ tự chỉ theo thời gian đăng")
+        void utc225_pointsAroundTheSenpaiThresholdDoNotChangeTheOrder() {
             List<CommentNode> answers = answersOf(question("PUBLISHED", null), List.of(
                     comment(301, QUESTION_ID, null, 11, 299, "PUBLISHED", 1),
                     comment(302, QUESTION_ID, null, 12, 300, "PUBLISHED", 2)));
 
-            assertThat(ids(answers)).containsExactly(302L, 301L);
+            assertThat(ids(answers)).containsExactly(301L, 302L);
+            assertThat(answers).extracting(a -> a.author().rankName())
+                    .containsExactly("Người chỉ đường", "Senpai tin cậy");
         }
 
         @Test
-        @DisplayName("UTC-226 Bảng hạng trống: không ai được ưu tiên, câu trả lời cũ trước")
-        void utc226_noRankTableMeansOldestFirst() {
-            when(repository.ranks()).thenReturn(List.of());
-
-            List<CommentNode> answers = answersOf(question("PUBLISHED", null), List.of(
+        @DisplayName("UTC-226 Bảng hạng trống không đổi thứ tự: hay nhất, rồi câu được chấm 4–5★, rồi cũ trước")
+        void utc226_emptyRankTableChangesNothing() {
+            when(feed.ratingMinCount()).thenReturn(3);
+            when(repository.commentRatings(QUESTION_ID)).thenReturn(Map.of(303L, new Ratings.Sum(3, 14, 3)));
+            List<CommentRow> rows = List.of(
                     comment(301, QUESTION_ID, null, 11, 0, "PUBLISHED", 1),
-                    comment(302, QUESTION_ID, null, 12, 5000, "PUBLISHED", 2)));
+                    comment(302, QUESTION_ID, null, 12, 5000, "PUBLISHED", 2),
+                    comment(303, QUESTION_ID, null, 13, 0, "PUBLISHED", 3),
+                    comment(304, QUESTION_ID, null, 14, 0, "PUBLISHED", 4));
 
-            assertThat(ids(answers)).containsExactly(301L, 302L);
+            List<CommentNode> withRanks = answersOf(question("PUBLISHED", 304L), rows);
+            when(repository.ranks()).thenReturn(List.of());
+            List<CommentNode> withoutRanks = answersOf(question("PUBLISHED", 304L), rows);
+
+            assertThat(ids(withRanks)).containsExactly(304L, 303L, 301L, 302L);
+            assertThat(ids(withoutRanks)).isEqualTo(ids(withRanks));
         }
 
         @Test
