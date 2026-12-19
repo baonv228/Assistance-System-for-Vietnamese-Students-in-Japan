@@ -489,6 +489,14 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
     button; guests 401. API `/api/me/chats/**` (`ChatController`); page `/messages`, `/messages/{id}`,
     `/messages?to={userId}` (`pages/messages.html`, `assets/js/pages/messages.js`, `assets/css/messages.css`; loads
     blog.css + blog-detail.css for avatars, dialogs, toast, and `assets/css/chat-media.css`). Text ≤ 2,000 characters.
+  - Look of Messenger web (user request 17/12/2026, colours kept the site's pink): list column with round buttons
+    ("Người đã chặn" panel, notification settings), "Tìm theo tên" (accents ignored, in the browser), chips "Tất cả /
+    Chưa đọc / Lời mời", 56 px avatars, "preview · 3 phút" and a dot when unread; the conversation in a rounded card,
+    one sender's messages grouped (avatar on the last, a time line after a new day or 20 minutes, full time on hover),
+    1–3 emoji alone drawn big, quoted replies above the bubble ("X đã trả lời bạn"), react / reply / "⋮" (copy, edit,
+    recall, report through `post-menu.js openMenu`) beside the bubble on hover, above it after a long press on touch;
+    the box is a pill "Tin nhắn" with mic and photo on its left, and an empty box makes the send button a 👍 that sends
+    "👍" (`sendLook`). The reply bar never widens the box (`.chat-compose` one `minmax(0, 1fr)` column).
   - One conversation per pair (`chat_conversations` UQ(user_low_id, user_high_id); two first messages at the same moment
     share it). The first message to someone is a request ("Lời mời" tab): the writer may send `PENDING_MAX` (3) messages
     in all until the member asked accepts or answers (answering accepts), and sees no "Đã xem" before that. "Từ chối":
