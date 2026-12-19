@@ -27,17 +27,19 @@ public class BlogFeedController {
     }
 
     /**
-     * GET /api/blogs?q=&topicIds=1,2&sort=NEWEST|LIKES|COMMENTS&page=0&size=10
-     * ({@code page} starts at 0).
+     * GET /api/blogs?q=&topicIds=1,2&sort=NEWEST|LIKES|COMMENTS|RATING&stars=1..5&page=0&size=10
+     * ({@code page} starts at 0; {@code stars}: only posts whose shown average rounds half up to that many stars,
+     * {@link BlogFeedQuery#stars()}).
      */
     @GetMapping
     public ApiResponse<BlogPage> list(@RequestParam(required = false) String q,
                                       @RequestParam(required = false) List<Long> topicIds,
                                       @RequestParam(required = false) String sort,
+                                      @RequestParam(required = false) String stars,
                                       @RequestParam(required = false) Integer page,
                                       @RequestParam(required = false) Integer size,
                                       @AuthenticationPrincipal AppUserPrincipal me) {
-        BlogFeedQuery query = BlogFeedQuery.of(q, topicIds, sort, page, size, me == null ? null : me.id());
+        BlogFeedQuery query = BlogFeedQuery.of(q, topicIds, sort, page, size, me == null ? null : me.id(), stars);
         return ApiResponse.ok("OK", service.list(query));
     }
 

@@ -18,6 +18,7 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -63,7 +64,7 @@ public class BlogFeedRepository {
 
     public long count(BlogFeedQuery query) {
         MapSqlParameterSource params = new MapSqlParameterSource();
-        String where = where(query, params);
+        String where = where(query, params) + starsFilter(query, params);
         Long total = jdbc.queryForObject("SELECT COUNT(*) FROM blogs b WHERE " + where, params, Long.class);
         return total == null ? 0 : total;
     }
@@ -72,7 +73,7 @@ public class BlogFeedRepository {
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("limit", query.size())
                 .addValue("offset", (long) query.page() * query.size());
-        String where = where(query, params);
+        String where = where(query, params) + starsFilter(query, params);
         String order = switch (query.sort()) {
             // Moderator-pinned posts stay on top of the default view
             case NEWEST -> "b.is_pinned DESC, b.created_at DESC, b.id DESC";
@@ -85,8 +86,38 @@ public class BlogFeedRepository {
     }
 
     /**
-     * Published posts (not questions) of active accounts with these ids, in the given order (used for the featured
-     * block: a post whose author was locked after the hourly snapshot is left out at once).
+     * "Lọc theo số sao": how many posts of the list (its search and topics, never its own star filter) count as 1–5
+     * stars ({@link Ratings#blogStarsSql}); index 0 = 1 star. Posts whose average does not show yet count nowhere.
+     */
+    public List<Long> starCounts(BlogFeedQuery query) {
+        MapSqlParameterSource params = new MapSqlParameterSource().addValue("ratingMin", ratingMinCount());
+        String where = where(query, params);
+        long[] counts = new long[5];
+        jdbc.query("SELECT s, COUNT(*) FROM (SELECT " + Ratings.blogStarsSql() + " AS s FROM blogs b WHERE " + where
+                + ") x WHERE s IS NOT NULL GROUP BY s", params, (ResultSet rs) -> {
+                    while (rs.next()) {
+                        int stars = rs.getInt(1);
+                        if (stars >= 1 && stars <= 5) {
+                            counts[stars - 1] = rs.getLong(2);
+                        }
+                    }
+                    return null;
+                });
+        return Arrays.stream(counts).boxed().toList();
+    }
+
+    /** " AND (the post's stars) = :stars" while the list is filtered by stars, else nothing. */
+    private String starsFilter(BlogFeedQuery query, MapSqlParameterSource params) {
+        if (query.stars() == null) {
+            return "";
+        }
+        params.addValue("stars", query.stars()).addValue("ratingMin", ratingMinCount());
+        return " AND " + Ratings.blogStarsSql() + " = :stars";
+    }
+
+    /**
+     * Published posts (not questions) of active accounts with these ids, in the given order (used for "Bài nổi bật":
+     * the cards in the order of the computed ranking).
      */
     public List<Row> findPublished(List<Long> ids) {
         if (ids.isEmpty()) {

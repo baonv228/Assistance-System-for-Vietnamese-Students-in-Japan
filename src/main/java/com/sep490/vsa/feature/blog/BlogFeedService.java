@@ -58,7 +58,17 @@ public class BlogFeedService {
         }
         List<BlogCard> items = total == 0 ? List.of()
                 : cards(repository.find(query), EXCERPT_LENGTH, query.viewerId());
-        return new BlogPage(items, query.page(), query.size(), total, totalPages, query.filtered());
+        return new BlogPage(items, query.page(), query.size(), total, totalPages, query.filtered(),
+                fiveCounts(repository.starCounts(query.withStars(null))));
+    }
+
+    /** The counts of 1–5 stars, always five numbers (zeros for whatever is missing). */
+    static List<Long> fiveCounts(List<Long> counts) {
+        Long[] five = {0L, 0L, 0L, 0L, 0L};
+        for (int i = 0; counts != null && i < Math.min(5, counts.size()); i++) {
+            five[i] = counts.get(i) == null ? 0L : counts.get(i);
+        }
+        return List.of(five);
     }
 
     public Overview overview() {

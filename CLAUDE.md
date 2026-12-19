@@ -732,6 +732,17 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   only the newest answer drawn); `ui.js showPressed` keeps a pressed `.seg` button in view on phones. Tests:
   `RatingFlowTest`, `RatingRulesFlowTest`, `RatingRaceFlowTest` (all on `asvsj_rating_test_20261209`), `RatingsTest`,
   `AuthRulesMailboxOfTest`, `src/test/js/rating.test.mjs`.
+- "Lọc theo số sao" (user request 17/12/2026; `Ratings.roundedStars`, `Ratings.blogStarsSql()`, `lib/star-filter.js`):
+  the average as shown (one decimal) rounds half up to whole stars, 4,5 → 5 and 4,4 → 4, so "4 sao" = 3,5–4,4; an item
+  whose average does not show yet (under `rating_min_count` ratings; a place without a review) is in no choice. Blog:
+  `GET /api/blogs?stars=1..5` (blank = none, anything else 400 "Số sao để lọc phải là số nguyên từ 1 đến 5."; counts as
+  `filtered`), counted from the RATING rows of `interactions` by `Ratings.blogStarsSql()` (whole-number SQL equal to
+  Java: tenths = (20 × sum + count) DIV (2 × count), stars = (tenths + 5) DIV 10, ACTIVE raters only), with `starCounts` = five numbers (1★ first) of the list's search and topics without its own star
+  filter; page: dropdown "Số sao" after "Chủ đề" (`?stars=`, chip "★ 4 sao", empty choices disabled, cleared by "Xóa bộ
+  lọc"). Post page: "Số sao ▾" beside "Phù hợp nhất ▾" once a comment or answer shows an average, filtered in the
+  browser at every depth (a matching reply keeps its ancestors, marked "Không khớp số sao đã chọn…"; a summary line with
+  "Bỏ lọc"; sending a comment clears it). Map: see "Tools" under Map page. Tests: `RatingStarsTest`,
+  `StarFilterFlowTest` (`asvsj_starfilter_test_20261217`), `src/test/js/star-filter.test.mjs`.
 - `blog-detail.js` keeps what is typed in the comment/answer box and each reply box across redraws (likes, map, reply
   or edit boxes, deletes); a sent box is emptied, "Hủy" on a reply drops that reply only, an open reply box stays open.
   A comment like is stored in the post data. "Sửa" on a post shows only for PUBLISHED, PROCESSING, REJECTED. A 401 on a
@@ -1281,7 +1292,9 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   `/api/map/places/{id}/save`, POST/DELETE `/api/reviews/{id}/like` (not one's own; like_count recounted),
   POST `/api/reviews/{id}/report` (ContentReportService target REVIEW; over the threshold the review becomes HIDDEN).
 - Tools as in the prototype: one card (search "Tìm địa điểm" + "Danh mục" dropdown with "Tất cả danh mục" and
-  counts), then "Sự kiện: Tắt / 15 ngày tới / 30 ngày tới" (lantern pins labelled "Còn N ngày" / "Đang diễn ra";
+  counts, then a star button `#stars-btn` = "Lọc theo số sao" under Blog feed: pins, the list "in view" and the counts
+  of each choice follow the chosen category; the place's average of published reviews, no minimum count), then
+  "Sự kiện: Tắt / 15 ngày tới / 30 ngày tới" (lantern pins labelled "Còn N ngày" / "Đang diễn ra";
   their popup links "Xem sự kiện" to `/events/{id}`).
   Legend open on desktop, folded while the panel is open and on phones.
 - Shops drawn by the "Gọn" style are clickable (MapLibre layers poi_r1/poi_r7/poi_r20/poi_transit, bus stops

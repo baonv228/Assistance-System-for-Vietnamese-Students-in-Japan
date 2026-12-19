@@ -72,11 +72,19 @@ public final class BlogDtos {
     }
 
     /**
-     * @param filtered true when a keyword or topic filter is applied; the page uses it to choose
-     *                 between "no posts yet" (MSG32) and "no posts match" (MSG33)
+     * @param filtered   true when a keyword, topic or star filter is applied; the page uses it to choose
+     *                   between "no posts yet" (MSG32) and "no posts match" (MSG33)
+     * @param starCounts "Lọc theo số sao": how many posts of the list without its star filter (same search and
+     *                   topics) count as 1, 2, 3, 4 and 5 stars (index 0 = 1 star), so the menu shows what each
+     *                   choice holds; posts whose average does not show yet count nowhere
      */
     public record BlogPage(List<BlogCard> items, int page, int size, long totalItems, int totalPages,
-                           boolean filtered) {
+                           boolean filtered, List<Long> starCounts) {
+
+        /** Without the counts of each number of stars. */
+        public BlogPage(List<BlogCard> items, int page, int size, long totalItems, int totalPages, boolean filtered) {
+            this(items, page, size, totalItems, totalPages, filtered, List.of(0L, 0L, 0L, 0L, 0L));
+        }
     }
 
     /** @param period WEEK or MONTH; null when no post qualifies */

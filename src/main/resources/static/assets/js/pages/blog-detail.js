@@ -4,7 +4,9 @@ import { apiClient } from "../api/client.js";
 import { mountSiteHeader } from "../components/site-header.js";
 import { commentOrderButton, openCommentOrderMenu, RELEVANT, sortComments } from "../lib/comment-order.js";
 import { loadLeaflet, OSM_CREDIT, OSM_TILES } from "../lib/map.js";
-import { closePostMenu, openPostMenu, postMenuButton, postMenuItems } from "../lib/post-menu.js";
+import { closePostMenu, openMenu, openPostMenu, postMenuButton, postMenuItems } from "../lib/post-menu.js";
+import { commentStarsButton, commentStarsMenuHtml, commentStarsSummary, countCommentStars, countMatches,
+    filterCommentTree, starsFromMenu } from "../lib/star-filter.js";
 import { bindMediaGrids, mediaGrid } from "../lib/post-media.js";
 import { bindStarHints, commentRatingPicker, commentRatingStat, commentTarget, createLatestGate, formatAverage, levelClass,
     levelText, ratingPanel, ratingShown, rateTitle } from "../lib/rating.js";
@@ -64,6 +66,7 @@ let editing = null;         // { id, draft }: the one comment being edited in pl
 let ratingOpen = null;      // comment id whose row of stars ("Đánh giá") is open
 let reportTarget = null;    // { kind: "blog" | "comment", id }
 let commentOrder = RELEVANT; // "Phù hợp nhất" (the server's order) or "Mới nhất" (lib/comment-order.js), while the page is open
+let commentStars = null;    // "Số sao": null = every comment, else 1–5 (lib/star-filter.js), while the page is open
 
 // ---------------------------------------------------------------- drafts
 // What the user is typing in the comment box and in each reply box, so that redrawing the page (a like, the map, a
@@ -208,15 +211,32 @@ function render(data) {
 
 /**
  * The comments (answers) in the order the reader chose, with "Phù hợp nhất ▾" / "Mới nhất ▾" above them once there are
- * two top-level ones to order.
+ * two top-level ones to order, and "Số sao ▾" once one of them (at any depth) has an average shown: the list then
+ * keeps the comments whose average rounds to that many stars, plus the comments above a matching reply as context
+ * (lib/star-filter.js filterCommentTree).
  */
 function commentThreadHtml(data) {
     const question = data.type === "QA";
     if (!data.comments.length) {
         return `<p class="note empty-comments">${question ? "Chưa có câu trả lời. Bạn biết câu trả lời thì chia sẻ nhé." : "Chưa có bình luận nào."}</p>`;
     }
-    return `${data.comments.length > 1 ? `<div class="row comment-order">${commentOrderButton(commentOrder, question)}</div>` : ""}
-        <ol class="comment-list">${sortComments(data.comments, commentOrder).map((c) => commentHtml(c, 0)).join("")}</ol>`;
+    const tools = [];
+    if (data.comments.length > 1) tools.push(commentOrderButton(commentOrder, question));
+    if (commentStars !== null || countCommentStars(data.comments).some((n) => n > 0)) {
+        tools.push(commentStarsButton(commentStars, question));
+    }
+    const tree = filterCommentTree(sortComments(data.comments, commentOrder), commentStars);
+    return `${tools.length ? `<div class="row comment-order">${tools.join("")}</div>` : ""}
+        ${commentStarsSummary(commentStars, countMatches(tree), question)}
+        ${tree.length ? `<ol class="comment-list">${tree.map((c) => commentHtml(c, 0)).join("")}</ol>` : ""}`;
+}
+
+/** Redraws the list only (as {@link setCommentOrder}) and gives the focus to the control named by `act`. */
+function redrawCommentThread(act) {
+    const thread = content.querySelector(".comment-thread");
+    if (!thread || !post) return;
+    thread.innerHTML = commentThreadHtml(post);
+    thread.querySelector(`[data-act="${act}"]`)?.focus();
 }
 
 /**
@@ -226,10 +246,14 @@ function commentThreadHtml(data) {
 function setCommentOrder(order) {
     if (order === commentOrder) return;
     commentOrder = order;
-    const thread = content.querySelector(".comment-thread");
-    if (!thread || !post) return;
-    thread.innerHTML = commentThreadHtml(post);
-    thread.querySelector('[data-act="comment-order"]')?.focus();
+    redrawCommentThread("comment-order");
+}
+
+/** Another number of stars chosen (null = "Tất cả"): the list is drawn again the same way. */
+function setCommentStars(stars) {
+    if (stars === commentStars) return;
+    commentStars = stars;
+    redrawCommentThread("comment-stars");
 }
 
 // ---------------------------------------------------------------- rating ("Đánh giá từ cộng đồng", lib/rating.js)
@@ -557,7 +581,8 @@ function commentHtml(c, depth) {
             <p class="note">${ic("delete")} Bình luận đã bị xóa.</p>${replies}</li>`;
     }
     const { canAct, rateable, target, editable } = commentFlags(c, depth);
-    return `<li class="comment depth-${indent}${c.best ? " best" : ""}" id="c-${c.id}" data-id="${c.id}" data-depth="${depth}">
+    return `<li class="comment depth-${indent}${c.best ? " best" : ""}${c.starMatch === false ? " cstars-ctx" : ""}" id="c-${c.id}" data-id="${c.id}" data-depth="${depth}">
+        ${c.starMatch === false ? `<p class="note cstars-ctx-note">${ic("subdirectory_arrow_right")}Không khớp số sao đã chọn, hiện để bạn xem trả lời bên dưới.</p>` : ""}
         ${c.best ? `<span class="badge ok best-badge">${ic("verified")}Câu trả lời hay nhất</span>` : ""}
         <div class="row byline">${authorHtml(c.author)}<span class="note">·</span>
             <time class="note" datetime="${esc(c.createdAt)}" title="${esc(fullDate(c.createdAt))}">${timeAgo(c.createdAt)}</time>
@@ -816,6 +841,13 @@ content.addEventListener("click", async (event) => {
         case "comment-order":
             openCommentOrderMenu(button, commentOrder, QUESTION, setCommentOrder);
             break;
+        case "comment-stars":
+            openMenu(button, commentStarsMenuHtml(commentStars, countCommentStars(post.comments), QUESTION),
+                (value) => setCommentStars(starsFromMenu(value)), { align: "start" });
+            break;
+        case "comment-stars-clear":
+            setCommentStars(null);
+            break;
         case "delete-post":
             if (await confirmDialog(MSG.MSG16_POST)) {
                 const ok = await guarded(() => API.remove(blogId).then(() => true));
@@ -998,8 +1030,12 @@ content.addEventListener("submit", async (event) => {
         drafts.delete(draftKey(parentId));
         if (parentId !== null && replyTo === parentId) replyTo = null;
         if (signedOut) forgetStash();                   // signed in again (in another tab): nothing to bring back
+        // A new comment has no stars yet: the star filter would hide it, so it is turned off to show it
+        const unfiltered = commentStars !== null;
+        commentStars = null;
         render(data);
-        toast(QUESTION && !parentId ? "Đã đăng câu trả lời." : "Đã đăng bình luận.");
+        toast((QUESTION && !parentId ? "Đã đăng câu trả lời." : "Đã đăng bình luận.")
+            + (unfiltered ? " Đã bỏ lọc số sao để bạn thấy nội dung vừa gửi." : ""));
         const added = allIds(data.comments).find((id) => !before.has(id));
         const node = added && document.querySelector(`#c-${added}`);
         if (node) {
