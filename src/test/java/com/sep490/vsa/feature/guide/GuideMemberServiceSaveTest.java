@@ -144,7 +144,7 @@ class GuideMemberServiceSaveTest {
 
             assertThat(state.saved()).isTrue();
             assertThat(writes()).singleElement().satisfies(w -> {
-                assertThat(sql(w)).contains("INSERT INTO saved_guides (user_id, guide_id) VALUES (?, ?)");
+                assertThat(sql(w)).contains("INSERT INTO interactions (user_id, guide_id, kind) VALUES (?, ?, 'SAVE')");
                 assertThat(params(w, 1)).containsExactly(MEMBER_ID, GUIDE_ID);
             });
         }
@@ -156,7 +156,7 @@ class GuideMemberServiceSaveTest {
 
             assertThat(state.saved()).isFalse();
             assertThat(writes()).singleElement().satisfies(w -> {
-                assertThat(sql(w)).contains("DELETE FROM saved_guides WHERE user_id = ? AND guide_id = ?");
+                assertThat(sql(w)).contains("DELETE FROM interactions WHERE user_id = ? AND guide_id = ? AND kind = 'SAVE'");
                 assertThat(params(w, 1)).containsExactly(MEMBER_ID, GUIDE_ID);
             });
         }
@@ -196,7 +196,7 @@ class GuideMemberServiceSaveTest {
         @Test
         @DisplayName("UTC-051 Bỏ lưu cẩm nang chưa từng lưu: không báo lỗi")
         void utc051_unsaveNeverSaved_noError() {
-            when(jdbc.update(contains("DELETE FROM saved_guides"), eq(MEMBER_ID), eq(GUIDE_ID))).thenReturn(0);
+            when(jdbc.update(contains("DELETE FROM interactions"), eq(MEMBER_ID), eq(GUIDE_ID))).thenReturn(0);
 
             SaveState state = service.save(GUIDE_ID, MEMBER, false);
 
@@ -270,7 +270,7 @@ class GuideMemberServiceSaveTest {
             service.save(GUIDE_ID, MEMBER, false);
 
             verifyNoInteractions(progress);
-            assertThat(writes()).noneMatch(w -> sql(w).contains("user_guide_progress"));
+            assertThat(writes()).noneMatch(w -> sql(w).contains("'DONE'"));
         }
     }
 }

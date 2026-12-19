@@ -2,6 +2,7 @@ package com.sep490.vsa.feature.moderation;
 
 import com.sep490.vsa.common.exception.ApiException;
 import com.sep490.vsa.common.text.VietnameseText;
+import com.sep490.vsa.feature.tag.HeldTags;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -403,11 +404,10 @@ public class ContentFilter {
     private record KeywordList(List<Keyword> keywords, Instant loadedAt, long version) {
     }
 
-    /** True when the user holds at least one approved, not revoked identity tag (may post links). */
+    /** True when the user holds at least one identity tag ({@link HeldTags}) of an active type (may post links). */
     public boolean hasIdentityTag(long userId) {
-        Long n = jdbc.queryForObject("""
-                SELECT COUNT(*) FROM user_tags ut JOIN tag_types t ON t.id = ut.tag_type_id
-                WHERE ut.user_id = ? AND ut.revoked_at IS NULL AND t.is_active""", Long.class, userId);
+        Long n = jdbc.queryForObject("SELECT COUNT(*) FROM " + HeldTags.FROM + " WHERE tr.user_id = ? AND t.is_active",
+                Long.class, userId);
         return n != null && n > 0;
     }
 

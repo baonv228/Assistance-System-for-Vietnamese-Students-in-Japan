@@ -32,7 +32,7 @@ public interface QuestRule {
      */
     Plan plan(long userId, LocalDate day, int fullTarget);
 
-    /** The title kept with the row (also the title of its xu line). */
+    /** The title kept with the row (also the title of its line in "Lịch sử điểm"). */
     String title(int target, Map<String, Object> params);
 
     String description(int target, Map<String, Object> params);

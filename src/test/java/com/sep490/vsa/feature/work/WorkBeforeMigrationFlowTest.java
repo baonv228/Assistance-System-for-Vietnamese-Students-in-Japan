@@ -4,15 +4,19 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.Cookie;
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.flyway.FlywayMigrationStrategy;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.context.annotation.Bean;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.BadSqlGrammarException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -42,13 +46,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 /**
  * The code of "Sổ làm thêm" on a database that has not run V32 yet, as the shared server database (Flyway off there)
- * until someone applies it: its own database {@code asvsj_work_v31_test_20261216}, migrated only up to V31. The work
+ * until someone applies it: its own database {@code asvsj_work_v31_test_20261216}, without V32–V34. The work
  * API answers 503 WMSG-11 (never "Có lỗi xảy ra"), the log names the migration once, and "Xóa tài khoản" still
  * deletes the account (it empties the work tables only where they exist).
  */
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:mysql://localhost:3306/asvsj_work_v31_test_20261216?createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=utf8&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true",
-        "spring.flyway.target=31",
         "spring.datasource.hikari.maximum-pool-size=3",
         "app.media.local-dir=target/test-uploads",
         "app.moderation.retry-initial-delay-ms=3600000",
@@ -75,13 +78,40 @@ class WorkBeforeMigrationFlowTest {
 
     private final List<Long> users = new ArrayList<>();
 
+    /**
+     * Block K3 (V37) gave users columns the code reads on every request (the Google / Facebook ids), so this database
+     * cannot simply stop before the work migrations any more: it is migrated to the latest version, then the work
+     * tables and the history rows of V32–V34 are dropped again (DECISIONS G5 of the database refactor). The next start
+     * applies V32–V34 again out of order, and this undoes it again.
+     */
+    @TestConfiguration
+    static class WithoutTheWorkMigrations {
+
+        @Bean
+        FlywayMigrationStrategy migrateThenDropTheWorkTables() {
+            return flyway -> {
+                Flyway.configure().configuration(flyway.getConfiguration()).target("latest").load().migrate();
+                JdbcTemplate db = new JdbcTemplate(flyway.getConfiguration().getDataSource());
+                List<String> tables = db.queryForList("""
+                        SELECT table_name FROM information_schema.tables
+                        WHERE table_schema = DATABASE() AND table_name LIKE 'work\\_%'""", String.class);
+                if (!tables.isEmpty()) {
+                    db.execute("DROP TABLE " + String.join(", ", tables));   // one statement: no foreign key order
+                }
+                db.update("DELETE FROM " + flyway.getConfiguration().getTable()
+                        + " WHERE version IN ('32', '33', '34')");
+            };
+        }
+    }
+
     @BeforeEach
-    void theDatabaseStopsAtV31() {
+    void theDatabaseHasNotRunV32() {
         assertThat(jdbc.queryForObject("""
                 SELECT COUNT(*) FROM information_schema.tables
                 WHERE table_schema = DATABASE() AND table_name LIKE 'work\\_%'""", Integer.class)).isZero();
-        assertThat(jdbc.queryForObject("SELECT MAX(CAST(version AS UNSIGNED)) FROM flyway_schema_history",
-                Integer.class)).isEqualTo(31);
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM flyway_schema_history WHERE version IN ('32', '33', '34')""", Integer.class))
+                .isZero();
     }
 
     @AfterEach

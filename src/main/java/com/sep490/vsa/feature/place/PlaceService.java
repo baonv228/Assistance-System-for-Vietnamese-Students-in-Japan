@@ -1,6 +1,7 @@
 package com.sep490.vsa.feature.place;
 
 import com.sep490.vsa.common.text.VietnameseText;
+import com.sep490.vsa.feature.admin.ActivityLogService;
 import com.sep490.vsa.feature.area.AreaService;
 import com.sep490.vsa.feature.place.ExternalPlaces.Hit;
 import com.sep490.vsa.feature.place.ExternalPlaces.Where;
@@ -46,11 +47,13 @@ import java.util.stream.Collectors;
  *       A station appears once although the map has a point per railway line and a building.</li>
  *   <li><b>Linking a map place</b> that ASVSJ does not have yet: when the post is sent, Nominatim gives its names,
  *       address, position and tag; the place is stored with source OSM, ACTIVE at once (map places skip the
- *       Moderator), in the category its tag maps to ({@code category_osm_tags}, "Địa điểm khác" when none fits).</li>
+ *       Moderator), in the category its tag maps to ({@code place_categories.osm_tags}, "Địa điểm khác" when none
+ *       fits).</li>
  *   <li><b>Fair use</b> of the free public services: one user may search at most {@value #SEARCHES_PER_MINUTE} times a
  *       minute and add at most {@value #LOOKUPS_PER_USER_DAY} new map places a day. The same text typed again within
  *       10 minutes and a place looked up within the hour are answered from memory (sending a post again after fixing
- *       an error does not ask again). {@link OsmPlaces} counts the requests it really sends in {@code api_usage}.</li>
+ *       an error does not ask again). {@link OsmPlaces} counts the requests it really sends in
+ *       {@code usage_counters}.</li>
  * </ul>
  */
 @Service
@@ -121,12 +124,15 @@ public class PlaceService {
     }
 
     private final AreaService areas;
+    private final ActivityLogService activityLog;
 
-    public PlaceService(PlaceRepository repository, ExternalPlaces external, Clock clock, AreaService areas) {
+    public PlaceService(PlaceRepository repository, ExternalPlaces external, Clock clock, AreaService areas,
+                        ActivityLogService activityLog) {
         this.repository = repository;
         this.external = external;
         this.clock = clock;
         this.areas = areas;
+        this.activityLog = activityLog;
     }
 
     // ---------------------------------------------------------------- search
@@ -696,12 +702,26 @@ public class PlaceService {
      * would each hold one and wait for the other (deadlock, one post fails). In one order the second post waits for
      * the first and then links the rows it saved. The places ASVSJ already has are share-locked later by one statement
      * ({@code BlogWriteRepository.countActivePlaces}), in primary-key order, and share locks do not block each other.
+     * <p>
+     * Each place this call creates gets its PLACE_CREATED row in {@code activity_logs} (the first line of its "Lịch
+     * sử" tab, {@code {source: OSM, via: BLOG}} as before K5, also for a place a review adds).
      */
     public List<Long> save(PlacePicks picks, long createdBy) {
         Set<Long> ids = new LinkedHashSet<>(picks.knownIds());
         List<NewOsmPlace> inOrder = picks.fresh().stream().sorted(Comparator.comparing(NewOsmPlace::osmId)).toList();
         for (NewOsmPlace p : inOrder) {
-            ids.add(repository.insertOsmPlace(p, createdBy).id());
+            PlaceRepository.Saved saved = repository.insertOsmPlace(p, createdBy);
+            if (saved.created()) {
+                Map<String, Object> created = new LinkedHashMap<>();
+                created.put("source", "OSM");
+                created.put("osmId", p.osmId());
+                created.put("nameVi", p.nameVi());
+                created.put("categoryId", p.categoryId());
+                activityLog.recordPlaceEvent(createdBy, "PLACE_CREATED", saved.id(), null, created,
+                        Map.of("source", "OSM", "via", "BLOG"), "Thêm “" + p.nameVi() + "” từ OpenStreetMap",
+                        clock.instant());
+            }
+            ids.add(saved.id());
         }
         return List.copyOf(ids);
     }

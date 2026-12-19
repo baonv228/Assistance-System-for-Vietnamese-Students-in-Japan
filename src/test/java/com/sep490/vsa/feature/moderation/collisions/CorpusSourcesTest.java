@@ -58,7 +58,7 @@ class CorpusSourcesTest {
         write(fakeRoot, "src/main/resources/db/migration/areas/V10__japan_areas.sql",
                 "INSERT INTO areas (name_en) VALUES ('Arakawa-ku');");
         write(fakeRoot, "src/main/resources/db/migration/V19__guides.sql", """
-                INSERT INTO guide_topics (name) VALUES (CONVERT(0x592074e1babf USING utf8mb4)),
+                INSERT INTO catalog_items (name) VALUES (CONVERT(0x592074e1babf USING utf8mb4)),
                   (_utf8mb4 X'4e68c3a020e1bb9f'), ('Sinh hoạt'), (0x123), (0xff), ('0x4e68');
                 """);
         write(fakeRoot, "src/main/resources/dev/sample-data.sql", """

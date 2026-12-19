@@ -147,7 +147,7 @@ class RatingRaceFlowTest {
             assertThat(fiveAnswer).as("round %d", round).containsEntry("mine", 5).containsEntry("count", 3);
             assertThat(twoAnswer).as("round %d", round).containsEntry("mine", 2).containsEntry("count", 3);
 
-            List<Integer> kept = jdbc.queryForList("SELECT stars FROM blog_ratings WHERE blog_id = ? AND user_id = ?",
+            List<Integer> kept = jdbc.queryForList("SELECT value FROM interactions WHERE blog_id = ? AND user_id = ? AND kind = 'RATING'",
                     Integer.class, post, member);
             assertThat(kept).as("round %d", round).hasSize(1);
             int stars = kept.get(0);
@@ -182,8 +182,8 @@ class RatingRaceFlowTest {
                 Reply refused = one.status() == 400 ? one : two;
                 assertThat((String) JsonPath.read(refused.body(), "$.message")).isEqualTo(Ratings.SAME_MAILBOX);
                 Long kept = path.startsWith("/api/blogs/")
-                        ? jdbc.queryForObject("SELECT COUNT(*) FROM blog_ratings WHERE blog_id = ?", Long.class, post)
-                        : jdbc.queryForObject("SELECT COUNT(*) FROM comment_ratings WHERE comment_id = ?", Long.class,
+                        ? jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE blog_id = ? AND kind = 'RATING'", Long.class, post)
+                        : jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE comment_id = ? AND kind = 'RATING'", Long.class,
                                 comment);
                 assertThat(kept).as("round %d %s", round, path).isEqualTo(1L);
             }
@@ -231,13 +231,13 @@ class RatingRaceFlowTest {
             boolean postRated = targetPost.status() == 200;
             boolean commentRated = targetComment.status() == 200;
             // a row exactly when the request said it was saved
-            assertThat(stars("blog_ratings", "blog_id", post, target)).as("round %d", round)
+            assertThat(stars("blog_id", post, target)).as("round %d", round)
                     .isEqualTo(postRated ? 5 : null);
-            assertThat(stars("comment_ratings", "comment_id", comment, target)).as("round %d", round)
+            assertThat(stars("comment_id", comment, target)).as("round %d", round)
                     .isEqualTo(commentRated ? 4 : null);
-            assertThat(stars("blog_ratings", "blog_id", post, second)).isEqualTo(4);
-            assertThat(stars("blog_ratings", "blog_id", post, third)).isEqualTo(3);
-            assertThat(stars("comment_ratings", "comment_id", comment, fourth)).isEqualTo(2);
+            assertThat(stars("blog_id", post, second)).isEqualTo(4);
+            assertThat(stars("blog_id", post, third)).isEqualTo(3);
+            assertThat(stars("comment_id", comment, fourth)).isEqualTo(2);
 
             // the locked account's stars do not count, and count again once it is unlocked
             assertThat(detailRating(post, null)).as("round %d", round).containsEntry("count", 2);
@@ -282,11 +282,11 @@ class RatingRaceFlowTest {
             assertThat(jdbc.queryForObject("SELECT status FROM users WHERE id = ?", String.class, leaving))
                     .isEqualTo("DELETED");
             // whatever the order, nothing the deleted account gave is left
-            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM blog_ratings WHERE user_id = ?", Integer.class,
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE user_id = ? AND kind = 'RATING' AND blog_id IS NOT NULL", Integer.class,
                     leaving)).as("round %d", round).isZero();
-            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM comment_ratings WHERE user_id = ?", Integer.class,
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE user_id = ? AND kind = 'RATING' AND comment_id IS NOT NULL", Integer.class,
                     leaving)).as("round %d", round).isZero();
-            assertThat(stars("blog_ratings", "blog_id", post, other)).as("round %d", round).isEqualTo(4);
+            assertThat(stars("blog_id", post, other)).as("round %d", round).isEqualTo(4);
             assertThat(detailRating(post, null)).as("round %d", round).containsEntry("count", 1);
         }
     }
@@ -414,13 +414,13 @@ class RatingRaceFlowTest {
     }
 
     private int rows(long blogId) {
-        return jdbc.queryForObject("SELECT COUNT(*) FROM blog_ratings WHERE blog_id = ?", Integer.class, blogId);
+        return jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE blog_id = ? AND kind = 'RATING'", Integer.class, blogId);
     }
 
-    /** The stars one user gave one item, or null; table and column are the constants used above. */
-    private Integer stars(String table, String column, long id, long userId) {
-        List<Integer> stars = jdbc.queryForList(
-                "SELECT stars FROM " + table + " WHERE " + column + " = ? AND user_id = ?", Integer.class, id, userId);
+    /** The stars one user gave one item, or null; the column (blog_id, comment_id) is one of the constants above. */
+    private Integer stars(String column, long id, long userId) {
+        List<Integer> stars = jdbc.queryForList("SELECT value FROM interactions WHERE " + column
+                + " = ? AND user_id = ? AND kind = 'RATING'", Integer.class, id, userId);
         return stars.isEmpty() ? null : stars.get(0);
     }
 

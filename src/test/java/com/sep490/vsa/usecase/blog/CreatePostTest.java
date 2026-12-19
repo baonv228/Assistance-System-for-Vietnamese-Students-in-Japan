@@ -25,7 +25,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * UC 1.5 Create Post – SRS Report 3, "II. Use Case Specifications" 1.5 (normal flow 1–9, alternative flows 1a, 6a,
  * 6b, 7a–7c, 8a) and CLAUDE.md "Write Post (UC-11)": the checks run in the order fields/files → links → QR codes of
  * the photos → new-account daily limit → banned keywords, a post earns +10 the first time it is published, and the
- * day's count lives in {@code user_daily_usage} (Japan dates).
+ * day's count lives in {@code usage_counters} (counter POSTS, Japan dates).
  * <p>
  * Not testable on the server (pages only): 3a "Hủy" with MSG15, "Everything typed is kept", 8b session message.
  */
@@ -330,8 +330,8 @@ class CreatePostTest extends PostWriteTestSupport {
         awaitStatus(id, "PUBLISHED");
         assertThat(mediaOf(id)).hasSize(5);
         // Photos are re-encoded to JPG
-        assertThat(jdbc.queryForList("SELECT DISTINCT m.mime_type FROM blog_media bm JOIN media m ON m.id = bm.media_id "
-                + "WHERE bm.blog_id = ?", String.class, id)).containsExactly("image/jpeg");
+        assertThat(jdbc.queryForList("SELECT DISTINCT m.mime_type FROM media m "
+                + "WHERE m.blog_id = ?", String.class, id)).containsExactly("image/jpeg");
     }
 
     @Test
@@ -348,8 +348,8 @@ class CreatePostTest extends PostWriteTestSupport {
         long id = createdId(create(author, post("Video 30s " + t, "Nội dung", List.of(topic("Kinh nghiệm")), List.of()),
                 video(30)).andExpect(jsonPath("$.data.status").value("PROCESSING")));
         awaitStatus(id, "PUBLISHED");
-        assertThat(jdbc.queryForObject("SELECT m.duration_sec FROM blog_media bm JOIN media m ON m.id = bm.media_id "
-                + "WHERE bm.blog_id = ?", Integer.class, id)).isEqualTo(30);
+        assertThat(jdbc.queryForObject("SELECT m.duration_sec FROM media m "
+                + "WHERE m.blog_id = ?", Integer.class, id)).isEqualTo(30);
         assertThat(usage(author, "videos")).isEqualTo(1);
     }
 
@@ -543,7 +543,7 @@ class CreatePostTest extends PostWriteTestSupport {
                 photo()));
         await().atMost(Duration.ofSeconds(10)).until(() -> jdbc.queryForObject("""
                 SELECT COUNT(*) FROM moderation_scans WHERE target_type = 'MEDIA'
-                AND target_id = (SELECT media_id FROM blog_media WHERE blog_id = ?)""", Integer.class, id) > 0);
+                AND target_id = (SELECT id FROM media WHERE blog_id = ?)""", Integer.class, id) > 0);
         assertThat(blogStatus(id)).isEqualTo("PROCESSING");
 
         getAs(author, "/api/blogs/{id}", id).andExpect(status().isOk())

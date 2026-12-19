@@ -1,7 +1,9 @@
 package com.sep490.vsa.feature.chat;
 
+import com.sep490.vsa.common.usage.UsageCounters;
 import com.sep490.vsa.feature.chat.ChatDtos.Envelope;
 import com.sep490.vsa.feature.chat.ChatDtos.Tag;
+import com.sep490.vsa.feature.tag.HeldTags;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -9,7 +11,6 @@ import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Repository;
 
-import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.Statement;
@@ -17,6 +18,8 @@ import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -27,17 +30,24 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * Plain SQL over {@code chat_conversations}, {@code chat_members}, {@code chat_messages}, {@code chat_blocks} and the
- * phase-2 tables: {@code chat_keys}, {@code chat_message_edits}, {@code chat_reactions}, {@code chat_files},
- * {@code chat_report_evidence}.
+ * Plain SQL over {@code chat_conversations} (with each member's side, V44: the {@code low_*} / {@code high_*} columns,
+ * see {@link ChatSides}), {@code chat_messages} (with its earlier versions, JSON array {@code edits}, and its
+ * reactions, JSON object {@code reactions} {userId: emoji}), the BLOCK rows of {@code interactions} ("Chặn", V42:
+ * {@code user_id} blocks {@code member_id}) and the phase-2 tables {@code chat_keys} and {@code chat_files}, and the
+ * evidence kept on a report ({@code reports.evidence_message_id} / {@code evidence_plaintext}).
  * <p>
  * A message is shown only when its sender's account is ACTIVE ({@link #SHOWN}): like posts and comments, the messages
  * of a LOCKED or DELETED account are hidden from the other member and come back when the account is unlocked. A
- * member also no longer sees the messages up to their own {@code cleared_id} ("Xóa cuộc trò chuyện"). A recalled
- * message is still shown, as "Tin nhắn đã được thu hồi".
+ * member also no longer sees the messages up to their side's cleared id ("Xóa cuộc trò chuyện"). A recalled message is
+ * still shown, as "Tin nhắn đã được thu hồi". The JSON of a message is changed only under the conversation row lock
+ * (edit, recall, react: {@code ChatService}), each change one UPDATE.
  */
 @Repository
 public class ChatRepository {
+
+    /** {@code replacedAt} of an earlier version: UTC to the second, as {@code ck_chat_message_edits} requires. */
+    static final DateTimeFormatter REPLACED_AT =
+            DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss'Z'").withZone(ZoneOffset.UTC);
 
     /** SQL condition: the sender of the {@code chat_messages} row {@code m} is an ACTIVE account. */
     static final String SHOWN = "EXISTS (SELECT 1 FROM users su WHERE su.id = m.sender_id AND su.status = 'ACTIVE')";
@@ -156,15 +166,14 @@ public class ChatRepository {
                 ACCOUNT, userId).stream().findFirst();
     }
 
-    /** Approved, not revoked identity tags of each user. */
+    /** Held identity tags of each user ({@link HeldTags}: the APPROVED rows), oldest grant first. */
     public Map<Long, List<Tag>> tagsOf(Collection<Long> userIds) {
         Map<Long, List<Tag>> result = new HashMap<>();
         if (userIds.isEmpty()) {
             return result;
         }
-        named.query("""
-                SELECT ut.user_id, t.name, t.color FROM user_tags ut JOIN tag_types t ON t.id = ut.tag_type_id
-                WHERE ut.user_id IN (:ids) AND ut.revoked_at IS NULL AND t.is_active ORDER BY ut.granted_at""",
+        named.query("SELECT tr.user_id, t.name, t.color FROM " + HeldTags.FROM
+                        + " WHERE tr.user_id IN (:ids) AND t.is_active ORDER BY " + HeldTags.ORDER,
                 Map.of("ids", userIds), (ResultSet rs) -> {
                     while (rs.next()) {
                         result.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
@@ -176,14 +185,12 @@ public class ChatRepository {
     }
 
     /**
-     * Locks the user's {@code user_daily_usage} row of {@code day} (made when missing) until the transaction ends, as
-     * comments and Write Post do: one member's messages, uploads and new keys are then checked and counted one after
-     * the other.
+     * Locks the member's DAY row of {@code day} in {@code usage_counters} (made when missing) until the transaction
+     * ends, as comments and Write Post do: one member's messages, uploads and new keys are then checked and counted one
+     * after the other.
      */
     public void lockUserDay(long userId, LocalDate day) {
-        jdbc.update("""
-                INSERT INTO user_daily_usage (user_id, usage_date) VALUES (?, ?)
-                ON DUPLICATE KEY UPDATE posts = posts""", userId, Date.valueOf(day));
+        UsageCounters.lockDay(jdbc, userId, day);
     }
 
     // ---------------------------------------------------------------- conversations
@@ -216,56 +223,62 @@ public class ChatRepository {
     }
 
     /**
-     * A new conversation started by {@code starter}: the starter is ACCEPTED, the other member gets a REQUEST.
-     * Throws {@code DuplicateKeyException} when the two members' conversation was made meanwhile.
+     * A new conversation started by {@code starter}: the starter's side is ACCEPTED, the other member's side a
+     * REQUEST (one row, both sides). Throws {@code DuplicateKeyException} when the two members' conversation was made
+     * meanwhile.
      */
     public long insertConversation(long starter, long other, Instant now) {
         Timestamp at = Timestamp.from(now);
+        long low = Math.min(starter, other);
         KeyHolder key = new GeneratedKeyHolder();
         jdbc.update(connection -> {
             PreparedStatement ps = connection.prepareStatement("""
-                    INSERT INTO chat_conversations (user_low_id, user_high_id, started_by, created_at)
-                    VALUES (?, ?, ?, ?)""", Statement.RETURN_GENERATED_KEYS);
-            ps.setLong(1, Math.min(starter, other));
+                    INSERT INTO chat_conversations (user_low_id, user_high_id, started_by, created_at,
+                                                    low_state, high_state, low_updated_at, high_updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)""", Statement.RETURN_GENERATED_KEYS);
+            ps.setLong(1, low);
             ps.setLong(2, Math.max(starter, other));
             ps.setLong(3, starter);
             ps.setTimestamp(4, at);
+            ps.setString(5, starter == low ? "ACCEPTED" : "REQUEST");
+            ps.setString(6, starter == low ? "REQUEST" : "ACCEPTED");
+            ps.setTimestamp(7, at);
+            ps.setTimestamp(8, at);
             return ps;
         }, key);
-        long id = key.getKey().longValue();
-        jdbc.update("""
-                INSERT INTO chat_members (conversation_id, user_id, state, updated_at)
-                VALUES (?, ?, 'ACCEPTED', ?), (?, ?, 'REQUEST', ?)""", id, starter, at, id, other, at);
-        return id;
+        return key.getKey().longValue();
     }
 
+    /** The member's side of the conversation; empty when they are not one of its two members. */
     public Optional<MemberRow> member(long conversationId, long userId) {
-        return jdbc.query("""
-                SELECT state, last_read_id, cleared_id FROM chat_members WHERE conversation_id = ? AND user_id = ?""",
-                (rs, i) -> new MemberRow(rs.getString(1), rs.getLong(2), rs.getLong(3)), conversationId, userId)
-                .stream().findFirst();
+        return jdbc.query("SELECT me.state, me.last_read_id, me.cleared_id FROM "
+                        + ChatSides.members("c.id = ? AND c.user_{s}_id = ?"),
+                (rs, i) -> new MemberRow(rs.getString(1), rs.getLong(2), rs.getLong(3)),
+                ChatSides.twice(conversationId, userId)).stream().findFirst();
     }
 
     public void setState(long conversationId, long userId, String state, Instant now) {
-        jdbc.update("UPDATE chat_members SET state = ?, updated_at = ? WHERE conversation_id = ? AND user_id = ?",
-                state, Timestamp.from(now), conversationId, userId);
+        ChatSides.update(jdbc, """
+                UPDATE chat_conversations c SET c.{s}_state = ?, c.{s}_updated_at = ?
+                WHERE c.id = ? AND c.user_{s}_id = ?""", state, Timestamp.from(now), conversationId, userId);
     }
 
     /** Read up to {@code upToId} (never past the newest message, never back). */
     public void markRead(long conversationId, long userId, long upToId) {
-        jdbc.update("""
-                UPDATE chat_members SET last_read_id = GREATEST(last_read_id, LEAST(?,
+        ChatSides.update(jdbc, """
+                UPDATE chat_conversations c SET c.{s}_last_read_id = GREATEST(c.{s}_last_read_id, LEAST(?,
                     (SELECT COALESCE(MAX(id), 0) FROM chat_messages WHERE conversation_id = ?)))
-                WHERE conversation_id = ? AND user_id = ?""", upToId, conversationId, conversationId, userId);
+                WHERE c.id = ? AND c.user_{s}_id = ?""", upToId, conversationId, conversationId, userId);
     }
 
     /** "Xóa cuộc trò chuyện" for this member: every message so far is hidden from them and counted as read. */
     public void clear(long conversationId, long userId, Instant now) {
-        jdbc.update("""
-                UPDATE chat_members m
+        ChatSides.update(jdbc, """
+                UPDATE chat_conversations c
                 JOIN (SELECT COALESCE(MAX(id), 0) AS newest FROM chat_messages WHERE conversation_id = ?) x
-                SET m.cleared_id = x.newest, m.last_read_id = GREATEST(m.last_read_id, x.newest), m.updated_at = ?
-                WHERE m.conversation_id = ? AND m.user_id = ?""",
+                SET c.{s}_cleared_id = x.newest, c.{s}_last_read_id = GREATEST(c.{s}_last_read_id, x.newest),
+                    c.{s}_updated_at = ?
+                WHERE c.id = ? AND c.user_{s}_id = ?""",
                 conversationId, Timestamp.from(now), conversationId, userId);
     }
 
@@ -374,17 +387,21 @@ public class ChatRepository {
                 MESSAGE, senderId, conversationId == null ? 0 : conversationId, Timestamp.from(since), limit);
     }
 
-    /** Earlier versions of the message kept in {@code chat_message_edits}. */
+    /** Earlier versions of the message kept in its {@code edits} (0 for none, or for a missing message). */
     public int countEdits(long messageId) {
-        return count("SELECT COUNT(*) FROM chat_message_edits WHERE message_id = ?", messageId);
+        return count("SELECT COALESCE(MAX(JSON_LENGTH(edits)), 0) FROM chat_messages WHERE id = ?", messageId);
     }
 
-    /** Keeps the message as it is now as an earlier version. */
+    /**
+     * Keeps the message as it is now as an earlier version: appended to its {@code edits} (oldest first), with
+     * {@code replacedAt} in UTC to the second ("2026-12-11T10:01:00Z", the form {@code ck_chat_message_edits} takes).
+     */
     public void insertEdit(MessageRow message, Instant now) {
         jdbc.update("""
-                INSERT INTO chat_message_edits (message_id, content, ciphertext, iv, franking_tag, replaced_at)
-                VALUES (?, ?, ?, ?, ?, ?)""", message.id(), message.content(), message.ciphertext(), message.iv(),
-                message.frankingTag(), Timestamp.from(now));
+                UPDATE chat_messages SET edits = JSON_ARRAY_APPEND(COALESCE(edits, JSON_ARRAY()), '$',
+                    JSON_OBJECT('content', ?, 'ciphertext', ?, 'iv', ?, 'frankingTag', ?, 'replacedAt', ?))
+                WHERE id = ?""", message.content(), message.ciphertext(), message.iv(), message.frankingTag(),
+                REPLACED_AT.format(now.truncatedTo(ChronoUnit.SECONDS)), message.id());
     }
 
     /** The new text (plain) or envelope (encrypted) of an edited message. */
@@ -408,47 +425,57 @@ public class ChatRepository {
     }
 
     /**
-     * Recalled more than 30 days ago (before {@code before}): text, envelope and earlier versions are removed; the
-     * row stays as "Tin nhắn đã được thu hồi". Returns the messages emptied.
+     * Recalled more than 30 days ago (before {@code before}): text, envelope and earlier versions are removed (and any
+     * reaction still on it); the row stays as "Tin nhắn đã được thu hồi". Returns the messages emptied.
      */
     public int emptyRecalledBefore(Instant before) {
-        Timestamp at = Timestamp.from(before);
-        jdbc.update("""
-                DELETE e FROM chat_message_edits e JOIN chat_messages m ON m.id = e.message_id
-                WHERE m.recalled_at < ?""", at);
         return jdbc.update("""
-                UPDATE chat_messages SET content = NULL, ciphertext = NULL, iv = NULL, franking_tag = NULL
+                UPDATE chat_messages
+                SET content = NULL, ciphertext = NULL, iv = NULL, franking_tag = NULL, edits = NULL, reactions = NULL
                 WHERE recalled_at < ?
-                  AND (content IS NOT NULL OR ciphertext IS NOT NULL OR iv IS NOT NULL OR franking_tag IS NOT NULL)""",
-                at);
+                  AND (content IS NOT NULL OR ciphertext IS NOT NULL OR iv IS NOT NULL OR franking_tag IS NOT NULL
+                       OR edits IS NOT NULL OR reactions IS NOT NULL)""", Timestamp.from(before));
     }
 
     // ---------------------------------------------------------------- reactions
 
-    /** The member's reaction to the message: a new one replaces the one before. */
+    /**
+     * The member's reaction to the message: a new one replaces the one before (one key per member in
+     * {@code reactions}). The time of a reaction is not kept; {@code now} stays for the callers.
+     */
     public void setReaction(long messageId, long userId, String emoji, Instant now) {
         jdbc.update("""
-                INSERT INTO chat_reactions (message_id, user_id, emoji, created_at) VALUES (?, ?, ?, ?)
-                ON DUPLICATE KEY UPDATE emoji = ?, created_at = ?""",
-                messageId, userId, emoji, Timestamp.from(now), emoji, Timestamp.from(now));
+                UPDATE chat_messages
+                SET reactions = JSON_SET(COALESCE(reactions, JSON_OBJECT()), CONCAT('$."', ?, '"'), ?)
+                WHERE id = ?""", userId, emoji, messageId);
     }
 
+    /** Takes the member's reaction back: 1 when they had one, else 0. The last one leaves {@code reactions} NULL. */
     public int removeReaction(long messageId, long userId) {
-        return jdbc.update("DELETE FROM chat_reactions WHERE message_id = ? AND user_id = ?", messageId, userId);
+        return jdbc.update("""
+                UPDATE chat_messages
+                SET reactions = IF(JSON_LENGTH(reactions) = 1, NULL, JSON_REMOVE(reactions, CONCAT('$."', ?, '"')))
+                WHERE id = ? AND JSON_CONTAINS_PATH(reactions, 'one', CONCAT('$."', ?, '"'))""",
+                userId, messageId, userId);
     }
 
     public void removeReactions(long messageId) {
-        jdbc.update("DELETE FROM chat_reactions WHERE message_id = ?", messageId);
+        jdbc.update("UPDATE chat_messages SET reactions = NULL WHERE id = ?", messageId);
     }
 
+    /** The reactions of the messages, by message (each list by user id; callers count them in their own order). */
     public Map<Long, List<ReactionRow>> reactionsOf(Collection<Long> messageIds) {
         Map<Long, List<ReactionRow>> result = new HashMap<>();
         if (messageIds.isEmpty()) {
             return result;
         }
         named.query("""
-                SELECT message_id, user_id, emoji FROM chat_reactions WHERE message_id IN (:ids)
-                ORDER BY created_at, user_id""", Map.of("ids", messageIds), (ResultSet rs) -> {
+                SELECT m.id, CAST(j.user_id AS UNSIGNED) AS user_id,
+                       JSON_UNQUOTE(JSON_EXTRACT(m.reactions, CONCAT('$."', j.user_id, '"'))) AS emoji
+                FROM chat_messages m
+                JOIN JSON_TABLE(JSON_KEYS(m.reactions), '$[*]' COLUMNS (user_id VARCHAR(20) PATH '$')) j
+                WHERE m.id IN (:ids)
+                ORDER BY m.id, CAST(j.user_id AS UNSIGNED)""", Map.of("ids", messageIds), (ResultSet rs) -> {
                     while (rs.next()) {
                         result.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
                                 .add(new ReactionRow(rs.getLong(1), rs.getLong(2), rs.getString(3)));
@@ -599,42 +626,56 @@ public class ChatRepository {
                 ORDER BY r.id DESC LIMIT 1""", (rs, i) -> rs.getLong(1), messageId, reporterId).stream().findFirst();
     }
 
+    /**
+     * Keeps the revealed text of an encrypted message on the report itself (one evidence per report). Both columns are
+     * written together; deleting the message only empties {@code evidence_message_id} (ON DELETE SET NULL), and
+     * readers then ignore the text. {@code now} is no longer stored: the report's own {@code created_at} dates it
+     * (the parameter stays so callers and their tests are unchanged).
+     */
     public void insertEvidence(long reportId, long messageId, String plaintext, Instant now) {
-        jdbc.update("""
-                INSERT INTO chat_report_evidence (report_id, message_id, plaintext, created_at) VALUES (?, ?, ?, ?)""",
-                reportId, messageId, plaintext, Timestamp.from(now));
+        jdbc.update("UPDATE reports SET evidence_message_id = ?, evidence_plaintext = ? WHERE id = ?",
+                messageId, plaintext, reportId);
     }
 
     // ---------------------------------------------------------------- the list
+
+    /** The user's sides in one state ({@code ?} user, state; arguments {@link ChatSides#twice}). */
+    private static final String SIDES_IN_STATE = ChatSides.members("c.user_{s}_id = ? AND c.{s}_state = ?");
+
+    /** The user's sides in the inbox and the requests ({@code ?} user; arguments {@link ChatSides#twice}). */
+    private static final String OPEN_SIDES =
+            ChatSides.members("c.user_{s}_id = ? AND c.{s}_state IN ('ACCEPTED', 'REQUEST')");
 
     /**
      * The user's conversations in {@code state} that still show a message to them, newest message first. A request of
      * a member whose account is locked shows no message, so it is not listed.
      */
     public List<ListRow> list(long userId, String state, int offset, int limit) {
+        List<Object> args = new ArrayList<>(List.of(ChatSides.twice(userId, state)));
+        args.add(limit);
+        args.add(offset);
         return jdbc.query("""
                 SELECT x.* FROM (
-                    SELECT c.id, me.state, p.id AS peer_id, p.display_name, p.avatar_url, p.role, p.status,
+                    SELECT me.conversation_id AS id, me.state, p.id AS peer_id, p.display_name, p.avatar_url, p.role,
+                           p.status,
                            (SELECT MAX(m.id) FROM chat_messages m
-                            WHERE m.conversation_id = c.id AND m.id > me.cleared_id AND %1$s) AS last_id,
+                            WHERE m.conversation_id = me.conversation_id AND m.id > me.cleared_id AND %1$s) AS last_id,
                            (SELECT COUNT(*) FROM chat_messages m
-                            WHERE m.conversation_id = c.id AND m.sender_id <> me.user_id
+                            WHERE m.conversation_id = me.conversation_id AND m.sender_id <> me.user_id
                               AND m.id > GREATEST(me.last_read_id, me.cleared_id) AND %1$s) AS unread,
-                           EXISTS (SELECT 1 FROM chat_blocks b WHERE b.blocker_id = me.user_id AND b.blocked_id = p.id)
+                           EXISTS (SELECT 1 FROM interactions b
+                                   WHERE b.kind = 'BLOCK' AND b.user_id = me.user_id AND b.member_id = p.id)
                                AS blocked
-                    FROM chat_members me
-                    JOIN chat_conversations c ON c.id = me.conversation_id
-                    JOIN chat_members pm ON pm.conversation_id = me.conversation_id AND pm.user_id <> me.user_id
-                    JOIN users p ON p.id = pm.user_id
-                    WHERE me.user_id = ? AND me.state = ?
+                    FROM %2$s
+                    JOIN users p ON p.id = me.peer_id
                 ) x
                 WHERE x.last_id IS NOT NULL
                 ORDER BY x.last_id DESC
-                LIMIT ? OFFSET ?""".formatted(SHOWN),
+                LIMIT ? OFFSET ?""".formatted(SHOWN, SIDES_IN_STATE),
                 (rs, i) -> new ListRow(rs.getLong("id"), rs.getString("state"), rs.getLong("peer_id"),
                         rs.getString("display_name"), rs.getString("avatar_url"), rs.getString("role"),
                         rs.getString("status"), rs.getLong("last_id"), rs.getInt("unread"), rs.getBoolean("blocked")),
-                userId, state, limit, offset);
+                args.toArray());
     }
 
     /** [conversations with unread messages, requests waiting for an answer] of the user, inbox and requests. */
@@ -647,11 +688,10 @@ public class ChatRepository {
                            (SELECT COUNT(*) FROM chat_messages m
                             WHERE m.conversation_id = me.conversation_id AND m.sender_id <> me.user_id
                               AND m.id > GREATEST(me.last_read_id, me.cleared_id) AND %1$s) AS unread
-                    FROM chat_members me
-                    WHERE me.user_id = ? AND me.state IN ('ACCEPTED', 'REQUEST')
+                    FROM %2$s
                 ) x
-                WHERE x.last_id IS NOT NULL""".formatted(SHOWN),
-                (rs, i) -> new int[] {rs.getInt(1), rs.getInt(2)}, userId);
+                WHERE x.last_id IS NOT NULL""".formatted(SHOWN, OPEN_SIDES),
+                (rs, i) -> new int[] {rs.getInt(1), rs.getInt(2)}, ChatSides.twice(userId));
     }
 
     /**
@@ -661,38 +701,39 @@ public class ChatRepository {
     public Optional<LatestRow> latestUnread(long userId) {
         return jdbc.query("""
                 SELECT m.conversation_id, m.id, su.display_name, me.state, m.created_at
-                FROM chat_members me
+                FROM %s
                 JOIN chat_messages m ON m.conversation_id = me.conversation_id
                 JOIN users su ON su.id = m.sender_id
-                WHERE me.user_id = ? AND me.state IN ('ACCEPTED', 'REQUEST') AND m.sender_id <> me.user_id
+                WHERE m.sender_id <> me.user_id
                   AND m.id > GREATEST(me.last_read_id, me.cleared_id) AND m.recalled_at IS NULL AND su.status = 'ACTIVE'
-                ORDER BY m.id DESC LIMIT 1""",
+                ORDER BY m.id DESC LIMIT 1""".formatted(OPEN_SIDES),
                 (rs, i) -> new LatestRow(rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getString(4),
-                        instant(rs.getTimestamp(5))), userId).stream().findFirst();
+                        instant(rs.getTimestamp(5))), ChatSides.twice(userId)).stream().findFirst();
     }
 
     // ---------------------------------------------------------------- blocks
 
     public boolean blocked(long blockerId, long blockedId) {
-        return count("SELECT COUNT(*) FROM chat_blocks WHERE blocker_id = ? AND blocked_id = ?",
+        return count("SELECT COUNT(*) FROM interactions WHERE user_id = ? AND member_id = ? AND kind = 'BLOCK'",
                 blockerId, blockedId) > 0;
     }
 
     public void block(long blockerId, long blockedId, Instant now) {
-        jdbc.update("INSERT IGNORE INTO chat_blocks (blocker_id, blocked_id, created_at) VALUES (?, ?, ?)",
+        jdbc.update("INSERT IGNORE INTO interactions (user_id, member_id, kind, created_at) VALUES (?, ?, 'BLOCK', ?)",
                 blockerId, blockedId, Timestamp.from(now));
     }
 
     public void unblock(long blockerId, long blockedId) {
-        jdbc.update("DELETE FROM chat_blocks WHERE blocker_id = ? AND blocked_id = ?", blockerId, blockedId);
+        jdbc.update("DELETE FROM interactions WHERE user_id = ? AND member_id = ? AND kind = 'BLOCK'",
+                blockerId, blockedId);
     }
 
     /** The members the user blocked, newest first. */
     public List<BlockRow> blocks(long blockerId) {
         return jdbc.query("""
                 SELECT u.id, u.display_name, u.avatar_url, u.role, u.status, b.created_at
-                FROM chat_blocks b JOIN users u ON u.id = b.blocked_id
-                WHERE b.blocker_id = ? ORDER BY b.created_at DESC, u.id DESC""",
+                FROM interactions b JOIN users u ON u.id = b.member_id
+                WHERE b.user_id = ? AND b.kind = 'BLOCK' ORDER BY b.created_at DESC, u.id DESC""",
                 (rs, i) -> new BlockRow(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4),
                         rs.getString(5), instant(rs.getTimestamp(6))), blockerId);
     }

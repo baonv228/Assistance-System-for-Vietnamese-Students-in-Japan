@@ -6,7 +6,6 @@ import com.sep490.vsa.feature.blog.BlogDetailDtos.BlogDetail;
 import com.sep490.vsa.feature.blog.BlogDetailDtos.CommentNode;
 import com.sep490.vsa.feature.blog.BlogDetailRepository.BlogRow;
 import com.sep490.vsa.feature.blog.BlogDetailRepository.CommentRow;
-import com.sep490.vsa.feature.blog.BlogDetailRepository.RankRow;
 import com.sep490.vsa.feature.report.ContentReportService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.ClassOrderer;
@@ -51,8 +50,6 @@ class CommentOrderTest {
 
     private static final Instant T0 = Instant.parse("2026-12-01T03:00:00Z");
     private static final int MIN = 3;
-    private static final List<RankRow> RANKS = List.of(new RankRow("Senpai tin cậy", 300),
-            new RankRow("Người chỉ đường", 100), new RankRow("Người mới", 0));
 
     // ---------------------------------------------------------------- helpers
 
@@ -82,7 +79,7 @@ class CommentOrderTest {
                                            Map<Long, Ratings.Sum> ratings, int minCount) {
         return CommentTree.build(rows, viewer, best, Set.of(),
                 r -> new Author(r.authorId(), r.authorName(), null, List.of(),
-                        BlogDetailService.rankName(RANKS, r.authorPoints())),
+                        BlogDetailService.rankName(r.authorPoints())),
                 r -> Ratings.fromSum(ratings.get(r.id()), minCount, null),
                 r -> Ratings.helpfulForOrder(ratings.get(r.id()), minCount));
     }
@@ -314,7 +311,6 @@ class CommentOrderTest {
             feed = mock(BlogFeedRepository.class);
             ContentReportService reports = mock(ContentReportService.class);
             service = new BlogDetailService(repository, feed, reports, "/media/");
-            when(repository.ranks()).thenReturn(RANKS);
             when(reports.reasons()).thenReturn(List.of());
             when(feed.ratingMinCount()).thenReturn(MIN);
         }
@@ -362,8 +358,8 @@ class CommentOrderTest {
         }
 
         @Test
-        @DisplayName("TC-CR-14 Bảng hạng trống: thứ tự y như khi có bảng hạng")
-        void tcCr14_emptyRankTableChangesNothing() {
+        @DisplayName("TC-CR-14 Hạng (hằng số từ K2) không đổi thứ tự: 5000 điểm và 300 điểm vẫn theo thứ tự chung")
+        void tcCr14_ranksChangeNothing() {
             when(repository.findBlog(QUESTION_ID)).thenReturn(Optional.of(blog(QUESTION_ID, "QA", 304L)));
             when(repository.comments(QUESTION_ID)).thenReturn(List.of(
                     comment(301, QUESTION_ID, 11, 5000, 1),
@@ -372,13 +368,11 @@ class CommentOrderTest {
                     comment(304, QUESTION_ID, 14, 0, 4)));
             when(repository.commentRatings(QUESTION_ID)).thenReturn(Map.of(302L, rated(3, 1)));
 
-            List<Long> withRanks = ids(service.detail(QUESTION_ID, null, "QA").comments());
-            when(repository.ranks()).thenReturn(List.of());
-            BlogDetail withoutRanks = service.detail(QUESTION_ID, null, "QA");
+            BlogDetail detail = service.detail(QUESTION_ID, null, "QA");
 
-            assertThat(withRanks).containsExactly(304L, 302L, 301L, 303L);
-            assertThat(ids(withoutRanks.comments())).isEqualTo(withRanks);
-            assertThat(withoutRanks.comments()).allSatisfy(c -> assertThat(c.author().rankName()).isEqualTo("Người mới"));
+            assertThat(ids(detail.comments())).containsExactly(304L, 302L, 301L, 303L);
+            assertThat(detail.comments()).extracting(c -> c.author().rankName())
+                    .containsExactly("Người mới", "Người mới", "Senpai tin cậy", "Senpai tin cậy");
         }
 
         @Test

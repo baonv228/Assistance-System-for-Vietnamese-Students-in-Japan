@@ -7,6 +7,7 @@ import com.sep490.vsa.common.security.AppUserPrincipal;
 import com.sep490.vsa.feature.chat.ChatDtos.SendRequest;
 import com.sep490.vsa.feature.moderation.ImageModerator;
 import com.sep490.vsa.feature.moderation.ImageModerator.Verdict;
+import com.sep490.vsa.feature.tag.TagTestSupport;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -107,7 +108,7 @@ class ChatFlowTest {
         }
         for (long id : users) {
             jdbc.update("DELETE FROM chat_conversations WHERE user_low_id = ? OR user_high_id = ?", id, id);
-            jdbc.update("DELETE FROM user_tags WHERE user_id = ? OR granted_by = ?", id, id);
+            TagTestSupport.deleteTagRows(jdbc, id);
         }
         for (long id : users) {
             jdbc.update("DELETE FROM users WHERE id = ?", id);
@@ -355,8 +356,7 @@ class ChatFlowTest {
         mvc.perform(get(API).param("box", "REQUESTS").session(session(member, "USER")))
                 .andExpect(jsonPath("$.data.items", empty()))
                 .andExpect(jsonPath("$.data.counts.requests").value(0));
-        assertThat(jdbc.queryForObject("SELECT state FROM chat_members WHERE conversation_id = ? AND user_id = ?",
-                String.class, conversation, member)).isEqualTo("DECLINED");
+        assertThat(side("state", String.class, conversation, member)).isEqualTo("DECLINED");
         sendIn(stranger, conversation, "Em ơi").andExpect(status().isForbidden());
     }
 
@@ -368,7 +368,7 @@ class ChatFlowTest {
         long tagged = user("Có tag");
         long peer = user("Người nhận");
         long mentorTag = jdbc.queryForObject("SELECT id FROM tag_types WHERE name = 'Mentor'", Long.class);
-        jdbc.update("INSERT INTO user_tags (user_id, tag_type_id, granted_by) VALUES (?, ?, ?)", tagged, mentorTag, tagged);
+        TagTestSupport.grant(jdbc, tagged, mentorTag, tagged);
 
         send(plain, peer, "").andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("Hãy nhập tin nhắn."));
@@ -511,8 +511,7 @@ class ChatFlowTest {
         // Reading never goes back, nor past the newest message
         read(a, ab, 1L).andExpect(jsonPath("$.data.unread").value(0));
         read(a, ab, Long.MAX_VALUE / 2).andExpect(status().isOk());
-        assertThat(jdbc.queryForObject("SELECT last_read_id FROM chat_members WHERE conversation_id = ? AND user_id = ?",
-                Long.class, ab, a)).isEqualTo(second);
+        assertThat(side("last_read_id", Long.class, ab, a)).isEqualTo(second);
         // "Đã xem" for B
         mvc.perform(get(API + "/" + ab + "/updates").param("after", String.valueOf(second)).session(session(b, "USER")))
                 .andExpect(jsonPath("$.data.messages", empty()))
@@ -547,8 +546,7 @@ class ChatFlowTest {
         long c = user("Chi");
         long request = sentConversation(send(c, b, "Chào Bình, mình là Chi"));
         mvc.perform(withCsrf(delete(API + "/" + request), b)).andExpect(status().isOk());
-        assertThat(jdbc.queryForObject("SELECT state FROM chat_members WHERE conversation_id = ? AND user_id = ?",
-                String.class, request, b)).isEqualTo("DECLINED");
+        assertThat(side("state", String.class, request, b)).isEqualTo("DECLINED");
     }
 
     @Test
@@ -635,14 +633,13 @@ class ChatFlowTest {
                 String.class, message, member)).isEqualTo("Xin ảnh thẻ cư trú");
         report(member, message, "{\"reasonId\":" + reason + "}").andExpect(status().isConflict())
                 .andExpect(jsonPath("$.message").value("Bạn đã báo cáo nội dung này rồi."));
-        assertThat(count("SELECT COUNT(*) FROM chat_blocks WHERE blocker_id = ?", member)).isZero();
+        assertThat(count("SELECT COUNT(*) FROM interactions WHERE user_id = ? AND kind = 'BLOCK'", member)).isZero();
 
         // "block": the writer is blocked and the request declined; the messages are kept for the Moderator
         report(member, second, "{\"reasonId\":" + reason + ",\"block\":true}").andExpect(status().isOk());
-        assertThat(count("SELECT COUNT(*) FROM chat_blocks WHERE blocker_id = ? AND blocked_id = ?", member, scammer))
+        assertThat(count("SELECT COUNT(*) FROM interactions WHERE user_id = ? AND member_id = ? AND kind = 'BLOCK'", member, scammer))
                 .isEqualTo(1);
-        assertThat(jdbc.queryForObject("SELECT state FROM chat_members WHERE conversation_id = ? AND user_id = ?",
-                String.class, conversation, member)).isEqualTo("DECLINED");
+        assertThat(side("state", String.class, conversation, member)).isEqualTo("DECLINED");
         assertThat(count("SELECT COUNT(*) FROM chat_messages WHERE id = ?", message)).isEqualTo(1);
         sendIn(scammer, conversation, "Em ơi").andExpect(status().isForbidden());
         report(member, 999999999L, "{\"reasonId\":" + reason + "}").andExpect(status().isNotFound());
@@ -664,8 +661,8 @@ class ChatFlowTest {
                     a, b, a, b)).isEqualTo(1);
             long conversation = conversationOf(a, b);
             assertThat(count("SELECT COUNT(*) FROM chat_messages WHERE conversation_id = ?", conversation)).isEqualTo(2);
-            assertThat(jdbc.queryForList("SELECT state FROM chat_members WHERE conversation_id = ?", String.class,
-                    conversation)).containsOnly("ACCEPTED");
+            assertThat(jdbc.queryForObject("SELECT CONCAT(low_state, ' ', high_state) FROM chat_conversations WHERE id = ?",
+                    String.class, conversation)).isEqualTo("ACCEPTED ACCEPTED");
         }
     }
 
@@ -783,6 +780,12 @@ class ChatFlowTest {
     private long count(String sql, Object... args) {
         Long n = jdbc.queryForObject(sql, Long.class, args);
         return n == null ? 0 : n;
+    }
+
+    /** A column of the member's side of the conversation (V44: the low_* / high_* columns of chat_conversations). */
+    private <T> T side(String column, Class<T> type, long conversation, long userId) {
+        return jdbc.queryForObject("SELECT me." + column + " FROM " + ChatSides.members("c.id = ?")
+                + " WHERE me.user_id = ?", type, conversation, conversation, userId);
     }
 
     private static AppUserPrincipal principal(long userId) {

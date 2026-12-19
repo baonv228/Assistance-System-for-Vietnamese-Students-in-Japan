@@ -42,7 +42,7 @@ class BrowsePostsTest extends UseCaseTestBase {
         long newer = insertBlog(author, "POST", "Mẹo đi chợ " + tk, longContent, "PUBLISHED", minutesAgo(5),
                 topic("Mua sắm"), topic("Kinh nghiệm"));
         long place = place("Siêu thị Gyomu " + tk);
-        jdbc.update("INSERT INTO blog_place_links (blog_id, place_id) VALUES (?, ?)", newer, place);
+        jdbc.update("INSERT INTO content_links (blog_id, place_id) VALUES (?, ?)", newer, place);
 
         JsonNode page = data(getAs(null, "/api/blogs?q={q}", tk).andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true)));
@@ -139,12 +139,12 @@ class BrowsePostsTest extends UseCaseTestBase {
                 "PUBLISHED", minutesAgo(20), topic("Kinh nghiệm"));
         long byPlace = insertBlog(author, "POST", "Ăn phở ở Tokyo", "Quán rất ngon.", "PUBLISHED", minutesAgo(10),
                 topic("Ăn uống"));
-        jdbc.update("INSERT INTO blog_place_links (blog_id, place_id) VALUES (?, ?)", byPlace, place("Quán Phở " + tk));
+        jdbc.update("INSERT INTO content_links (blog_id, place_id) VALUES (?, ?)", byPlace, place("Quán Phở " + tk));
         long byRemovedPlace = insertBlog(author, "POST", "Quán đã đóng", "Không còn.", "PUBLISHED", minutesAgo(5),
                 topic("Ăn uống"));
         long removed = place("Quán cũ " + tk);
         jdbc.update("UPDATE places SET status = 'REMOVED', removed_reason = 'test' WHERE id = ?", removed);
-        jdbc.update("INSERT INTO blog_place_links (blog_id, place_id) VALUES (?, ?)", byRemovedPlace, removed);
+        jdbc.update("INSERT INTO content_links (blog_id, place_id) VALUES (?, ?)", byRemovedPlace, removed);
 
         JsonNode page = data(getAs(null, "/api/blogs?q={q}", tk).andExpect(status().isOk()));
 
@@ -163,8 +163,8 @@ class BrowsePostsTest extends UseCaseTestBase {
                 topic("Ăn uống"));
         long other = insertBlog(author, "POST", "Linh tinh " + tk, "Khác.", "PUBLISHED", minutesAgo(10),
                 topic("Khác"));
-        jdbc.update("INSERT INTO blog_topics (name, sort_order, is_active) VALUES (?, 99, FALSE)", "Tắt " + tk);
-        long inactive = jdbc.queryForObject("SELECT id FROM blog_topics WHERE name = ?", Long.class, "Tắt " + tk);
+        jdbc.update("INSERT INTO catalog_items (scope, name, sort_order, is_active) VALUES ('BLOG_TOPIC', ?, 99, FALSE)", "Tắt " + tk);
+        long inactive = jdbc.queryForObject("SELECT id FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND name = ?", Long.class, "Tắt " + tk);
 
         JsonNode one = data(getAs(null, "/api/blogs?q={q}&topicIds={t}", tk, topic("Visa và cư trú"))
                 .andExpect(status().isOk()));

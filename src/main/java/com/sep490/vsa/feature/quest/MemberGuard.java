@@ -8,11 +8,11 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Who may have quests and xu: signed-in Members (role USER, status ACTIVE). Guests get 401; staff roles get MSG18
+ * Who may have quests and quest points: signed-in Members (role USER, status ACTIVE). Guests get 401; staff roles get MSG18
  * (403), like the other Member-only APIs (Nhật ngữ, Chủ đề quan tâm, Tin nhắn, Cẩm nang). A locked or deleted account
  * never gets here: SessionUserRefreshFilter already ended its session (401).
  * <p>
- * Lock order of every write of quests and xu: the users row first ({@link #lockMember}, FOR UPDATE), then the quest
+ * Lock order of every write of quests and quest points: the users row first ({@link #lockMember}, FOR UPDATE), then the quest
  * rows, like InterestService and "Xóa tài khoản" (ProfileService.deleteAccount locks the users row first too).
  */
 @Component
@@ -48,8 +48,8 @@ public class MemberGuard {
     /**
      * Locks the users row (FOR UPDATE) of a Member checked before without a lock (PhraseService, GET today) and checks
      * the role and status again under the lock: an account an Admin locked, or "Xóa tài khoản" that ran first while
-     * this request waited for the row, gets MSG18 and nothing of this request is written (no quests, xu or answer log
-     * brought back to a deleted account).
+     * this request waited for the row, gets MSG18 and nothing of this request is written (no quests, points or answer
+     * log brought back to a deleted account).
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public void lockUserRow(long userId) {

@@ -1,7 +1,5 @@
 package com.sep490.vsa.feature.place;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sep490.vsa.common.exception.ApiException;
 import com.sep490.vsa.common.text.VietnameseText;
 import com.sep490.vsa.feature.admin.ActivityLogService;
@@ -26,6 +24,7 @@ import com.sep490.vsa.feature.place.PlaceModerationRepository.PlaceValues;
 import com.sep490.vsa.feature.report.ContentReportService;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
@@ -62,19 +61,17 @@ public class PlaceMergeService {
     private final ContentReportService reports;
     private final NotificationService notifications;
     private final ActivityLogService activityLog;
-    private final ObjectMapper json;
     private final Clock clock;
 
     public PlaceMergeService(PlaceMergeRepository repository, PlaceModerationRepository places, MediaService media,
                              ContentReportService reports, NotificationService notifications,
-                             ActivityLogService activityLog, ObjectMapper json, Clock clock) {
+                             ActivityLogService activityLog, Clock clock) {
         this.repository = repository;
         this.places = places;
         this.media = media;
         this.reports = reports;
         this.notifications = notifications;
         this.activityLog = activityLog;
-        this.json = json;
         this.clock = clock;
     }
 
@@ -146,19 +143,32 @@ public class PlaceMergeService {
         return new MergeSide(c.id(), c.nameVi(), c.nameJa(), c.source(), c.reviewCount());
     }
 
-    /** "Không trùng": the pair is not suggested again. */
-    @Transactional
+    /**
+     * "Không trùng": the pair is not suggested again. One PLACE_DUPLICATE_DISMISSED row on each of the two places (a line
+     * "Đánh dấu không trùng" in each one's history; block K5, before it a table of its own). The two place
+     * rows are locked first, lower id first as a merge does, and the check reads committed rows (READ COMMITTED), so a
+     * second Moderator marking the same pair at the same moment waits and answers 409.
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Done dismiss(long moderatorId, DismissRequest request) {
         if (request == null || request.aId() == null || request.bId() == null || request.aId().equals(request.bId())) {
             throw ApiException.badRequest("Hãy chọn hai địa điểm khác nhau.");
         }
+        repository.lockPair(request.aId(), request.bId());
         PlaceState a = places.place(request.aId(), false).orElseThrow(() -> notFound());
         PlaceState b = places.place(request.bId(), false).orElseThrow(() -> notFound());
-        if (!repository.dismiss(a.id(), b.id(), moderatorId, clock.instant())) {
+        if (repository.isDismissed(a.id(), b.id())) {
             throw ApiException.conflict("Cặp này đã được đánh dấu không trùng.");
         }
-        activityLog.recordLog(moderatorId, "PLACE_DUPLICATE_DISMISSED", "PLACE", Math.min(a.id(), b.id()), null,
-                Map.of("a", a.id(), "b", b.id()), "Không trùng: “" + a.nameVi() + "” và “" + b.nameVi() + "”");
+        Instant now = clock.instant();
+        String text = "Không trùng: “" + a.nameVi() + "” và “" + b.nameVi() + "”";
+        PlaceState first = a.id() < b.id() ? a : b;
+        PlaceState second = first == a ? b : a;
+        for (PlaceState p : List.of(first, second)) {
+            long other = p == first ? second.id() : first.id();
+            activityLog.recordPlaceEvent(moderatorId, "PLACE_DUPLICATE_DISMISSED", p.id(), null,
+                    Map.of("a", a.id(), "b", b.id()), Map.of("otherPlaceId", other), text, now);
+        }
         return new Done("Đã ghi nhận hai địa điểm không trùng.", null);
     }
 
@@ -262,19 +272,21 @@ public class PlaceMergeService {
         repository.applyValues(kept.id(), values, now);
 
         List<Map<String, String>> changes = changes(kept, keptExtra, values);
-        places.insertMerge(kept.id(), merged.id(), toJson(choices), moved, moderatorId, now);
-        places.history(kept.id(), "MERGED", moderatorId, toJson(Map.of("from", merged.id(), "changes", changes,
-                "movedReviews", moved, "droppedReviews", dropped)), now);
-        places.history(merged.id(), "MERGED", moderatorId, toJson(Map.of("into", kept.id())), now);
+        // One row on each place (before K5: a row of the merges table and a history row on each place); the kept
+        // place's row keeps the side chosen for each field in new_value.fields, as the merges table did.
+        activityLog.recordPlaceEvent(moderatorId, "PLACE_MERGED", kept.id(), Map.of("merged", merged.id()),
+                Map.of("kept", kept.id(), "fields", choices, "movedReviews", moved, "droppedReviews", dropped),
+                Map.of("from", merged.id(), "changes", changes, "movedReviews", moved, "droppedReviews", dropped),
+                "Gộp “" + merged.nameVi() + "” vào “" + values.nameVi() + "”", now);
+        activityLog.recordPlaceEvent(moderatorId, "PLACE_MERGED", merged.id(), Map.of("status", "ACTIVE"),
+                Map.of("status", "MERGED", "into", kept.id()), Map.of("into", kept.id()),
+                "“" + merged.nameVi() + "” được gộp vào địa điểm #" + kept.id(), now);
         for (PlaceState p : List.of(kept, merged)) {
             if ("USER".equals(p.source())) {
                 notifications.send(p.createdBy(), "PLACE_MERGED", "Địa điểm “" + p.nameVi() + "” bạn cắm ghim đã được gộp"
                         + (p == merged ? " vào “" + values.nameVi() + "”" : " với một địa điểm trùng") + ".", "PLACE", kept.id());
             }
         }
-        activityLog.recordLog(moderatorId, "PLACE_MERGED", "PLACE", kept.id(), Map.of("merged", merged.id()),
-                Map.of("kept", kept.id(), "fields", choices, "movedReviews", moved, "droppedReviews", dropped),
-                "Gộp “" + merged.nameVi() + "” vào “" + values.nameVi() + "”");
         return new Done("Đã gộp “" + merged.nameVi() + "” vào “" + values.nameVi() + "”.", kept.id());
     }
 
@@ -322,13 +334,5 @@ public class PlaceMergeService {
 
     private static ApiException notFound() {
         return new ApiException(HttpStatus.NOT_FOUND, PinModerationService.GONE);
-    }
-
-    private String toJson(Map<String, ?> value) {
-        try {
-            return json.writeValueAsString(value);
-        } catch (JsonProcessingException e) {
-            throw new IllegalStateException(e);
-        }
     }
 }

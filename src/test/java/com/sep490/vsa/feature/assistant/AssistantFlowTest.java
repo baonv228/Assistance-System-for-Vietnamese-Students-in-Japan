@@ -54,6 +54,9 @@ class AssistantFlowTest extends AssistantTestSupport {
             "Trong vòng 14 ngày, mang giấy xác nhận và ảnh đến Cục Quản lý Xuất nhập cảnh để xin cấp lại.");
     private static final RetrievedChunk WORK = passage(503, 52, "Làm thêm", "Số giờ",
             "Du học sinh được làm thêm tối đa 28 giờ một tuần khi có giấy phép hoạt động ngoài tư cách.");
+    /** Every member's assistant counters in usage_counters (block K6). */
+    private static final String ASSISTANT_COUNTER_ROWS =
+            "SELECT COUNT(*) FROM usage_counters WHERE counter IN ('ASSISTANT_QUESTIONS', 'ASSISTANT_DOCUMENTS')";
 
     private MvcResult ask(Member member, Long conversationId, String question) throws Exception {
         Map<String, Object> body = new java.util.HashMap<>();
@@ -745,7 +748,9 @@ class AssistantFlowTest extends AssistantTestSupport {
             assertThat(ok.at("/limits/questionsLeft").asInt()).isZero();
         });
         // Yesterday's questions do not count today
-        jdbc.update("UPDATE assistant_daily_usage SET usage_date = ? WHERE user_id = ?",
+        jdbc.update("""
+                UPDATE usage_counters SET usage_date = ?
+                WHERE user_id = ? AND counter IN ('ASSISTANT_QUESTIONS', 'ASSISTANT_DOCUMENTS')""",
                 java.sql.Date.valueOf(japanToday().minusDays(1)), member.id());
         assertThat(askOk(member, null, "Gia hạn visa").at("/limits/questionsLeft").asInt()).isEqualTo(29);
     }
@@ -933,7 +938,7 @@ class AssistantFlowTest extends AssistantTestSupport {
         when(retriever.retrieve(anyString(), anyInt())).thenReturn(confident(CARD, OFFICE));
         when(llm.generate(any())).thenReturn(modelSays(chatJson(true, "Báo cảnh sát [2].", false, "Gợi ý")));
         int messages = jdbc.queryForObject("SELECT COUNT(*) FROM assistant_messages", Integer.class);
-        int usageRows = jdbc.queryForObject("SELECT COUNT(*) FROM assistant_daily_usage", Integer.class);
+        int usageRows = jdbc.queryForObject(ASSISTANT_COUNTER_ROWS, Integer.class);
 
         Message preview = service.preview("  Mất thẻ cư trú?  ");
 
@@ -945,7 +950,7 @@ class AssistantFlowTest extends AssistantTestSupport {
         assertThat(preview.citations().get(0).heading()).isEqualTo("Xin cấp lại");
         assertThat(preview.followUps()).containsExactly("Gợi ý");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM assistant_messages", Integer.class)).isEqualTo(messages);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM assistant_daily_usage", Integer.class)).isEqualTo(usageRows);
+        assertThat(jdbc.queryForObject(ASSISTANT_COUNTER_ROWS, Integer.class)).isEqualTo(usageRows);
         verify(retriever).retrieve("Mất thẻ cư trú?", 5);
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.preview("x"))
                 .isInstanceOf(com.sep490.vsa.common.exception.ApiException.class);
@@ -968,11 +973,21 @@ class AssistantFlowTest extends AssistantTestSupport {
         when(retriever.retrieve(anyString(), anyInt())).thenReturn(unsure());
         askOk(member, null, "Câu hỏi trước khi xóa tài khoản");
         askOk(other, null, "Câu hỏi của người ở lại");
+        // the member's DAY lock row and a post counted today: "Xóa tài khoản" keeps them (block K6)
+        jdbc.update("""
+                INSERT INTO usage_counters (usage_date, owner_key, user_id, counter, amount)
+                VALUES (?, ?, ?, 'DAY', 0), (?, ?, ?, 'POSTS', 1)""",
+                java.sql.Date.valueOf(japanToday()), member.id(), member.id(),
+                java.sql.Date.valueOf(japanToday()), member.id(), member.id());
         profiles.deleteAccount(member.id());
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM assistant_conversations WHERE user_id = ?",
                 Integer.class, member.id())).isZero();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM assistant_daily_usage WHERE user_id = ?",
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM usage_counters
+                WHERE user_id = ? AND counter IN ('ASSISTANT_QUESTIONS', 'ASSISTANT_DOCUMENTS')""",
                 Integer.class, member.id())).isZero();
+        assertThat(jdbc.queryForList("SELECT counter FROM usage_counters WHERE user_id = ? ORDER BY counter",
+                String.class, member.id())).containsExactly("DAY", "POSTS");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM assistant_conversations WHERE user_id = ?",
                 Integer.class, other.id())).isEqualTo(1);
         assertThat(questionsUsed(other.id())).isEqualTo(1);
@@ -985,10 +1000,14 @@ class AssistantFlowTest extends AssistantTestSupport {
         long old = conversationUpdated(member.id(), now.minus(Duration.ofDays(31)));
         long recent = conversationUpdated(member.id(), now.minus(Duration.ofDays(29)));
         jdbc.update("INSERT INTO assistant_messages (conversation_id, role, kind, content) VALUES (?, 'USER', 'TEXT', 'x')", old);
-        jdbc.update("INSERT INTO assistant_daily_usage (user_id, usage_date, questions) VALUES (?, ?, 3)", member.id(),
-                java.sql.Date.valueOf(japanToday().minusDays(61)));
-        jdbc.update("INSERT INTO assistant_daily_usage (user_id, usage_date, questions) VALUES (?, ?, 4)", member.id(),
-                java.sql.Date.valueOf(japanToday().minusDays(59)));
+        // the assistant's counters of 61 and 59 days ago, and the member's DAY / POSTS rows of 61 days ago (kept)
+        String counter = "INSERT INTO usage_counters (usage_date, owner_key, user_id, counter, amount) VALUES (?, ?, ?, ?, ?)";
+        java.sql.Date longAgo = java.sql.Date.valueOf(japanToday().minusDays(61));
+        jdbc.update(counter, longAgo, member.id(), member.id(), "ASSISTANT_QUESTIONS", 3);
+        jdbc.update(counter, java.sql.Date.valueOf(japanToday().minusDays(59)), member.id(), member.id(),
+                "ASSISTANT_QUESTIONS", 4);
+        jdbc.update(counter, longAgo, member.id(), member.id(), "DAY", 0);
+        jdbc.update(counter, longAgo, member.id(), member.id(), "POSTS", 2);
 
         cleanup.run();
 
@@ -998,8 +1017,12 @@ class AssistantFlowTest extends AssistantTestSupport {
                 recent)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM assistant_messages WHERE conversation_id = ?",
                 Integer.class, old)).isZero();
-        assertThat(jdbc.queryForList("SELECT questions FROM assistant_daily_usage WHERE user_id = ?", Integer.class,
-                member.id())).containsExactly(4);
+        assertThat(jdbc.queryForList("""
+                SELECT amount FROM usage_counters WHERE user_id = ? AND counter = 'ASSISTANT_QUESTIONS'""",
+                Integer.class, member.id())).containsExactly(4);
+        assertThat(jdbc.queryForList("""
+                SELECT counter FROM usage_counters WHERE user_id = ? AND usage_date = ? ORDER BY counter""",
+                String.class, member.id(), longAgo)).containsExactly("DAY", "POSTS");
 
         // The keep days come from the Admin setting
         withSetting("assistant_keep_days", "7", () -> {

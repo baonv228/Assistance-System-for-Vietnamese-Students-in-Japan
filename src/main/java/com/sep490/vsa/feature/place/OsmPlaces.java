@@ -46,7 +46,7 @@ import java.util.stream.Collectors;
  *       does not allow search-as-you-type, which is why the search uses Photon.</li>
  * </ul>
  * Both services ask every app to name itself in the User-Agent ({@code app.places.osm.user-agent}). Every request sent
- * to them, answered or not, is counted in {@code api_usage} ({@link #SEARCH_USAGE}, {@link #LOOKUP_USAGE}) through
+ * to them, answered or not, is counted in {@code usage_counters} ({@link #SEARCH_USAGE}, {@link #LOOKUP_USAGE}) through
  * {@link ApiUsageCounter}.
  * On Windows the client also trusts the Windows certificate store, like browsers do ({@link WindowsTrust}): antivirus
  * software that scans HTTPS (Kaspersky, Avast, ESET…) re-signs the sites' certificates with its own root, which Java
@@ -56,9 +56,9 @@ public class OsmPlaces implements ExternalPlaces {
 
     private static final Logger log = LoggerFactory.getLogger(OsmPlaces.class);
 
-    /** {@code api_usage.service} of a Photon request. */
+    /** {@code usage_counters.counter} of a Photon request. */
     public static final String SEARCH_USAGE = "OSM_PHOTON_SEARCH";
-    /** {@code api_usage.service} of a Nominatim request. */
+    /** {@code usage_counters.counter} of a Nominatim request. */
     public static final String LOOKUP_USAGE = "OSM_NOMINATIM_LOOKUP";
 
     /** Asked from Photon; places in other countries are dropped afterwards. */
@@ -125,7 +125,7 @@ public class OsmPlaces implements ExternalPlaces {
      * @param searchUrl Photon's search address, e.g. https://photon.komoot.io/api/
      * @param lookupUrl Nominatim's lookup address, e.g. https://nominatim.openstreetmap.org/lookup
      * @param regions   two-letter country codes the places must be in; empty = the whole world
-     * @param usage     counts every request sent ({@code api_usage})
+     * @param usage     counts every request sent ({@code usage_counters})
      */
     public OsmPlaces(String searchUrl, String lookupUrl, String userAgent, List<String> regions, ApiUsageCounter usage) {
         this(searchUrl, lookupUrl, userAgent, regions, LOOKUP_GAP_MS, usage);
@@ -602,7 +602,7 @@ public class OsmPlaces implements ExternalPlaces {
         }
     }
 
-    /** One HTTP request, counted in {@code api_usage} as {@code counted} whether it is answered or fails. */
+    /** One HTTP request, counted in {@code usage_counters} as {@code counted} whether it is answered or fails. */
     private JsonNode call(String service, String counted, Supplier<JsonNode> request) {
         try {
             return request.get();
@@ -624,7 +624,7 @@ public class OsmPlaces implements ExternalPlaces {
         try {
             usage.count(service);
         } catch (RuntimeException e) {
-            log.warn("Could not count a {} request in api_usage: {}", service, e.getMessage());
+            log.warn("Could not count a {} request in usage_counters: {}", service, e.getMessage());
         }
     }
 

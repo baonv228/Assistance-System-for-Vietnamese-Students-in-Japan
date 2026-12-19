@@ -31,8 +31,13 @@ public interface EmailVerificationCodeRepository extends JpaRepository<EmailVeri
 
     Optional<EmailVerificationCode> findByTicketHash(String ticketHash);
 
-    /** Codes sent since {@code since}, of every email: the per-mailbox and whole-site sending limits. */
-    List<SentCode> findByCreatedAtAfter(Instant since);
+    /**
+     * Sign-up codes sent since {@code since}, of every email: the per-mailbox and whole-site sending limits. The reset
+     * links of accounts (user_id, no email) share the table and never count.
+     */
+    @Query("select c.email as email, c.purpose as purpose, c.createdAt as createdAt "
+            + "from EmailVerificationCode c where c.email is not null and c.createdAt > :since")
+    List<SentCode> findByCreatedAtAfter(@Param("since") Instant since);
 
     /**
      * Closes the older unused codes of this email once a new one has been sent. Only older ones: a code saved after
@@ -46,10 +51,12 @@ public interface EmailVerificationCodeRepository extends JpaRepository<EmailVeri
 
     /**
      * Deletes the codes created before {@code before} that nobody can use any more: used (or replaced by a newer code,
-     * which sets used_at too), or expired with no ticket still open. A code or ticket that is still valid stays.
+     * which sets used_at too), or expired with no ticket still open. A code or ticket that is still valid stays. Only
+     * sign-up codes (rows with an email): the reset links of accounts in the same table are never touched.
      */
     @Modifying
-    @Query("delete from EmailVerificationCode c where c.createdAt < :before and (c.usedAt is not null "
+    @Query("delete from EmailVerificationCode c where c.email is not null and c.createdAt < :before "
+            + "and (c.usedAt is not null "
             + "or (c.expiresAt <= :now and (c.ticketExpiresAt is null or c.ticketExpiresAt <= :now)))")
     int deleteFinishedBefore(@Param("before") Instant before, @Param("now") Instant now);
 }

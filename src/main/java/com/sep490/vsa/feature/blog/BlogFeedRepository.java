@@ -7,6 +7,8 @@ import com.sep490.vsa.feature.blog.BlogDtos.PlaceRef;
 import com.sep490.vsa.feature.blog.BlogDtos.Tag;
 import com.sep490.vsa.feature.blog.BlogDtos.TopicCount;
 import com.sep490.vsa.feature.blog.BlogDtos.TopicRef;
+import com.sep490.vsa.feature.tag.HeldTags;
+import com.sep490.vsa.feature.user.Ranks;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -19,7 +21,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -123,14 +124,15 @@ public class BlogFeedRepository {
         parts.add("(" + VISIBLE + ")");
         if (!query.topicIds().isEmpty()) {
             parts.add("""
-                    EXISTS (SELECT 1 FROM blog_topic_links btl JOIN blog_topics t ON t.id = btl.topic_id
-                            WHERE btl.blog_id = b.id AND t.is_active AND btl.topic_id IN (:topicIds))""");
+                    EXISTS (SELECT 1 FROM content_links btl JOIN catalog_items t ON t.id = btl.topic_id
+                            WHERE btl.blog_id = b.id AND t.scope = 'BLOG_TOPIC' AND t.is_active
+                              AND btl.topic_id IN (:topicIds))""");
             params.addValue("topicIds", query.topicIds());
         }
         if (query.keyword() != null) {
             // Title, content, or the name (vi/ja/en) of a linked place
             parts.add("(" + folded("b.title") + " LIKE :kw OR " + folded("b.content") + " LIKE :kw OR EXISTS ("
-                    + "SELECT 1 FROM blog_place_links bpl JOIN places p ON p.id = bpl.place_id "
+                    + "SELECT 1 FROM content_links bpl JOIN places p ON p.id = bpl.place_id "
                     + "WHERE bpl.blog_id = b.id AND p.status = 'ACTIVE' AND (" + folded("p.name_vi") + " LIKE :kw OR "
                     + folded("p.name_ja") + " LIKE :kw OR " + folded("p.name_en") + " LIKE :kw)))");
             params.addValue("kw", "%" + escapeLike(query.keyword()) + "%");
@@ -158,8 +160,9 @@ public class BlogFeedRepository {
             return result;
         }
         jdbc.query("""
-                SELECT btl.blog_id, t.id, t.name FROM blog_topic_links btl JOIN blog_topics t ON t.id = btl.topic_id
-                WHERE btl.blog_id IN (:ids) AND t.is_active ORDER BY t.is_other, t.sort_order, t.name""",
+                SELECT btl.blog_id, t.id, t.name FROM content_links btl JOIN catalog_items t ON t.id = btl.topic_id
+                WHERE btl.blog_id IN (:ids) AND t.scope = 'BLOG_TOPIC' AND t.is_active
+                ORDER BY t.is_other, t.sort_order, t.name""",
                 Map.of("ids", blogIds), (ResultSet rs) -> {
                     while (rs.next()) {
                         result.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
@@ -178,12 +181,12 @@ public class BlogFeedRepository {
         }
         jdbc.query("""
                 SELECT bpl.blog_id, shown.id, shown.name_vi, c.name_vi, shown.address, shown.lat, shown.lng, shown.osm_id
-                FROM blog_place_links bpl
+                FROM content_links bpl
                 JOIN places p ON p.id = bpl.place_id
                 JOIN places shown ON shown.id = CASE WHEN p.status = 'MERGED' THEN p.merged_into_id ELSE p.id END
                 JOIN place_categories c ON c.id = shown.category_id
                 WHERE bpl.blog_id IN (:ids) AND shown.status = 'ACTIVE'
-                ORDER BY bpl.blog_id, shown.name_vi""",
+                ORDER BY bpl.blog_id, shown.name_vi, shown.id""",
                 Map.of("ids", blogIds), (ResultSet rs) -> {
                     while (rs.next()) {
                         List<PlaceRef> list = result.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>());
@@ -216,12 +219,12 @@ public class BlogFeedRepository {
                 .addValue("ids", blogIds)
                 .addValue("viewerId", viewerId);
         jdbc.query("""
-                SELECT bm.blog_id, m.id, m.media_type, m.storage_key, m.mime_type, m.width, m.height
-                FROM blog_media bm JOIN media m ON m.id = bm.media_id JOIN blogs b ON b.id = bm.blog_id
-                WHERE bm.blog_id IN (:ids) AND m.deleted_at IS NULL
+                SELECT m.blog_id, m.id, m.media_type, m.storage_key, m.mime_type, m.width, m.height
+                FROM media m JOIN blogs b ON b.id = m.blog_id
+                WHERE m.blog_id IN (:ids) AND m.deleted_at IS NULL
                   AND (m.scan_status = 'PASSED'
                        OR (m.scan_status = 'PROCESSING' AND :viewerId IS NOT NULL AND b.author_id = :viewerId))
-                ORDER BY bm.blog_id, bm.sort_order, m.id""",
+                ORDER BY m.blog_id, m.sort_order, m.id""",
                 params, (ResultSet rs) -> {
                     while (rs.next()) {
                         result.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
@@ -238,7 +241,8 @@ public class BlogFeedRepository {
         if (userId == null || blogIds.isEmpty()) {
             return Set.of();
         }
-        return new HashSet<>(jdbc.query("SELECT blog_id FROM blog_likes WHERE user_id = :userId AND blog_id IN (:ids)",
+        return new HashSet<>(jdbc.query("SELECT blog_id FROM interactions WHERE user_id = :userId AND kind = 'LIKE' "
+                + "AND blog_id IN (:ids)",
                 Map.of("userId", userId, "ids", blogIds), (rs, i) -> rs.getLong(1)));
     }
 
@@ -248,8 +252,9 @@ public class BlogFeedRepository {
         if (blogIds.isEmpty()) {
             return result;
         }
-        jdbc.query("SELECT r.blog_id, COUNT(*), SUM(r.stars) FROM blog_ratings r WHERE r.blog_id IN (:ids) AND "
-                        + Ratings.ACTIVE_RATER + " GROUP BY r.blog_id", Map.of("ids", blogIds), (ResultSet rs) -> {
+        jdbc.query("SELECT r.blog_id, COUNT(*), SUM(r.value) FROM interactions r WHERE r.blog_id IN (:ids) "
+                        + "AND r.kind = 'RATING' AND " + Ratings.ACTIVE_RATER + " GROUP BY r.blog_id",
+                Map.of("ids", blogIds), (ResultSet rs) -> {
                     while (rs.next()) {
                         result.put(rs.getLong(1), new Ratings.Sum(rs.getInt(2), rs.getLong(3)));
                     }
@@ -268,19 +273,19 @@ public class BlogFeedRepository {
         if (userId == null || blogIds.isEmpty()) {
             return Set.of();
         }
-        return new HashSet<>(jdbc.query("SELECT blog_id FROM saved_blogs WHERE user_id = :userId AND blog_id IN (:ids)",
+        return new HashSet<>(jdbc.query("SELECT blog_id FROM interactions WHERE user_id = :userId AND kind = 'SAVE' "
+                + "AND blog_id IN (:ids)",
                 Map.of("userId", userId, "ids", blogIds), (rs, i) -> rs.getLong(1)));
     }
 
-    /** Approved, not revoked identity tags of each user. */
+    /** Held identity tags of each user ({@link HeldTags}: the APPROVED rows), oldest grant first. */
     public Map<Long, List<Tag>> tagsOf(Collection<Long> userIds) {
         Map<Long, List<Tag>> result = new HashMap<>();
         if (userIds.isEmpty()) {
             return result;
         }
-        jdbc.query("""
-                SELECT ut.user_id, t.name, t.color FROM user_tags ut JOIN tag_types t ON t.id = ut.tag_type_id
-                WHERE ut.user_id IN (:ids) AND ut.revoked_at IS NULL AND t.is_active ORDER BY ut.granted_at""",
+        jdbc.query("SELECT tr.user_id, t.name, t.color FROM " + HeldTags.FROM
+                        + " WHERE tr.user_id IN (:ids) AND t.is_active ORDER BY " + HeldTags.ORDER,
                 Map.of("ids", userIds), (ResultSet rs) -> {
                     while (rs.next()) {
                         result.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
@@ -294,16 +299,17 @@ public class BlogFeedRepository {
     // ---------------------------------------------------------------- topics and side statistics
 
     public List<TopicRef> activeTopics() {
-        return jdbc.query("SELECT id, name FROM blog_topics WHERE is_active ORDER BY is_other, sort_order, name",
+        return jdbc.query("SELECT id, name FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND is_active "
+                        + "ORDER BY is_other, sort_order, name",
                 (rs, i) -> new TopicRef(rs.getLong(1), rs.getString(2)));
     }
 
     /** Topics with the most published posts of active accounts. */
     public List<TopicCount> popularTopics(int limit) {
         return jdbc.query("""
-                SELECT t.id, t.name, COUNT(*) AS posts FROM blog_topic_links btl
-                JOIN blog_topics t ON t.id = btl.topic_id JOIN blogs b ON b.id = btl.blog_id
-                WHERE t.is_active AND b.status = 'PUBLISHED' AND b.blog_type = 'POST' AND %s
+                SELECT t.id, t.name, COUNT(*) AS posts FROM content_links btl
+                JOIN catalog_items t ON t.id = btl.topic_id JOIN blogs b ON b.id = btl.blog_id
+                WHERE t.scope = 'BLOG_TOPIC' AND t.is_active AND b.status = 'PUBLISHED' AND b.blog_type = 'POST' AND %s
                 GROUP BY t.id, t.name, t.is_other, t.sort_order
                 ORDER BY posts DESC, t.is_other, t.sort_order LIMIT :limit""".formatted(ActiveAuthors.of("b")),
                 Map.of("limit", limit), (rs, i) -> new TopicCount(rs.getLong(1), rs.getString(2), rs.getLong(3)));
@@ -321,24 +327,12 @@ public class BlogFeedRepository {
                         rs.getLong(4)));
     }
 
-    // ---------------------------------------------------------------- featured snapshots
+    // ---------------------------------------------------------------- featured posts
 
     /**
-     * Blog ids of the latest snapshot for WEEK or MONTH, by rank, whose score still reaches {@code minScore} (an Admin
-     * who raises featured_min_score sees it at once; a lower minimum waits for the next hourly snapshot).
-     */
-    public List<Long> latestFeatured(String period, int minScore) {
-        return jdbc.query("""
-                SELECT fs.blog_id FROM featured_snapshots fs
-                WHERE fs.period = :period AND fs.score >= :minScore
-                  AND fs.computed_at = (SELECT MAX(x.computed_at) FROM featured_snapshots x WHERE x.period = :period)
-                ORDER BY fs.rank_no""",
-                Map.of("period", period, "minScore", minScore), (rs, i) -> rs.getLong(1));
-    }
-
-    /**
-     * Candidate for a featured snapshot (posts only): score = likes + 2 × comments + the author's rank bonus. Only
-     * published comments by active accounts other than the post's author count, so an author cannot push their own
+     * Candidate for "Bài nổi bật" (posts only, computed when read by {@link FeaturedPostService}): score = likes + 2 ×
+     * comments + the author's rank bonus ({@link Ranks#featuredBonusSql}). Only published comments by active accounts other than the post's author
+     * count, so an author cannot push their own
      * post into "Bài nổi bật" by commenting under it ({@code comment_count}, shown on the cards, still counts them);
      * comments of locked or deleted accounts are hidden ({@link ActiveAuthors}) and count nowhere.
      */
@@ -353,30 +347,14 @@ public class BlogFeedRepository {
                          + 2 * (SELECT COUNT(*) FROM comments c
                                 WHERE c.blog_id = b.id AND c.status = 'PUBLISHED' AND c.author_id <> b.author_id
                                   AND %s)
-                         + COALESCE((SELECT MAX(r.featured_bonus) FROM ranks r WHERE r.min_points <= u.points), 0) AS score
+                         + %s AS score
                 FROM blogs b JOIN users u ON u.id = b.author_id
                 WHERE b.status = 'PUBLISHED' AND b.blog_type = 'POST' AND b.created_at >= :since AND u.status = 'ACTIVE'
                 HAVING score >= :minScore
-                ORDER BY score DESC, b.created_at DESC, b.id DESC""".formatted(ActiveAuthors.of("c")),
+                ORDER BY score DESC, b.created_at DESC, b.id DESC""".formatted(ActiveAuthors.of("c"),
+                        Ranks.featuredBonusSql("u.points")),   // comment filter first, rank bonus second
                 Map.of("since", Timestamp.from(since), "minScore", minScore),
                 (rs, i) -> new Candidate(rs.getLong(1), rs.getLong(2), rs.getInt(3)));
-    }
-
-    /** Replaces the snapshot of one period with the new top list (rank 1 first). */
-    public void replaceFeatured(String period, Instant computedAt, List<Candidate> top) {
-        jdbc.update("DELETE FROM featured_snapshots WHERE period = :period", Map.of("period", period));
-        int rank = 1;
-        for (Candidate c : top) {
-            Map<String, Object> values = new LinkedHashMap<>();
-            values.put("period", period);
-            values.put("computedAt", Timestamp.from(computedAt));
-            values.put("blogId", c.blogId());
-            values.put("rank", rank++);
-            values.put("score", c.score());
-            jdbc.update("""
-                    INSERT INTO featured_snapshots (period, computed_at, blog_id, rank_no, score)
-                    VALUES (:period, :computedAt, :blogId, :rank, :score)""", values);
-        }
     }
 
     private static Instant instant(Timestamp ts) {

@@ -95,6 +95,20 @@ Biến môi trường chỉ có tác dụng với chương trình mở sau đó:
 | Hỏi thì báo "Trợ lý gặp lỗi khi soạn câu trả lời…", log có `Assistant model request failed, check the key…` | Khóa sai hoặc đã bị xóa | Tạo khóa mới, thay vào, chạy lại app |
 | "Trợ lý đang bận, bạn thử lại sau ít phút nhé." | Quá 8 yêu cầu một phút, hoặc hết hạn mức miễn phí trong ngày của khóa (log: `paused 120 s`) | Chờ vài phút, hoặc hôm sau |
 
+### Thông báo đẩy (Web Push): khóa VAPID
+Từ khối K1 (V35) cặp khóa VAPID của thông báo đẩy được đọc từ cấu hình `app.push.vapid.public-key` /
+`app.push.vapid.private-key`, tức biến môi trường `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` (`WebPushKeyStore`). App
+không bao giờ tự tạo khóa.
+- **Server (https://senpaioi.com):** đặt `VAPID_PUBLIC_KEY` và `VAPID_PRIVATE_KEY` đúng cặp khóa đang có trong bảng
+  `web_push_keys` của database chung (chủ dự án gửi riêng, không đưa vào git), cùng chỗ với `DB_URL`, trước bước thu
+  gọn K1 (bước này xóa bảng `web_push_keys`). Không bao giờ đổi cặp khóa: mọi trình duyệt đã bật thông báo sẽ phải đăng
+  ký lại.
+- **Máy mình:** database riêng trên máy: đặt một cặp bất kỳ trong `application-local.properties` (tạo bằng script ở
+  `application-local.properties.example`). Máy trỏ vào database chung sau bước thu gọn K1 cần đúng cặp khóa của server.
+- Hai biến đều trống: app đọc dòng cũ của `web_push_keys` (chỉ đọc, log WARN); thiếu cả hai và không có dòng trong bảng
+  thì app không khởi động. Chỉ đặt một trong hai cũng không khởi động. Cặp khóa đặt khác dòng trong bảng: log ERROR, app
+  vẫn chạy bằng cặp đã đặt.
+
 ### Thay đổi database (quan trọng)
 - Mọi bảng được tạo bởi các file **Flyway migration** trong `src/main/resources/db/migration/`.
   Hibernate **không** tự tạo hay sửa bảng (`ddl-auto=none`).
@@ -104,8 +118,10 @@ Biến môi trường chỉ có tác dụng với chương trình mở sau đó:
 - Nếu hai người cùng tạo `V2__...`, người merge sau đổi số file của mình thành `V3__...`.
 - `application.properties` đang trỏ cả nhóm vào **MySQL chung** (103.140.249.78/asvsj) với
   `spring.flyway.enabled=false`, nên Flyway **không** tự chạy ở đó: sau khi merge một file migration mới, một người áp
-  nó lên database chung bằng Flyway (đúng file đó, bật out-of-order), không chạy SQL bằng tay. Từ 09/12/2026 database
-  chung ở **V31**; file mới dùng từ **V32**.
+  nó lên database chung bằng Flyway (đúng file đó, bật out-of-order), không chạy SQL bằng tay. Từ 16/12/2026 database
+  chung ở **V34**. V35–V44 (rút gọn database, khối K1–K10, `docs/database/rut-gon-50-bang/`) nằm trên nhánh `ductq`,
+  chưa áp lên database chung; file mới dùng từ **V45**. Các bước xóa bảng cũ của từng khối không phải migration: chúng nằm
+  trong `docs/database/rut-gon-50-bang/contract/` và chỉ chạy theo điều kiện ghi ở `contract/README.md`.
 - Database trên máy chỉ để code thử. Bản deploy dùng một MySQL chung trên cloud, cấu hình qua biến môi
   trường `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`.
 

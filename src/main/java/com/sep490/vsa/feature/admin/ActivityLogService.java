@@ -23,15 +23,22 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Dịch vụ ghi nhận và tra cứu nhật ký kiểm toán hệ thống.
  * Mọi thao tác quan trọng của quản trị viên (đổi vai trò, khóa tài khoản, sửa cấu hình, đổi từ khóa cấm)
  * đều được ghi lại để phục vụ việc kiểm tra và bảo mật.
- * Nhật ký cũ hơn log_keep_days ngày được xóa tự động lúc 3:30 mỗi ngày (giờ Nhật).
+ * Mỗi sự kiện của một địa điểm (thành viên cắm ghim hay thêm địa điểm OpenStreetMap, Moderator duyệt, sửa, gỡ, gộp,
+ * đánh dấu không trùng…) cũng là một dòng ở đây với target PLACE; dòng có {@code history_detail} là một dòng của tab
+ * "Lịch sử" của địa điểm (block K5, thay cho ba bảng lịch sử địa điểm, gộp địa điểm và cặp không trùng trước đây).
+ * Nhật ký cũ hơn log_keep_days ngày được xóa tự động lúc 3:30 mỗi ngày (giờ Nhật), trừ các dòng PLACE: lịch sử của
+ * địa điểm được giữ mãi như bảng lịch sử địa điểm trước đây.
  */
 @Service
 public class ActivityLogService {
@@ -46,6 +53,8 @@ public class ActivityLogService {
     static final int LOG_KEEP_DEFAULT_DAYS = 90;
     /** Số dòng xóa trong mỗi giao dịch ngắn của việc dọn nhật ký. */
     static final int PURGE_BATCH = 1000;
+    /** Vai trò lọc đúng tên ở trang nhật ký (ngoài STAFF). */
+    private static final Set<String> ROLE_FILTERS = Set.of("ADMIN", "MODERATOR", "ACADEMIC_MANAGER", "USER");
 
     private final ActivityLogRepository logRepository;
     private final JdbcTemplate jdbc;
@@ -85,7 +94,36 @@ public class ActivityLogService {
     }
 
     /**
-     * Lấy danh sách 10 bản ghi nhật ký hoạt động mới nhất kèm thông tin người thực hiện.
+     * Ghi một sự kiện của địa điểm {@code placeId} (target PLACE). {@code history} không null đưa dòng này vào tab
+     * "Lịch sử" của địa điểm (cột history_detail, CHECK {@code ck_log_history}: chỉ dòng PLACE, một đối tượng JSON);
+     * null cho sự kiện chỉ Admin xem (ví dụ "Vẫn mở cửa, xóa các báo cáo"). Thời điểm được cắt về giây như các dòng
+     * của bảng lịch sử địa điểm trước đây, nên thứ tự trong tab giống trước (created_at rồi id).
+     *
+     * @param actorId     người làm (thành viên cắm ghim, Moderator); vai trò lấy từ phiên đang đăng nhập như
+     *                    {@link #recordLog}
+     * @param action      mã sự kiện (PIN_CREATED, PLACE_CREATED, PIN_APPROVED, PLACE_MERGED…)
+     * @param placeId     địa điểm
+     * @param oldValue    giá trị trước (null nếu không có)
+     * @param newValue    giá trị sau (null nếu không có)
+     * @param history     chi tiết cho tab "Lịch sử" (null: không hiện ở đó)
+     * @param description mô tả cho trang nhật ký của Admin, cắt còn 1000 ký tự
+     * @param at          thời điểm của sự kiện
+     */
+    @Transactional
+    public void recordPlaceEvent(long actorId, String action, long placeId, Map<String, ?> oldValue,
+                                 Map<String, ?> newValue, Map<String, ?> history, String description, Instant at) {
+        jdbc.update("""
+                INSERT INTO activity_logs (actor_id, actor_role, action, target_type, target_id, old_value, new_value,
+                                           history_detail, description, created_at)
+                VALUES (?, ?, ?, 'PLACE', ?, ?, ?, ?, ?, ?)""",
+                actorId, authenticatedActorRole(actorId), action, placeId, jsonValue(oldValue, objectMapper),
+                jsonValue(newValue, objectMapper), jsonValue(history, objectMapper), cut(description, DESCRIPTION_MAX),
+                Timestamp.from(at.truncatedTo(ChronoUnit.SECONDS)));
+    }
+
+    /**
+     * Lấy danh sách 10 bản ghi nhật ký hoạt động mới nhất kèm thông tin người thực hiện: chỉ của quản trị, kiểm duyệt
+     * và hệ thống (vai trò khác USER hoặc chưa lưu), không gồm việc thành viên cắm ghim hay thêm địa điểm.
      */
     @Transactional(readOnly = true)
     public List<ActivityLogItem> getRecentLogs(int limit) {
@@ -94,6 +132,7 @@ public class ActivityLogService {
                    l.target_id, l.old_value, l.new_value, l.description, l.created_at
             FROM activity_logs l
             LEFT JOIN users u ON u.id = l.actor_id
+            WHERE l.actor_role IS NULL OR l.actor_role <> 'USER'
             ORDER BY l.created_at DESC, l.id DESC
             LIMIT ?
         """;
@@ -141,6 +180,16 @@ public class ActivityLogService {
      */
     @Transactional(readOnly = true)
     public PageResult<ActivityLogItem> getLogs(int page, int size, String action) {
+        return getLogs(page, size, action, null);
+    }
+
+    /**
+     * Như {@link #getLogs(int, int, String)}, lọc thêm theo vai trò của người làm lúc ghi ({@code actor_role}):
+     * STAFF = quản trị, kiểm duyệt, biên tập viên và hệ thống (vai trò khác USER hoặc chưa lưu); ADMIN, MODERATOR,
+     * ACADEMIC_MANAGER, USER = đúng vai trò đó; trống hoặc giá trị khác = không lọc.
+     */
+    @Transactional(readOnly = true)
+    public PageResult<ActivityLogItem> getLogs(int page, int size, String action, String role) {
         int pageNumber = Math.max(1, Math.min(MAX_PAGE, page));
         int pageSize = Math.max(1, Math.min(100, size));
         long offset = (long) (pageNumber - 1) * pageSize;
@@ -151,6 +200,13 @@ public class ActivityLogService {
         if (action != null && !action.isBlank()) {
             whereClause.append(" AND l.action = ? ");
             params.add(action.trim());
+        }
+        String actorRole = role == null ? "" : role.trim().toUpperCase(Locale.ROOT);
+        if (actorRole.equals("STAFF")) {
+            whereClause.append(" AND (l.actor_role IS NULL OR l.actor_role <> 'USER') ");
+        } else if (ROLE_FILTERS.contains(actorRole)) {
+            whereClause.append(" AND l.actor_role = ? ");
+            params.add(actorRole);
         }
 
         String countSql = "SELECT COUNT(*) FROM activity_logs l " + whereClause;
@@ -175,8 +231,8 @@ public class ActivityLogService {
 
     /**
      * Dọn nhật ký: xóa các bản ghi cũ hơn log_keep_days ngày (không dưới 30 ngày, xem
-     * {@link AdminConfigService#clampToRange}). Xóa từng đợt {@value #PURGE_BATCH} dòng, mỗi đợt một giao dịch ngắn,
-     * nên không giữ khóa bảng lâu.
+     * {@link AdminConfigService#clampToRange}), trừ các dòng target PLACE (lịch sử địa điểm, các cặp "không trùng":
+     * giữ mãi). Xóa từng đợt {@value #PURGE_BATCH} dòng, mỗi đợt một giao dịch ngắn, nên không giữ khóa bảng lâu.
      */
     @Scheduled(cron = "0 30 3 * * *", zone = "Asia/Tokyo")
     public void purgeOldLogs() {
@@ -187,7 +243,8 @@ public class ActivityLogService {
         int removed;
         do {
             removed = tx.execute(status -> jdbc.update(
-                    "DELETE FROM activity_logs WHERE created_at < ? ORDER BY id LIMIT " + PURGE_BATCH, before));
+                    "DELETE FROM activity_logs WHERE created_at < ? AND (target_type IS NULL OR target_type <> 'PLACE') "
+                            + "ORDER BY id LIMIT " + PURGE_BATCH, before));
             total += removed;
         } while (removed == PURGE_BATCH);
         log.info("Activity log clean-up: {} rows older than {} days removed", total, keepDays);

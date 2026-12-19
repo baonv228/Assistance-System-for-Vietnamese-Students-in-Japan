@@ -22,14 +22,16 @@ public class AdminActivityLogController {
     }
 
     /**
-     * Lấy danh sách nhật ký kiểm toán có phân trang và lọc theo loại thao tác.
+     * Lấy danh sách nhật ký kiểm toán có phân trang, lọc theo loại thao tác và theo vai trò người làm
+     * ({@code role}: STAFF, ADMIN, MODERATOR, ACADEMIC_MANAGER, USER; trống = mọi người).
      */
     @GetMapping
     public ApiResponse<PageResult<ActivityLogItem>> getLogs(
             @RequestParam(value = "page", defaultValue = "1") int page,
             @RequestParam(value = "size", defaultValue = "20") int size,
-            @RequestParam(value = "action", required = false) String action) {
-        PageResult<ActivityLogItem> result = logService.getLogs(page, size, action);
+            @RequestParam(value = "action", required = false) String action,
+            @RequestParam(value = "role", required = false) String role) {
+        PageResult<ActivityLogItem> result = logService.getLogs(page, size, action, role);
         return ApiResponse.ok("Lấy nhật ký kiểm toán thành công", result);
     }
 }

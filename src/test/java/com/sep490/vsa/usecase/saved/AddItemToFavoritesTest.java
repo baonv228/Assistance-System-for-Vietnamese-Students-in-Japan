@@ -173,7 +173,7 @@ class AddItemToFavoritesTest extends SavedTestSupport {
                 .andExpect(jsonPath("$.message").value(MSG18));
         postAs(locked, null, "/api/blogs/{id}/save", post).andExpect(status().isUnauthorized());
 
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM saved_blogs WHERE blog_id = ?", Integer.class, post))
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE blog_id = ? AND kind = 'SAVE'", Integer.class, post))
                 .isZero();
     }
 
@@ -227,7 +227,7 @@ class AddItemToFavoritesTest extends SavedTestSupport {
                     .andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.message").value(PLACE_GONE));
         }
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM saved_places WHERE user_id = ?", Integer.class, me))
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE user_id = ? AND kind = 'SAVE' AND place_id IS NOT NULL", Integer.class, me))
                 .isZero();
     }
 

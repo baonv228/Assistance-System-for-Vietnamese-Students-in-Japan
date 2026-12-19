@@ -5,6 +5,7 @@ import com.sep490.vsa.common.security.AppUserPrincipal;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,9 +25,9 @@ public class GuidePreparationService {
 
     private List<Task> tasks(long guideId, Long userId) {
         return jdbc.query("""
-                SELECT t.id, t.title, t.notes, p.task_id IS NOT NULL AS completed
+                SELECT t.id, t.title, t.notes, p.id IS NOT NULL AS completed
                 FROM guide_preparation_tasks t
-                LEFT JOIN guide_preparation_progress p ON p.task_id=t.id AND p.user_id=?
+                LEFT JOIN interactions p ON p.guide_task_id=t.id AND p.user_id=? AND p.kind='DONE'
                 WHERE t.guide_id=? ORDER BY t.sort_order, t.id
                 """, (rs, n) -> new Task(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getBoolean(4)), userId, guideId);
     }
@@ -46,7 +47,12 @@ public class GuidePreparationService {
         return new Progress(tasks, completed, tasks.size(), tasks.isEmpty() ? 0 : completed * 100 / tasks.size(), me != null);
     }
 
-    @Transactional
+    /**
+     * Ticks or unticks a task (a DONE row of {@code interactions} with {@code guide_task_id}). READ COMMITTED, as the
+     * guide page's other actions ({@link GuideMemberService}): the guide row is locked first and the tick written on
+     * the unique key of {@code interactions} shared by every member, without gap locks.
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Progress check(long guideId, long taskId, boolean completed, AppUserPrincipal me) {
         if (me == null) throw new ApiException(HttpStatus.UNAUTHORIZED, "Vui lòng đăng nhập để lưu tiến độ.");
         // Serialize with moderator changes so removed tasks cannot be checked using a stale page.
@@ -56,11 +62,11 @@ public class GuidePreparationService {
         if (found == null || found == 0) throw new ApiException(HttpStatus.NOT_FOUND, "Công việc không thuộc cẩm nang này hoặc đã bị xóa.");
         if (completed) {
             jdbc.update("""
-                    INSERT INTO guide_preparation_progress(user_id, task_id) VALUES (?, ?)
-                    ON DUPLICATE KEY UPDATE completed_at=completed_at
+                    INSERT INTO interactions(user_id, guide_task_id, kind) VALUES (?, ?, 'DONE')
+                    ON DUPLICATE KEY UPDATE created_at=created_at
                     """, me.id(), taskId);
         } else {
-            jdbc.update("DELETE FROM guide_preparation_progress WHERE user_id=? AND task_id=?", me.id(), taskId);
+            jdbc.update("DELETE FROM interactions WHERE user_id=? AND guide_task_id=? AND kind='DONE'", me.id(), taskId);
         }
         return progress(guideId, me);
     }

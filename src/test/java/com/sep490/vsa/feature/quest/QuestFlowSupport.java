@@ -3,7 +3,6 @@ package com.sep490.vsa.feature.quest;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sep490.vsa.common.security.AppUserPrincipal;
-import com.sep490.vsa.feature.coin.CoinLedger;
 import com.sep490.vsa.feature.phrase.PhraseOfDayService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.ResultActions;
@@ -29,7 +28,7 @@ abstract class QuestFlowSupport extends QuestTestSupport {
     @Autowired
     protected QuestService quests;
     @Autowired
-    protected CoinLedger ledger;
+    protected QuestPoints questPoints;
     @Autowired
     protected PhraseOfDayService phraseOfDay;
 
@@ -106,11 +105,6 @@ abstract class QuestFlowSupport extends QuestTestSupport {
                 user, Date.valueOf(date));
     }
 
-    /** Forgets the phrase of a (random, far) day, so it is chosen again from the library the test made. */
-    protected void clearPhraseOfDay(LocalDate day) {
-        jdbc.update("DELETE FROM daily_phrases WHERE phrase_date = ?", Date.valueOf(day));
-    }
-
     protected int rows(String sql, Object... args) {
         Integer n = jdbc.queryForObject(sql, Integer.class, args);
         return n == null ? 0 : n;
@@ -118,5 +112,36 @@ abstract class QuestFlowSupport extends QuestTestSupport {
 
     protected int questRows(long user) {
         return rows("SELECT COUNT(*) FROM user_daily_quests WHERE user_id = ?", user);
+    }
+
+    /** The entries counted for a quest, in the order they were counted ({@code counted_phrase_ids}; empty for NULL). */
+    protected List<Long> counted(long questId) {
+        String list = jdbc.queryForObject("SELECT counted_phrase_ids FROM user_daily_quests WHERE id = ?",
+                String.class, questId);
+        List<Long> ids = new ArrayList<>();
+        if (list != null) {
+            try {
+                json.readTree(list).forEach(n -> ids.add(n.asLong()));
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        }
+        return ids;
+    }
+
+    /** Entries counted for all of the Member's quests (the sum of the lengths of their lists). */
+    protected int countedEntries(long user) {
+        return rows("""
+                SELECT COALESCE(SUM(JSON_LENGTH(counted_phrase_ids)), 0) FROM user_daily_quests WHERE user_id = ?""",
+                user);
+    }
+
+    /** A quest point line written by hand at the clock's time (as QuestPoints writes it), e.g. earlier this month. */
+    protected void seedPointLine(long user, int delta, String reason, String refType, long refId) {
+        jdbc.update("""
+                INSERT INTO point_transactions (user_id, delta, reason, ref_type, ref_id, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)""", user, delta, reason, refType, refId,
+                Timestamp.from(clock.instant().truncatedTo(java.time.temporal.ChronoUnit.SECONDS)));
+        jdbc.update("UPDATE users SET points = points + ? WHERE id = ?", delta, user);
     }
 }

@@ -4,7 +4,7 @@ import java.time.Instant;
 
 /**
  * Keeps kb_documents / kb_chunks in step with their sources and the in-memory search index in step with kb_chunks:
- * published Cẩm nang (guide_items + guide_sections), published FAQ entries (faq_entries + faq_answers) and ACTIVE
+ * published Cẩm nang (guide_items + guide_sections), published FAQ entries (faq_entries + faq_sources) and ACTIVE
  * MANUAL documents. Runs at start, on a schedule and after a Moderator's change. Embeds only passages whose text
  * (or the embedding model) changed.
  */

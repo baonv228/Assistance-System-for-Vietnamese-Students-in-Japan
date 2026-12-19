@@ -205,7 +205,7 @@ class BlogRaceFlowTest {
             assertThat(likeCount("comments", comment)).isEqualTo(2);
             assertThat(CommentRulesFlowTest.together(() -> savePost(one, blog), () -> savePost(two, blog),
                     () -> likePost(one, blog, false))).containsOnly("OK");
-            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM saved_blogs WHERE blog_id = ?", Long.class, blog))
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE blog_id = ? AND kind = 'SAVE'", Long.class, blog))
                     .isEqualTo(2);
             assertThat(CommentRulesFlowTest.together(() -> likePost(two, blog, false),
                     () -> likeComment(one, comment, false), () -> likeComment(two, comment, false))).containsOnly("OK");

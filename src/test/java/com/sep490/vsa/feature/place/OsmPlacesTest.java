@@ -23,7 +23,7 @@ class OsmPlacesTest {
 
     private final Map<String, String> last = new ConcurrentHashMap<>();
     private final AtomicInteger calls = new AtomicInteger();
-    /** What the client counted in api_usage, in order. */
+    /** What the client counted in usage_counters, in order. */
     private final List<String> counted = new CopyOnWriteArrayList<>();
     private HttpServer server;
     private OsmPlaces places;

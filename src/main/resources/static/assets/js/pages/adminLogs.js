@@ -8,7 +8,8 @@ import { esc, ic } from "../lib/ui.js";
 let state = {
     page: 1,
     size: 20,
-    action: ""
+    action: "",
+    role: ""
 };
 
 async function main() {
@@ -20,11 +21,20 @@ async function main() {
         <div class="admin-page-header">
             <div>
                 <h2>Nhật ký hoạt động quản trị</h2>
-                <p>Theo dõi chi tiết các thao tác quản trị viên và hệ thống thực hiện trên toàn hệ thống (Ai làm gì, lúc nào).</p>
+                <p>Theo dõi các thao tác của quản trị viên, kiểm duyệt viên và hệ thống, cùng việc thành viên cắm ghim và thêm địa điểm (Ai làm gì, lúc nào).</p>
             </div>
         </div>
 
         <div class="admin-filter-bar">
+            <select id="logRoleFilter" class="admin-filter-select" aria-label="Lọc theo người làm">
+                <option value="">Mọi người làm</option>
+                <option value="STAFF">Quản trị và kiểm duyệt (không gồm thành viên)</option>
+                <option value="ADMIN">Quản trị viên</option>
+                <option value="MODERATOR">Kiểm duyệt viên</option>
+                <option value="ACADEMIC_MANAGER">Biên tập viên nội dung</option>
+                <option value="USER">Thành viên</option>
+            </select>
+
             <select id="logActionFilter" class="admin-filter-select" style="min-width: min(260px, 100%);" aria-label="Lọc theo loại hành động">
                 <option value="">Tất cả loại hành động</option>
                 <option value="USER_ROLE_CHANGE">Đổi vai trò người dùng (USER_ROLE_CHANGE)</option>
@@ -54,6 +64,21 @@ async function main() {
                 <option value="WORK_THRESHOLD_CREATED">Thêm mốc thu nhập (WORK_THRESHOLD_CREATED)</option>
                 <option value="WORK_THRESHOLD_UPDATED">Sửa mốc thu nhập (WORK_THRESHOLD_UPDATED)</option>
                 <option value="WORK_THRESHOLD_DELETED">Xóa mốc thu nhập (WORK_THRESHOLD_DELETED)</option>
+                <option value="PIN_CREATED">Thành viên cắm ghim địa điểm (PIN_CREATED)</option>
+                <option value="PLACE_CREATED">Thêm địa điểm (PLACE_CREATED)</option>
+                <option value="PIN_APPROVED">Duyệt ghim địa điểm (PIN_APPROVED)</option>
+                <option value="PIN_REJECTED">Từ chối ghim địa điểm (PIN_REJECTED)</option>
+                <option value="PIN_MERGED">Gộp ghim vào địa điểm có sẵn (PIN_MERGED)</option>
+                <option value="PLACE_UPDATED">Sửa thông tin địa điểm (PLACE_UPDATED)</option>
+                <option value="PLACE_REMOVED">Gỡ địa điểm khỏi bản đồ (PLACE_REMOVED)</option>
+                <option value="PLACE_RESTORED">Khôi phục địa điểm (PLACE_RESTORED)</option>
+                <option value="PLACE_CLOSED">Gắn nhãn đã đóng cửa (PLACE_CLOSED)</option>
+                <option value="PLACE_REOPENED">Gỡ nhãn đã đóng cửa (PLACE_REOPENED)</option>
+                <option value="CLOSED_REPORTS_DISMISSED">Bỏ các báo cáo đã đóng cửa (CLOSED_REPORTS_DISMISSED)</option>
+                <option value="PLACE_REPORTS_RESOLVED">Xử lý báo cáo sai thông tin (PLACE_REPORTS_RESOLVED)</option>
+                <option value="PLACE_REPORTS_DISMISSED">Bỏ báo cáo sai thông tin (PLACE_REPORTS_DISMISSED)</option>
+                <option value="PLACE_MERGED">Gộp địa điểm trùng lặp (PLACE_MERGED)</option>
+                <option value="PLACE_DUPLICATE_DISMISSED">Đánh dấu hai địa điểm không trùng (PLACE_DUPLICATE_DISMISSED)</option>
             </select>
 
             <button type="button" class="btn sm" id="refreshLogsBtn">
@@ -65,6 +90,12 @@ async function main() {
             <p class="note" style="padding: 24px;">Đang tải nhật ký hoạt động…</p>
         </div>
     `;
+
+    document.getElementById("logRoleFilter")?.addEventListener("change", (e) => {
+        state.role = e.target.value;
+        state.page = 1;
+        loadLogs();
+    });
 
     document.getElementById("logActionFilter")?.addEventListener("change", (e) => {
         state.action = e.target.value;
@@ -272,16 +303,32 @@ function formatAction(action) {
         case "WORK_THRESHOLD_CREATED": return "Thêm mốc thu nhập";
         case "WORK_THRESHOLD_UPDATED": return "Sửa mốc thu nhập";
         case "WORK_THRESHOLD_DELETED": return "Xóa mốc thu nhập";
+        case "PIN_CREATED": return "Cắm ghim";
+        case "PLACE_CREATED": return "Thêm địa điểm";
+        case "PIN_APPROVED": return "Duyệt ghim";
+        case "PIN_REJECTED": return "Từ chối ghim";
+        case "PIN_MERGED": return "Gộp ghim";
+        case "PLACE_UPDATED": return "Sửa địa điểm";
+        case "PLACE_REMOVED": return "Gỡ địa điểm";
+        case "PLACE_RESTORED": return "Khôi phục địa điểm";
+        case "PLACE_CLOSED": return "Gắn nhãn đóng cửa";
+        case "PLACE_REOPENED": return "Gỡ nhãn đóng cửa";
+        case "CLOSED_REPORTS_DISMISSED": return "Bỏ báo đóng cửa";
+        case "PLACE_REPORTS_RESOLVED": return "Xử lý báo sai thông tin";
+        case "PLACE_REPORTS_DISMISSED": return "Bỏ báo sai thông tin";
+        case "PLACE_MERGED": return "Gộp địa điểm trùng";
+        case "PLACE_DUPLICATE_DISMISSED": return "Đánh dấu không trùng";
         default: return action;
     }
 }
 
-/** Loại đối tượng của nhật ký: tên tiếng Việt cho các loại của "Quy định làm thêm", các loại khác giữ nguyên mã. */
+/** Loại đối tượng của nhật ký: tên tiếng Việt cho các loại của "Quy định làm thêm" và địa điểm, các loại khác giữ nguyên mã. */
 function formatTarget(targetType) {
     switch (targetType) {
         case "WORK_RULE": return "Quy định làm thêm (WORK_RULE)";
         case "WORK_MIN_WAGE": return "Lương tối thiểu (WORK_MIN_WAGE)";
         case "WORK_THRESHOLD": return "Mốc thu nhập (WORK_THRESHOLD)";
+        case "PLACE": return "Địa điểm (PLACE)";
         default: return targetType || "-";
     }
 }
@@ -315,6 +362,21 @@ function getActionBadgeClass(action) {
         case "WORK_RULE_DELETED":
         case "WORK_MIN_WAGE_DELETED":
         case "WORK_THRESHOLD_DELETED": return "crit";
+        case "PIN_CREATED":
+        case "PLACE_CREATED":
+        case "PIN_APPROVED":
+        case "PLACE_RESTORED":
+        case "PLACE_REOPENED":
+        case "PLACE_REPORTS_RESOLVED": return "ok";
+        case "PIN_REJECTED":
+        case "PLACE_REMOVED": return "crit";
+        case "PIN_MERGED":
+        case "PLACE_UPDATED":
+        case "PLACE_MERGED":
+        case "PLACE_DUPLICATE_DISMISSED": return "lan";
+        case "PLACE_CLOSED":
+        case "CLOSED_REPORTS_DISMISSED":
+        case "PLACE_REPORTS_DISMISSED": return "warn";
         default: return "";
     }
 }

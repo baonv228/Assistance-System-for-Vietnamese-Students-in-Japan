@@ -104,9 +104,9 @@ public class PhraseService {
     /**
      * A flash card answer: "Đã thuộc" ({@code learned}) or "Chưa thuộc"; the last answer replaces the one before. It also
      * moves the Member's "Nhiệm vụ hằng ngày" ({@link QuestService#recordFlash}): after the phrase (FOR SHARE) the
-     * Member's users row is locked (FOR UPDATE, the order of every quest and xu write), the entry's marks are read
-     * before the answer replaces them (REVIEW_LEARNING and LEARN_NEW look at the state right before), then the answer
-     * is kept.
+     * Member's users row is locked (FOR UPDATE, the order of every quest and quest point write), the entry's marks are
+     * read before the answer replaces them (REVIEW_LEARNING and LEARN_NEW look at the state right before), then the
+     * answer is kept.
      */
     public FlashAnswer flash(AppUserPrincipal me, long phraseId, boolean learned) {
         long userId = lock(me, phraseId);

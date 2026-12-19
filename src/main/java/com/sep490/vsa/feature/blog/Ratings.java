@@ -9,9 +9,10 @@ import java.util.Map;
 
 /**
  * "Đánh giá từ cộng đồng" (user decision 09/12/2026, V31): Members give 1–5 stars to a post, comment, answer or reply
- * of someone else ({@code blog_ratings}, {@code comment_ratings}), and pages show the average as what the members think
- * of it: an opinion of the community, never a check of the information by Senpai ơi. Questions are not rated (RT-05);
- * their answers, comments and replies are. The rules, written once for every page and the mobile app:
+ * of someone else (RATING rows of {@code interactions} since V42, the stars in {@code value}), and pages show the
+ * average as what the members think of it: an opinion of the community, never a check of the information by Senpai
+ * ơi. Questions are not rated (RT-05); their answers, comments and replies are. The rules, written once for every
+ * page and the mobile app:
  * <ul>
  *   <li>Only ratings of ACTIVE accounts count ({@link #ACTIVE_RATER}); the average is never stored.</li>
  *   <li>The average (one decimal) shows only from {@code rating_min_count} ratings (Admin setting, default 3, kept
@@ -161,8 +162,8 @@ public final class Ratings {
      * then the newest. Unrated posts sit at {@link #PRIOR_STARS}, above posts rated lower.
      */
     public static String blogOrder() {
-        String rated = "FROM blog_ratings r WHERE r.blog_id = b.id AND " + ACTIVE_RATER;
-        return "(SELECT (COALESCE(SUM(r.stars), 0) + " + PRIOR_COUNT * PRIOR_STARS + ") / (COUNT(*) + " + PRIOR_COUNT
+        String rated = "FROM interactions r WHERE r.blog_id = b.id AND r.kind = 'RATING' AND " + ACTIVE_RATER;
+        return "(SELECT (COALESCE(SUM(r.value), 0) + " + PRIOR_COUNT * PRIOR_STARS + ") / (COUNT(*) + " + PRIOR_COUNT
                 + ") " + rated + ") DESC, (SELECT COUNT(*) " + rated + ") DESC, b.created_at DESC, b.id DESC";
     }
 }

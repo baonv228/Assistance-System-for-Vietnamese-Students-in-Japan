@@ -127,7 +127,8 @@ class QuestTimeAndStreakFlowTest extends QuestFlowSupport {
         assertThat(streak.path("best").asInt()).isEqualTo(12);
         assertThat(streak.path("todayDone").asBoolean()).isTrue();
         assertThat(streak.path("every").asInt()).isEqualTo(7);
-        assertThat(streak.path("milestoneCoins").asInt()).isEqualTo(50);
+        assertThat(streak.path("milestonePoints").asInt()).isEqualTo(3);
+        assertThat(streak.path("milestoneCoins").asInt()).isZero();
         assertThat(rows("SELECT streak FROM user_quest_days WHERE user_id = ? AND quest_date = ?", user,
                 Date.valueOf(day))).isEqualTo(3);
     }
@@ -183,28 +184,28 @@ class QuestTimeAndStreakFlowTest extends QuestFlowSupport {
 
         assertThat(change.path("streak").path("current").asInt()).isEqualTo(7);
         assertThat(change.path("streakMilestone").path("days").asInt()).isEqualTo(7);
-        assertThat(change.path("streakMilestone").path("coins").asInt()).isEqualTo(50);
+        assertThat(change.path("streakMilestone").path("points").asInt()).isEqualTo(3);
+        assertThat(change.path("streakMilestone").path("coins").asInt()).isZero();
         assertThat(change.path("bonusJustCompleted").asBoolean()).isTrue();
-        assertThat(change.path("bonusCoins").asInt()).isEqualTo(20);
-        assertThat(change.path("coinsAwarded").asInt()).isEqualTo(80);
-        assertThat(change.path("coinsToday").asInt()).isEqualTo(30);     // the milestone is outside the cap
-        assertThat(change.path("wallet").path("coins").asInt()).isEqualTo(80);
+        assertThat(change.path("bonusPoints").asInt()).isEqualTo(1);
+        assertThat(change.path("pointsAwarded").asInt()).isEqualTo(5);  // the quest, the day and the milestone
+        assertThat(change.path("questPoints").path("thisMonth").asInt()).isEqualTo(5); // the milestone counts
+        assertThat(change.path("wallet").path("points").asInt()).isEqualTo(5);
 
         long dayId = jdbc.queryForObject("SELECT id FROM user_quest_days WHERE user_id = ? AND quest_date = ?",
                 Long.class, user, Date.valueOf(day));
         List<Map<String, Object>> streakLines = jdbc.queryForList("""
-                SELECT delta, title, ref_type, ref_id, quest_date FROM coin_transactions
+                SELECT delta, ref_type, ref_id FROM point_transactions
                 WHERE user_id = ? AND reason = 'QUEST_STREAK'""", user);
         assertThat(streakLines).hasSize(1);
-        assertThat(streakLines.get(0).get("delta")).isEqualTo(50);
-        assertThat(streakLines.get(0).get("title")).isEqualTo("Học 7 ngày liên tiếp");
+        assertThat(streakLines.get(0).get("delta")).isEqualTo(3);
         assertThat(streakLines.get(0).get("ref_type")).isEqualTo("QUEST_DAY");
         assertThat(((Number) streakLines.get(0).get("ref_id")).longValue()).isEqualTo(dayId);
         List<Map<String, Object>> notes = jdbc.queryForList(
                 "SELECT type, content, ref_type, ref_id FROM notifications WHERE user_id = ?", user);
         assertThat(notes).hasSize(1);
         assertThat(notes.get(0).get("type")).isEqualTo("QUEST_STREAK");
-        assertThat(notes.get(0).get("content")).isEqualTo("Bạn đã học 7 ngày liên tiếp. +50 xu.");
+        assertThat(notes.get(0).get("content")).isEqualTo("Bạn đã học 7 ngày liên tiếp. +3 điểm.");
         assertThat(notes.get(0).get("ref_type")).isEqualTo("QUEST");
         assertThat(((Number) notes.get(0).get("ref_id")).longValue()).isEqualTo(dayId);
 
@@ -213,11 +214,10 @@ class QuestTimeAndStreakFlowTest extends QuestFlowSupport {
         next();
         JsonNode after = answer(user, another, true).path("quests");
         assertThat(after.path("streakMilestone").isNull()).isTrue();
-        assertThat(after.path("coinsAwarded").asInt()).isZero();
-        assertThat(rows("SELECT COUNT(*) FROM coin_transactions WHERE user_id = ? AND reason = 'QUEST_STREAK'", user))
-                .isEqualTo(1);
+        assertThat(after.path("pointsAwarded").asInt()).isZero();
+        assertThat(pointLines(user, QuestPoints.QUEST_STREAK)).isEqualTo(1);
         assertThat(rows("SELECT COUNT(*) FROM notifications WHERE user_id = ?", user)).isEqualTo(1);
-        assertThat(coinsOf(user)).isEqualTo(80);
+        assertThat(pointsOf(user)).isEqualTo(5);
     }
 
     @Test
@@ -236,5 +236,6 @@ class QuestTimeAndStreakFlowTest extends QuestFlowSupport {
         assertThat(change.path("streak").path("current").asInt()).isEqualTo(8);
         assertThat(change.path("streakMilestone").isNull()).isTrue();
         assertThat(rows("SELECT COUNT(*) FROM notifications WHERE user_id = ?", user)).isZero();
+        assertThat(pointLines(user, QuestPoints.QUEST_STREAK)).isZero();
     }
 }

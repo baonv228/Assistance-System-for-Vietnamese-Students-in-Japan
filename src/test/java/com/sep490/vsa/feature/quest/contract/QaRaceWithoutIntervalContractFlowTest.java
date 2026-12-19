@@ -8,7 +8,7 @@ import org.springframework.test.context.TestPropertySource;
 import java.util.List;
 
 /**
- * 3.7 "Không cộng xu hai lần khi có hai thao tác cùng lúc" with the 1500 ms rule switched off (as a developer machine
+ * 3.7 "Không cộng điểm hai lần khi có hai thao tác cùng lúc" (xu until K2) with the 1500 ms rule switched off (as a developer machine
  * may run, app.quests.min-answer-interval-ms=0), so parallel answers really race on the quest rows and only the
  * unique keys and the users-row lock keep the payments single.
  */
@@ -37,22 +37,22 @@ class QaRaceWithoutIntervalContractFlowTest extends QaContractSupport {
                 JsonNode qc = r.data() == null ? null : r.data().path("quests");
                 if (qc != null) {
                     bonus += qc.path("bonusJustCompleted").asBoolean() ? 1 : 0;
-                    awarded += qc.path("coinsAwarded").asInt();
+                    awarded += qc.path("pointsAwarded").asInt();
                     s.assertThat(qc.path("changed").size()).as("round " + round + ": each answer counted")
                             .isGreaterThan(0);
                 }
             }
             s.assertThat(bonus).as("round " + round + ": bonus once").isEqualTo(1);
-            s.assertThat(awarded).as("round " + round + ": 10 + 10 + 20").isEqualTo(40);
+            s.assertThat(awarded).as("round " + round + ": 1 + 1 + 1").isEqualTo(3);
             JsonNode t = today(m);
             s.assertThat(progress(t, "FLASH_REVIEW")).isEqualTo(5);
             s.assertThat(progress(t, "TOPIC")).isEqualTo(5);
             s.assertThat(t.path("bonus").path("completed").asBoolean()).isTrue();
-            s.assertThat(coinsOf(m)).as("round " + round + ": xu").isEqualTo(50);
-            s.assertThat(count("SELECT COUNT(*) FROM coin_transactions WHERE user_id = ? AND reason = 'DAILY_QUEST'", m))
+            s.assertThat(pointsOf(m)).as("round " + round + ": points").isEqualTo(4);
+            s.assertThat(count("SELECT COUNT(*) FROM point_transactions WHERE user_id = ? AND reason = 'QUEST_DONE'", m))
                     .isEqualTo(3);
             s.assertThat(count(
-                    "SELECT COUNT(*) FROM coin_transactions WHERE user_id = ? AND reason = 'DAILY_QUEST_ALL'", m))
+                    "SELECT COUNT(*) FROM point_transactions WHERE user_id = ? AND reason = 'QUEST_DAY_DONE'", m))
                     .isEqualTo(1);
             s.assertThat(count("SELECT COUNT(*) FROM user_quest_days WHERE user_id = ?", m)).isEqualTo(1);
         }
@@ -111,7 +111,7 @@ class QaRaceWithoutIntervalContractFlowTest extends QaContractSupport {
         JsonNode t = today(m);
         s.assertThat(progress(t, "TOPIC")).isEqualTo(5);
         s.assertThat(progress(t, "FLASH_REVIEW")).isEqualTo(7);
-        s.assertThat(coinsOf(m)).isEqualTo(10);
+        s.assertThat(pointsOf(m)).isEqualTo(1);
         s.assertAll();
     }
 }

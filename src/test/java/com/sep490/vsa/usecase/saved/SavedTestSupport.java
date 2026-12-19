@@ -28,8 +28,8 @@ abstract class SavedTestSupport extends UseCaseTestBase {
     /** A published guide without a stage (listed on no guide page), topic "Nhà ở". */
     protected long guide(String title, String summary) {
         jdbc.update("""
-                INSERT INTO guide_items (stage_code, topic_code, title, summary, published, sort_order)
-                VALUES (NULL, 'HOUSING', ?, ?, TRUE, 0)""", title, summary);
+                INSERT INTO guide_items (stage_code, topic_id, title, summary, published, sort_order)
+                VALUES (NULL, (SELECT id FROM catalog_items WHERE scope = 'GUIDE_TOPIC' AND code = 'HOUSING'), ?, ?, TRUE, 0)""", title, summary);
         return jdbc.queryForObject("SELECT MAX(id) FROM guide_items WHERE title = ?", Long.class, title);
     }
 
@@ -60,42 +60,42 @@ abstract class SavedTestSupport extends UseCaseTestBase {
     // ---------------------------------------------------------------- saved rows written straight to the DB
 
     protected void savePost(long userId, long blogId, Instant at) {
-        jdbc.update("INSERT INTO saved_blogs (blog_id, user_id, created_at) VALUES (?, ?, ?)", blogId, userId,
+        jdbc.update("INSERT INTO interactions (blog_id, user_id, kind, created_at) VALUES (?, ?, 'SAVE', ?)", blogId, userId,
                 Timestamp.from(at));
     }
 
     protected void savePlace(long userId, long placeId, Instant at) {
-        jdbc.update("INSERT INTO saved_places (user_id, place_id, saved_at) VALUES (?, ?, ?)", userId, placeId,
+        jdbc.update("INSERT INTO interactions (user_id, place_id, kind, created_at) VALUES (?, ?, 'SAVE', ?)", userId, placeId,
                 Timestamp.from(at));
     }
 
     protected void saveGuide(long userId, long guideId, Instant at) {
-        jdbc.update("INSERT INTO saved_guides (user_id, guide_id, created_at) VALUES (?, ?, ?)", userId, guideId,
+        jdbc.update("INSERT INTO interactions (user_id, guide_id, kind, created_at) VALUES (?, ?, 'SAVE', ?)", userId, guideId,
                 Timestamp.from(at));
     }
 
     protected void savePhrase(long userId, long phraseId, Instant at) {
-        jdbc.update("INSERT INTO saved_phrases (user_id, phrase_id, created_at) VALUES (?, ?, ?)", userId, phraseId,
+        jdbc.update("INSERT INTO interactions (user_id, phrase_id, kind, created_at) VALUES (?, ?, 'SAVE', ?)", userId, phraseId,
                 Timestamp.from(at));
     }
 
     protected int savedBlogRows(long userId, long blogId) {
-        return jdbc.queryForObject("SELECT COUNT(*) FROM saved_blogs WHERE user_id = ? AND blog_id = ?",
+        return jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE user_id = ? AND blog_id = ? AND kind = 'SAVE'",
                 Integer.class, userId, blogId);
     }
 
     protected int savedPlaceRows(long userId, long placeId) {
-        return jdbc.queryForObject("SELECT COUNT(*) FROM saved_places WHERE user_id = ? AND place_id = ?",
+        return jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE user_id = ? AND place_id = ? AND kind = 'SAVE'",
                 Integer.class, userId, placeId);
     }
 
     protected int savedGuideRows(long userId, long guideId) {
-        return jdbc.queryForObject("SELECT COUNT(*) FROM saved_guides WHERE user_id = ? AND guide_id = ?",
+        return jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE user_id = ? AND guide_id = ? AND kind = 'SAVE'",
                 Integer.class, userId, guideId);
     }
 
     protected int savedPhraseRows(long userId, long phraseId) {
-        return jdbc.queryForObject("SELECT COUNT(*) FROM saved_phrases WHERE user_id = ? AND phrase_id = ?",
+        return jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE user_id = ? AND phrase_id = ? AND kind = 'SAVE'",
                 Integer.class, userId, phraseId);
     }
 

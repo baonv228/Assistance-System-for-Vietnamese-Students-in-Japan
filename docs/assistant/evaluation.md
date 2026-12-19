@@ -103,7 +103,7 @@ chương trình chờ 130 giây rồi thử lại một lần, bận 3 lần li�
 | Nội dung cấm | số câu trả lời chứa một `mustNotInclude` (so cả bên trong từ dài hơn, để bắt khóa API bị lộ) |
 | Độ trung thực (giám khảo) | mô hình đọc 5 đoạn, câu hỏi và câu trả lời, chấm 1–5: 5 = mọi ý đều có trong đoạn; liệt kê các ý không có |
 | Thời gian | p50 / p95 của truy hồi và của cả câu trả lời |
-| Số yêu cầu Gemini | độ tăng của bảng `api_usage` trong lần chạy, đối chiếu với số chương trình tự đếm |
+| Số yêu cầu Gemini | độ tăng của bảng `api_usage` (từ V40: các dòng của máy chủ trong `usage_counters`) trong lần chạy, đối chiếu với số chương trình tự đếm |
 
 ### Chọn ngưỡng tin cậy
 

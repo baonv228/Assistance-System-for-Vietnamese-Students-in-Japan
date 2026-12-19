@@ -31,12 +31,12 @@ class GuideServiceTest {
 
     @Test
     void rejectsUnknownTopicBeforeWritingAnything() {
-        when(jdbc.queryForObject("SELECT COUNT(*) FROM guide_stages WHERE code=?", Integer.class, "PRE"))
+        when(jdbc.queryForObject(GuideService.STAGE_EXISTS, Integer.class, "PRE"))
                 .thenReturn(0);
         assertThatThrownBy(() -> service.create(request,
                 new AppUserPrincipal(1L, "test@example.org", "Test", "MODERATOR", "/moderator")))
                 .isInstanceOf(ApiException.class);
-        verify(jdbc).queryForObject("SELECT COUNT(*) FROM guide_stages WHERE code=?", Integer.class, "PRE");
+        verify(jdbc).queryForObject(GuideService.STAGE_EXISTS, Integer.class, "PRE");
         verifyNoMoreInteractions(jdbc);
     }
 

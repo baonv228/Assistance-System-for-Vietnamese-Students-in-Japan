@@ -1,6 +1,7 @@
 package com.sep490.vsa.feature.assistant.eval;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sep490.vsa.common.usage.UsageCounters;
 import com.sep490.vsa.feature.assistant.AssistantDtos;
 import com.sep490.vsa.feature.assistant.AssistantService;
 import com.sep490.vsa.feature.assistant.ai.AssistantLlm;
@@ -467,14 +468,9 @@ public class AssistantEvalRunner {
         return differences;
     }
 
-    /** api_usage summed over all days, by service. */
+    /** The server counters of usage_counters summed over all days, by service. */
     private Map<String, Long> usage() {
-        Map<String, Long> usage = new TreeMap<>();
-        jdbc.query("SELECT service, SUM(amount) FROM api_usage GROUP BY service",
-                rs -> {
-                    usage.put(rs.getString(1), rs.getBigDecimal(2).longValue());
-                });
-        return usage;
+        return UsageCounters.serverTotals(jdbc);
     }
 
     static Map<String, Long> delta(Map<String, Long> before, Map<String, Long> after) {

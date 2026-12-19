@@ -95,7 +95,7 @@ class ModeratorTopicFlowTest {
 
     @BeforeEach
     void setUp() {
-        before = jdbc.query("SELECT id, name, sort_order, is_active FROM blog_topics",
+        before = jdbc.query("SELECT id, name, sort_order, is_active FROM catalog_items WHERE scope = 'BLOG_TOPIC'",
                 (rs, i) -> new Row(rs.getLong(1), rs.getString(2), rs.getInt(3), rs.getBoolean(4)));
         token = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
         moderator = user("MODERATOR", "ACTIVE");
@@ -109,14 +109,15 @@ class ModeratorTopicFlowTest {
             jdbc.update("DELETE FROM users WHERE id = ?", id);            // posts, links and interests go with them
         }
         List<Long> kept = before.stream().map(Row::id).toList();
-        for (Long id : jdbc.queryForList("SELECT id FROM blog_topics", Long.class)) {
+        for (Long id : jdbc.queryForList("SELECT id FROM catalog_items WHERE scope = 'BLOG_TOPIC'", Long.class)) {
             if (!kept.contains(id)) {
-                jdbc.update("DELETE FROM blog_topic_links WHERE topic_id = ?", id);
-                jdbc.update("DELETE FROM blog_topics WHERE id = ?", id);
+                jdbc.update("DELETE FROM content_links WHERE topic_id = ?", id);
+                jdbc.update("DELETE FROM interactions WHERE topic_id = ? AND kind = 'INTEREST'", id);
+                jdbc.update("DELETE FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND id = ?", id);
             }
         }
         for (Row row : before) {
-            jdbc.update("UPDATE blog_topics SET name = ?, sort_order = ?, is_active = ? WHERE id = ?",
+            jdbc.update("UPDATE catalog_items SET name = ?, sort_order = ?, is_active = ? WHERE scope = 'BLOG_TOPIC' AND id = ?",
                     row.name(), row.sortOrder(), row.active(), row.id());
         }
     }
@@ -177,11 +178,11 @@ class ModeratorTopicFlowTest {
     }
 
     private long topicId(String name) {
-        return jdbc.queryForObject("SELECT id FROM blog_topics WHERE name = ?", Long.class, name);
+        return jdbc.queryForObject("SELECT id FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND name = ?", Long.class, name);
     }
 
     private long otherId() {
-        return jdbc.queryForObject("SELECT id FROM blog_topics WHERE is_other", Long.class);
+        return jdbc.queryForObject("SELECT id FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND is_other", Long.class);
     }
 
     /** A post ({@code POST}) or question ({@code QA}) written straight into the tables, with its topics. */
@@ -193,7 +194,7 @@ class ModeratorTopicFlowTest {
                 VALUES (?, ?, ?, ?, ?, ?, ?)""", authorId, type, title, content, status, at, at);
         long id = jdbc.queryForObject("SELECT id FROM blogs WHERE title = ?", Long.class, title);
         for (long topic : topicIds) {
-            jdbc.update("INSERT INTO blog_topic_links (blog_id, topic_id) VALUES (?, ?)", id, topic);
+            jdbc.update("INSERT INTO content_links (blog_id, topic_id) VALUES (?, ?)", id, topic);
         }
         return id;
     }
@@ -203,13 +204,13 @@ class ModeratorTopicFlowTest {
     }
 
     private List<Long> topicsOf(long blogId) {
-        return jdbc.queryForList("SELECT topic_id FROM blog_topic_links WHERE blog_id = ? ORDER BY topic_id",
+        return jdbc.queryForList("SELECT topic_id FROM content_links WHERE blog_id = ? AND topic_id IS NOT NULL ORDER BY topic_id",
                 Long.class, blogId);
     }
 
     private void choose(long userId, long... topicIds) {
         for (long topic : topicIds) {
-            jdbc.update("INSERT INTO user_interest_topics (user_id, topic_id) VALUES (?, ?)", userId, topic);
+            jdbc.update("INSERT INTO interactions (user_id, topic_id, kind) VALUES (?, ?, 'INTEREST')", userId, topic);
         }
     }
 
@@ -251,7 +252,7 @@ class ModeratorTopicFlowTest {
             call(delete(API + "/" + topicId("Nhà ở")), other).andExpect(status().isForbidden());
         }
         call(get(API), moderator).andExpect(status().isOk());
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM blog_topics WHERE name = ?", Integer.class,
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND name = ?", Integer.class,
                 name("Không được"))).isZero();
 
         // The page: the Moderator's own address; guests sign in, other roles go to their own home
@@ -285,7 +286,7 @@ class ModeratorTopicFlowTest {
         // The members' order, "Khác" last
         List<String> names = JsonPath.read(body, "$.data.topics[*].name");
         assertThat(names).isEqualTo(jdbc.queryForList(
-                "SELECT name FROM blog_topics ORDER BY is_other, sort_order, name, id", String.class));
+                "SELECT name FROM catalog_items WHERE scope = 'BLOG_TOPIC' ORDER BY is_other, sort_order, name, id", String.class));
         assertThat(names.get(names.size() - 1)).isEqualTo("Khác");
         assertThat((List<Boolean>) JsonPath.read(body, "$.data.topics[-1:].other")).containsExactly(true);
         assertThat((List<String>) JsonPath.read(body, "$.data.topics[-1:].locked"))
@@ -320,8 +321,8 @@ class ModeratorTopicFlowTest {
         long id = ((Number) JsonPath.read(body, "$.data.id")).longValue();
         // Last before "Khác", shown at once wherever Members choose or filter topics
         Integer maxOther = jdbc.queryForObject(
-                "SELECT MAX(sort_order) FROM blog_topics WHERE NOT is_other AND id <> ?", Integer.class, id);
-        assertThat(jdbc.queryForObject("SELECT sort_order FROM blog_topics WHERE id = ?", Integer.class, id))
+                "SELECT MAX(sort_order) FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND NOT is_other AND id <> ?", Integer.class, id);
+        assertThat(jdbc.queryForObject("SELECT sort_order FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND id = ?", Integer.class, id))
                 .isEqualTo(maxOther + 1);
         List<String> compose = composeNames();
         assertThat(compose.subList(compose.size() - 2, compose.size())).containsExactly(sport, "Khác");
@@ -350,14 +351,14 @@ class ModeratorTopicFlowTest {
         // 60 characters fit (an emoji counts as one, as in the VARCHAR(60) column)
         String sixty = "🍜" + "b".repeat(51) + token;
         call(post(API), moderator, Map.of("name", sixty)).andExpect(status().isOk());
-        assertThat(jdbc.queryForObject("SELECT CHAR_LENGTH(name) FROM blog_topics WHERE name = ?", Integer.class, sixty))
+        assertThat(jdbc.queryForObject("SELECT CHAR_LENGTH(name) FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND name = ?", Integer.class, sixty))
                 .isEqualTo(60);
 
         // A hidden topic's name: the Moderator is sent to "Hiện" instead
         call(put(API + "/" + id + "/visibility"), moderator, Map.of("active", false)).andExpect(status().isOk());
         call(post(API), moderator, Map.of("name", sport)).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value(ModeratorTopicService.DUPLICATE_HIDDEN));
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM blog_topics WHERE name LIKE ?", Integer.class,
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND name LIKE ?", Integer.class,
                 "%" + token)).isEqualTo(2);
     }
 
@@ -399,7 +400,7 @@ class ModeratorTopicFlowTest {
                 .andExpect(jsonPath("$.message").value(ModeratorTopicService.EMPTY));
         call(put(API + "/999999999"), moderator, Map.of("name", name("Mới"))).andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.message").value(ModeratorTopicService.NOT_FOUND));
-        assertThat(jdbc.queryForObject("SELECT name FROM blog_topics WHERE id = ?", String.class, sport))
+        assertThat(jdbc.queryForObject("SELECT name FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND id = ?", String.class, sport))
                 .isEqualTo(name("Thể thao"));
 
         // "Khác" and "Cảnh báo lừa đảo" keep their names
@@ -408,7 +409,7 @@ class ModeratorTopicFlowTest {
         call(put(API + "/" + topicId(SCAM)), moderator, Map.of("name", name("Lừa đảo"))).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("Không thể đổi tên chủ đề “" + SCAM + "”. "
                         + ModeratorTopicService.LOCKED_SCAM));
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM blog_topics WHERE name IN ('Khác', ?)", Integer.class, SCAM))
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND name IN ('Khác', ?)", Integer.class, SCAM))
                 .isEqualTo(2);
     }
 
@@ -466,7 +467,7 @@ class ModeratorTopicFlowTest {
                 .andExpect(jsonPath("$.data.changed").value(false));
         call(put(API + "/" + topic + "/visibility"), moderator, Map.of()).andExpect(status().isBadRequest());
         call(put(API + "/999999999/visibility"), moderator, Map.of("active", false)).andExpect(status().isNotFound());
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM blog_topics WHERE is_active AND (is_other OR name = ?)",
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND is_active AND (is_other OR name = ?)",
                 Integer.class, SCAM)).isEqualTo(2);
     }
 
@@ -489,7 +490,7 @@ class ModeratorTopicFlowTest {
         assertThat(after.stream().map(Number::longValue).toList()).isEqualTo(expected);
         // Members get the same order (the hidden one left out), "Khác" last
         List<String> compose = composeNames();
-        assertThat(compose.get(0)).isEqualTo(jdbc.queryForObject("SELECT name FROM blog_topics WHERE id = ?",
+        assertThat(compose.get(0)).isEqualTo(jdbc.queryForObject("SELECT name FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND id = ?",
                 String.class, reversed.get(1)));
         assertThat(compose.get(compose.size() - 1)).isEqualTo("Khác");
         assertThat(jdbc.queryForObject("""
@@ -550,8 +551,9 @@ class ModeratorTopicFlowTest {
         assertThat(topicsOf(withKept)).containsExactlyInAnyOrder(kept, other);
         assertThat(topicsOf(removed)).containsExactly(other);
         assertThat(topicsOf(untouched)).containsExactly(kept);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM blog_topics WHERE id = ?", Integer.class, gone)).isZero();
-        assertThat(jdbc.queryForList("SELECT topic_id FROM user_interest_topics WHERE user_id = ?", Long.class, member))
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND id = ?", Integer.class, gone)).isZero();
+        assertThat(jdbc.queryForList("SELECT topic_id FROM interactions WHERE user_id = ? AND kind = 'INTEREST'",
+                Long.class, member))
                 .containsExactly(kept);
         String detail = body(call(get("/api/blogs/" + onlyGone), null).andExpect(status().isOk()));
         assertThat((List<String>) JsonPath.read(detail, "$.data.topics[*].name")).containsExactly("Khác");
@@ -654,11 +656,11 @@ class ModeratorTopicFlowTest {
                 MvcResult chosen = choosing.get(60, TimeUnit.SECONDS);
                 assertThat(chosen.getResponse().getStatus())
                         .as(chosen.getResponse().getContentAsString(StandardCharsets.UTF_8)).isIn(200, 400);
-                assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM blog_topic_links WHERE topic_id = ?",
+                assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM content_links WHERE topic_id = ?",
                         Integer.class, topic)).isZero();
-                assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_interest_topics WHERE topic_id = ?",
+                assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE topic_id = ? AND kind = 'INTEREST'",
                         Integer.class, topic)).isZero();
-                assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM blog_topics WHERE id = ?", Integer.class, topic))
+                assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND id = ?", Integer.class, topic))
                         .isZero();
             }
         } finally {
@@ -688,11 +690,79 @@ class ModeratorTopicFlowTest {
                 List<Integer> statuses = new ArrayList<>(List.of(a.get(60, TimeUnit.SECONDS), b.get(60, TimeUnit.SECONDS)));
                 Collections.sort(statuses);
                 assertThat(statuses).containsExactly(200, 400);
-                assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM blog_topics WHERE name LIKE ?", Integer.class,
+                assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND name LIKE ?", Integer.class,
                         "%ng th%i " + round + " " + token)).isEqualTo(1);
             }
         } finally {
             pool.shutdownNow();
+        }
+    }
+
+    // ---------------------------------------------------------------- one catalogue, several lists (V41)
+
+    /**
+     * The blog topics share {@code catalog_items} with the learning, FAQ and guide lists: a blog topic may carry the name
+     * of a learning topic (only blog topics must differ from each other), and the Moderator's list never shows it.
+     */
+    @Test
+    void aBlogTopicMayCarryTheNameOfALearningTopic() throws Exception {
+        String shared = name("Đi tàu chung");
+        String code = "k7" + token;
+        jdbc.update("INSERT INTO catalog_items (scope, code, name, icon) VALUES ('LEARNING_TOPIC', ?, ?, 'train')",
+                code, shared);
+        try {
+            assertThat(boardNames()).doesNotContain(shared);
+            long topic = addTopic(shared);
+            assertThat(jdbc.queryForObject("SELECT scope FROM catalog_items WHERE id = ?", String.class, topic))
+                    .isEqualTo("BLOG_TOPIC");
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM catalog_items WHERE name = ?", Integer.class, shared))
+                    .isEqualTo(2);
+            call(post(API), moderator, Map.of("name", shared)).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("Chủ đề này đã có."));
+        } finally {
+            jdbc.update("DELETE FROM catalog_items WHERE scope = 'LEARNING_TOPIC' AND code = ?", code);
+        }
+    }
+
+    /**
+     * A Moderator deletes a blog topic while the Academic Manager adds a learning topic: each locks its own list only
+     * (through uq_catalog_scope_code), so both answer 200 every round and neither waits until a lock timeout.
+     */
+    @Test
+    void aBlogTopicDeleteAndALearningTopicAddAtTheSameMomentBothSucceed() throws Exception {
+        long manager = user("ACADEMIC_MANAGER", "ACTIVE");
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            for (int round = 0; round < 6; round++) {
+                long topic = addTopic(name("Song song " + round));
+                String learning = "Chủ đề học " + round + " " + token;
+                CountDownLatch start = new CountDownLatch(1);
+                Future<MvcResult> deleting = pool.submit(() -> {
+                    start.await();
+                    return call(delete(API + "/" + topic), moderator).andReturn();
+                });
+                Future<MvcResult> adding = pool.submit(() -> {
+                    start.await();
+                    return call(post("/api/academic/topics"), manager, Map.of("name", learning, "icon", "train"))
+                            .andReturn();
+                });
+                start.countDown();
+                MvcResult deleted = deleting.get(60, TimeUnit.SECONDS);
+                MvcResult added = adding.get(60, TimeUnit.SECONDS);
+                assertThat(deleted.getResponse().getStatus())
+                        .as(deleted.getResponse().getContentAsString(StandardCharsets.UTF_8)).isEqualTo(200);
+                assertThat(added.getResponse().getStatus())
+                        .as(added.getResponse().getContentAsString(StandardCharsets.UTF_8)).isEqualTo(200);
+                assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND id = ?",
+                        Integer.class, topic)).isZero();
+                assertThat(jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM catalog_items WHERE scope = 'LEARNING_TOPIC' AND name = ?",
+                        Integer.class, learning)).isEqualTo(1);
+            }
+        } finally {
+            pool.shutdownNow();
+            jdbc.update("DELETE FROM catalog_items WHERE scope = 'LEARNING_TOPIC' AND name LIKE ?",
+                    "Chủ đề học % " + token);
         }
     }
 }

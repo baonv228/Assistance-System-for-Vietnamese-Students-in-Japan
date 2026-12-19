@@ -4,10 +4,10 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.sep490.vsa.common.exception.ApiException;
 import com.sep490.vsa.common.live.LiveEvents;
 import com.sep490.vsa.common.security.AppUserPrincipal;
-import com.sep490.vsa.feature.coin.CoinDtos.Wallet;
-import com.sep490.vsa.feature.coin.CoinLedger;
 import com.sep490.vsa.feature.quest.MemberGuard;
 import com.sep490.vsa.feature.quest.QuestDtos.Today;
+import com.sep490.vsa.feature.quest.QuestDtos.Wallet;
+import com.sep490.vsa.feature.quest.QuestPoints;
 import com.sep490.vsa.feature.quest.QuestService;
 import com.sep490.vsa.feature.quest.QuestSettings;
 import com.sep490.vsa.feature.quest.dev.DevQuestDtos.History;
@@ -26,6 +26,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.YearMonth;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -33,13 +34,14 @@ import java.util.Map;
 
 /**
  * The test-only API of "Nhiệm vụ hằng ngày" (contract 5.9), so the mobile team and the end-to-end tests can play a
- * scenario again and again: clear today's quests, make the days done before today, force today's quests, set the xu.
+ * scenario again and again: clear today's quests (and, on request, the month's quest points), make the days done
+ * before today, force today's quests. Since block K2 the quests pay rank points: {@code PUT /api/dev/coins} is gone.
  * Registered only when {@link DevApiGuard} allows it (the flag AND a database on this machine), never on the shared
  * database.
  * <p>
  * Every call acts on the signed-in Member (role USER, ACTIVE; guests 401, staff MSG18 through {@link MemberGuard}) and
  * on today's Japan date of the application clock, in one READ COMMITTED transaction that locks the Member's users row
- * first, like every write of quests and xu: a flash card answer or an exchange of the same Member waits for it. A call
+ * first, like every write of quests and quest points: a flash card answer of the same Member waits for it. A call
  * refused with 400 changes nothing (the whole transaction is rolled back).
  */
 @Service
@@ -49,12 +51,7 @@ public class DevQuestService {
     private static final Logger log = LoggerFactory.getLogger(DevQuestService.class);
 
     static final int MAX_DONE_DAYS = 365;
-    static final int MAX_COINS = 1_000_000;
     static final String DONE_DAYS_INVALID = "Số ngày đã xong phải là số nguyên từ 0 đến 365.";
-    static final String COINS_INVALID = "Số xu phải là số nguyên từ 0 đến 1.000.000.";
-    static final String CLEAR_INVALID = "Giá trị clearMonthExchanges phải là true hoặc false.";
-    /** Title of the DEV_ADJUST row that sets the balance (contract 5.9). */
-    static final String ADJUST_TITLE = "Điều chỉnh khi thử";
     /** Type of the notification of a streak milestone (written by QuestService). */
     static final String STREAK_NOTIFICATION = "QUEST_STREAK";
 
@@ -62,20 +59,20 @@ public class DevQuestService {
     private final MemberGuard guard;
     private final QuestService quests;
     private final QuestSettings settings;
-    private final CoinLedger ledger;
+    private final QuestPoints questPoints;
     private final LiveEvents live;
     private final Clock clock;
 
     public DevQuestService(JdbcTemplate jdbc, MemberGuard guard, QuestService quests, QuestSettings settings,
-                           CoinLedger ledger, LiveEvents live, Clock clock) {
+                           QuestPoints questPoints, LiveEvents live, Clock clock) {
         this.jdbc = jdbc;
         this.guard = guard;
         this.quests = quests;
         this.settings = settings;
-        this.ledger = ledger;
+        this.questPoints = questPoints;
         this.live = live;
         this.clock = clock;
-        log.info("Test-only API /api/dev/quests/** and /api/dev/coins is ON ({}=true, database on this machine).",
+        log.info("Test-only API /api/dev/quests/** is ON ({}=true, database on this machine).",
                 DevApiGuard.FLAG);
     }
 
@@ -83,22 +80,32 @@ public class DevQuestService {
 
     /**
      * Forgets today's quests of the Member ({@link #clearDay}); the next {@code GET /api/me/quests/today} makes a new
-     * set. Returns the wallet after it.
+     * set. With {@code clearMonth} the quest points of this Japan month go too ({@link #clearMonthPoints}), so an
+     * end-to-end run never meets the monthly cap. Returns the old wallet shape (xu 0, the points after it).
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Wallet clearToday(AppUserPrincipal me) {
+        return clearToday(me, false);
+    }
+
+    /** {@link #clearToday(AppUserPrincipal)}; {@code clearMonth}: also this Japan month's quest points. */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Wallet clearToday(AppUserPrincipal me, boolean clearMonth) {
         long userId = guard.lockMember(me);
         clearDay(userId, today());
+        if (clearMonth) {
+            clearMonthPoints(userId);
+        }
         changed(userId);
-        return ledger.wallet(userId);
+        return questPoints.compatWallet(userId);
     }
 
     // ---------------------------------------------------------------- POST /api/dev/quests/history
 
     /**
      * Replaces the Member's days before today by {@code doneDays} days done right before today (today−N … today−1,
-     * all done at noon Japan time, streak 1 … N, oldest 1), without quests and without xu: with 6, finishing today's
-     * quests reaches the 7-day milestone. 0 only removes the days before today. Today's row is kept as it is: the call is
+     * all done at noon Japan time, streak 1 … N, oldest 1), without quests and without points: with 6, finishing
+     * today's quests reaches the 7-day milestone. 0 only removes the days before today. Today's row is kept as it is: the call is
      * meant before today's quests are done (a day already done keeps the streak it was given).
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -147,104 +154,70 @@ public class DevQuestService {
         return quests.forceToday(me, codes(codesValue), followInterests);
     }
 
-    // ---------------------------------------------------------------- PUT /api/dev/coins
-
-    /**
-     * Sets the Member's balance of xu to {@code coins} with ONE row DEV_ADJUST "Điều chỉnh khi thử" (delta = the
-     * difference; no row when there is none), so the balance still equals the sum of the book. With
-     * {@code clearMonthExchanges} the exchanges of this Japan month are undone first ({@link #clearMonthExchanges}), so
-     * the month's cap is free again. Returns the wallet after it.
-     */
-    @Transactional(isolation = Isolation.READ_COMMITTED)
-    public Wallet setCoins(AppUserPrincipal me, JsonNode coinsValue, JsonNode clearValue) {
-        long userId = guard.lockMember(me);
-        Map<String, String> errors = new LinkedHashMap<>();
-        Integer coins = wholeNumber(coinsValue, MAX_COINS, "coins", COINS_INVALID, errors);
-        boolean clear = false;
-        if (clearValue != null && !clearValue.isNull()) {
-            if (clearValue.isBoolean()) {
-                clear = clearValue.booleanValue();
-            } else {
-                errors.put("clearMonthExchanges", CLEAR_INVALID);
-            }
-        }
-        refuse(errors);
-        if (clear) {
-            clearMonthExchanges(userId);
-        }
-        Integer balance = jdbc.queryForObject("SELECT coins FROM users WHERE id = ?", Integer.class, userId);
-        ledger.add(userId, coins - (balance == null ? 0 : balance), CoinLedger.DEV_ADJUST, ADJUST_TITLE, null, null,
-                null);
-        changed(userId);
-        return ledger.wallet(userId);
-    }
-
     // ---------------------------------------------------------------- the work
 
     /**
-     * Everything today's quests left, as if the Member had not studied today: the quests (their counted entries go by
-     * cascade), the day done, the xu they paid (DAILY_QUEST, DAILY_QUEST_ALL and QUEST_STREAK rows of that quest_date,
-     * taken off users.coins, never below 0, which also frees the daily cap) and the streak milestone's notification.
-     * Flash card marks, the answer log, the phrase of the day, exchanges and other days are kept.
+     * Everything today's quests left, as if the Member had not studied today: the quests (their counted entries are a
+     * list on the quest row), the day done, the rank points they paid (QUEST_DONE lines of those quests, QUEST_DAY_DONE
+     * and QUEST_STREAK lines of that day, taken off users.points, never below 0, which also frees the monthly cap by
+     * as much) and the streak milestone's notification. Flash card marks, the answer log, the phrase of the day, other
+     * point lines and other days are kept.
      */
     private void clearDay(long userId, LocalDate day) {
         Date date = Date.valueOf(day);
+        List<Long> questIds = jdbc.queryForList("SELECT id FROM user_daily_quests WHERE user_id = ? AND quest_date = ?",
+                Long.class, userId, date);
         List<Long> dayRow = jdbc.queryForList("SELECT id FROM user_quest_days WHERE user_id = ? AND quest_date = ?",
                 Long.class, userId, date);
-        Object[] questCoins = {userId, date, CoinLedger.DAILY_QUEST, CoinLedger.DAILY_QUEST_ALL, CoinLedger.QUEST_STREAK};
-        Integer paid = jdbc.queryForObject("""
-                SELECT COALESCE(SUM(delta), 0) FROM coin_transactions
-                WHERE user_id = ? AND quest_date = ? AND reason IN (?, ?, ?)""", Integer.class, questCoins);
-        jdbc.update("DELETE FROM coin_transactions WHERE user_id = ? AND quest_date = ? AND reason IN (?, ?, ?)",
-                questCoins);
-        if (paid != null && paid != 0) {
-            jdbc.update("UPDATE users SET coins = GREATEST(0, coins - ?) WHERE id = ?", paid, userId);
+        int paid = 0;
+        for (long questId : questIds) {
+            paid += deleteLines(userId, QuestPoints.QUEST_DONE, questId);
         }
         for (long id : dayRow) {
+            paid += deleteLines(userId, QuestPoints.QUEST_DAY_DONE, id);
+            paid += deleteLines(userId, QuestPoints.QUEST_STREAK, id);
             jdbc.update("DELETE FROM notifications WHERE user_id = ? AND type = ? AND ref_type = ? AND ref_id = ?",
-                    userId, STREAK_NOTIFICATION, CoinLedger.REF_QUEST, id);
+                    userId, STREAK_NOTIFICATION, QuestPoints.REF_QUEST, id);
         }
+        takeOff(userId, paid);
         jdbc.update("DELETE FROM user_daily_quests WHERE user_id = ? AND quest_date = ?", userId, date);
         jdbc.update("DELETE FROM user_quest_days WHERE user_id = ? AND quest_date = ?", userId, date);
     }
 
     /**
-     * Undoes the Member's exchanges of this Japan month: the point lines COIN_EXCHANGE of the month (their points taken
-     * off users.points, never below 0) and the EXCHANGE rows of xu they point at (ref COIN = that row; their xu given
-     * back). Exchanges of earlier months stay.
+     * Deletes the Member's quest point lines (QUEST_DONE, QUEST_DAY_DONE, QUEST_STREAK) of this Japan month and takes
+     * their points off users.points (never below 0), so the monthly cap is free again. Lines of earlier months, the
+     * points bought with xu (COIN_EXCHANGE) and every other point line stay.
      */
-    private void clearMonthExchanges(long userId) {
-        YearMonth month = YearMonth.now(clock.withZone(CoinLedger.JAPAN));
-        Timestamp from = Timestamp.from(month.atDay(1).atStartOfDay(CoinLedger.JAPAN).toInstant());
-        Timestamp to = Timestamp.from(month.plusMonths(1).atDay(1).atStartOfDay(CoinLedger.JAPAN).toInstant());
-        record Line(long id, int points, String refType, Long refId) {
-        }
-        List<Line> lines = jdbc.query("""
-                SELECT id, delta, ref_type, ref_id FROM point_transactions
-                WHERE user_id = ? AND reason = ? AND created_at >= ? AND created_at < ?""",
-                (rs, i) -> new Line(rs.getLong(1), rs.getInt(2), rs.getString(3), rs.getObject(4, Long.class)),
-                userId, CoinLedger.POINT_REASON, from, to);
-        int points = 0;
-        int coins = 0;
-        for (Line line : lines) {
-            points += line.points();
-            jdbc.update("DELETE FROM point_transactions WHERE id = ?", line.id());
-            if (line.refId() == null || !CoinLedger.POINT_REF.equals(line.refType())) {
-                continue;
-            }
-            List<Integer> spent = jdbc.queryForList(
-                    "SELECT delta FROM coin_transactions WHERE id = ? AND user_id = ? AND reason = ?", Integer.class,
-                    line.refId(), userId, CoinLedger.EXCHANGE);
-            if (!spent.isEmpty()) {
-                jdbc.update("DELETE FROM coin_transactions WHERE id = ?", line.refId());
-                coins -= spent.get(0);
-            }
-        }
+    private void clearMonthPoints(long userId) {
+        ZoneId zone = settings.zoneId();
+        YearMonth month = YearMonth.now(clock.withZone(zone));
+        Timestamp from = Timestamp.from(month.atDay(1).atStartOfDay(zone).toInstant());
+        Timestamp to = Timestamp.from(month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant());
+        Object[] args = {userId, QuestPoints.QUEST_DONE, QuestPoints.QUEST_DAY_DONE, QuestPoints.QUEST_STREAK, from, to};
+        Integer paid = jdbc.queryForObject("""
+                SELECT COALESCE(SUM(delta), 0) FROM point_transactions
+                WHERE user_id = ? AND reason IN (?, ?, ?) AND created_at >= ? AND created_at < ?""", Integer.class, args);
+        jdbc.update("""
+                DELETE FROM point_transactions
+                WHERE user_id = ? AND reason IN (?, ?, ?) AND created_at >= ? AND created_at < ?""", args);
+        takeOff(userId, paid == null ? 0 : paid);
+    }
+
+    /** Deletes the line(s) of one quest reward; the points they gave. */
+    private int deleteLines(long userId, String reason, long refId) {
+        Integer paid = jdbc.queryForObject("""
+                SELECT COALESCE(SUM(delta), 0) FROM point_transactions
+                WHERE user_id = ? AND reason = ? AND quest_reward_ref = ?""", Integer.class, userId, reason, refId);
+        jdbc.update("DELETE FROM point_transactions WHERE user_id = ? AND reason = ? AND quest_reward_ref = ?",
+                userId, reason, refId);
+        return paid == null ? 0 : paid;
+    }
+
+    /** Takes points off the Member (never below 0, like PointService). */
+    private void takeOff(long userId, int points) {
         if (points != 0) {
             jdbc.update("UPDATE users SET points = GREATEST(0, points - ?) WHERE id = ?", points, userId);
-        }
-        if (coins != 0) {
-            jdbc.update("UPDATE users SET coins = GREATEST(0, coins + ?) WHERE id = ?", coins, userId);
         }
     }
 

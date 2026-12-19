@@ -19,7 +19,7 @@ import java.util.regex.Pattern;
  * </ul>
  * Why the database and not a profile: "local" is the default profile and, without a database of one's own in
  * application-local.properties, it uses the shared server database that the live site senpaioi.com reads (it holds
- * the sample account user@gmail.com too). With the flag on there, the API would reset quests and set the xu and
+ * the sample account user@gmail.com too). With the flag on there, the API would reset quests and take the quest
  * points of real accounts. So the beans are not even registered unless both hold ({@link On}); otherwise
  * {@link DevApiClosedFilter} answers 404 to every {@code /api/dev/**} path ({@link Off}) and logs a WARN at start when
  * only the database kept the API off.

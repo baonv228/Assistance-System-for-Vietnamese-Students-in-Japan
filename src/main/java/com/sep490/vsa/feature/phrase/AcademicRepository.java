@@ -80,10 +80,11 @@ public class AcademicRepository {
 
     public List<ThinTopic> thinTopics(int below) {
         return jdbc.query("""
-                SELECT t.id, t.name, COUNT(ph.id) FROM learning_topics t
-                LEFT JOIN phrase_topic_links l ON l.topic_id = t.id
+                SELECT t.code, t.name, COUNT(ph.id) FROM catalog_items t
+                LEFT JOIN content_links l ON l.topic_id = t.id
                 LEFT JOIN phrases ph ON ph.id = l.phrase_id AND ph.deleted_at IS NULL
-                GROUP BY t.id, t.name HAVING COUNT(ph.id) < ? ORDER BY COUNT(ph.id), t.name""",
+                WHERE t.scope = 'LEARNING_TOPIC'
+                GROUP BY t.id, t.code, t.name HAVING COUNT(ph.id) < ? ORDER BY COUNT(ph.id), t.name, t.code""",
                 (rs, i) -> new ThinTopic(rs.getString(1), rs.getString(2), rs.getInt(3)), below);
     }
 
@@ -98,52 +99,71 @@ public class AcademicRepository {
 
     public List<TopicRow> topics() {
         return jdbc.query("""
-                SELECT t.id, t.name, t.icon, COUNT(DISTINCT ph.id),
+                SELECT t.code, t.name, t.icon, COUNT(DISTINCT ph.id),
                        GROUP_CONCAT(DISTINCT c.name_vi ORDER BY c.sort_order SEPARATOR '|')
-                FROM learning_topics t
-                LEFT JOIN phrase_topic_links l ON l.topic_id = t.id
+                FROM catalog_items t
+                LEFT JOIN content_links l ON l.topic_id = t.id
                 LEFT JOIN phrases ph ON ph.id = l.phrase_id AND ph.deleted_at IS NULL
                 LEFT JOIN place_categories c ON c.id = ph.category_id
-                GROUP BY t.id, t.name, t.icon
-                ORDER BY t.name""", (rs, i) -> {
+                WHERE t.scope = 'LEARNING_TOPIC'
+                GROUP BY t.id, t.code, t.name, t.icon
+                ORDER BY t.name, t.code""", (rs, i) -> {
             String names = rs.getString(5);
             return new TopicRow(rs.getString(1), rs.getString(2), rs.getString(3), rs.getInt(4),
                     names == null ? List.of() : Arrays.asList(names.split("\\|")));
         });
     }
 
-    /** Every topic's id and name, locked, so two names are checked for duplicates one at a time. */
+    /**
+     * The lock of {@link #lockTopicNames}. It goes through {@code uq_catalog_scope_code} (forced: without statistics
+     * MySQL scans the primary key and would lock the rows of every list of the catalogue), so it locks the learning
+     * topics only, in code order as the old table's primary key did, and never waits for a Moderator's lock on the
+     * blog topics.
+     */
+    static final String LOCK_TOPIC_NAMES = "SELECT code, name FROM catalog_items FORCE INDEX (uq_catalog_scope_code) "
+            + "WHERE scope = 'LEARNING_TOPIC' ORDER BY id FOR UPDATE";
+
+    /**
+     * Every topic's id (its {@code catalog_items.code}) and name, locked, so two names are checked for duplicates one
+     * at a time.
+     */
     public Map<String, String> lockTopicNames() {
         Map<String, String> names = new LinkedHashMap<>();
-        jdbc.query("SELECT id, name FROM learning_topics FOR UPDATE", rs -> {
+        jdbc.query(LOCK_TOPIC_NAMES, rs -> {
             names.put(rs.getString(1), rs.getString(2));
         });
         return names;
     }
 
     public Optional<TopicRow> lockTopic(String id) {
-        return jdbc.query("SELECT id, name, icon FROM learning_topics WHERE id = ? FOR UPDATE",
+        return jdbc.query(
+                "SELECT code, name, icon FROM catalog_items WHERE scope = 'LEARNING_TOPIC' AND code = ? FOR UPDATE",
                 (rs, i) -> new TopicRow(rs.getString(1), rs.getString(2), rs.getString(3), 0, List.of()), id)
                 .stream().findFirst();
     }
 
     public void insertTopic(String id, String name, String icon) {
-        jdbc.update("INSERT INTO learning_topics (id, name, icon) VALUES (?, ?, ?)", id, name, icon);
+        jdbc.update("INSERT INTO catalog_items (scope, code, name, icon) VALUES ('LEARNING_TOPIC', ?, ?, ?)",
+                id, name, icon);
     }
 
     public void updateTopic(String id, String name, String icon) {
-        jdbc.update("UPDATE learning_topics SET name = ?, icon = ? WHERE id = ?", name, icon, id);
+        jdbc.update("UPDATE catalog_items SET name = ?, icon = ? WHERE scope = 'LEARNING_TOPIC' AND code = ?",
+                name, icon, id);
     }
 
     /** Removes the topic and its labels; the phrases stay. Returns how many phrases lost the label. */
     public int deleteTopic(String id) {
-        int links = jdbc.update("DELETE FROM phrase_topic_links WHERE topic_id = ?", id);
-        jdbc.update("DELETE FROM learning_topics WHERE id = ?", id);
+        int links = jdbc.update("""
+                DELETE l FROM content_links l JOIN catalog_items t ON t.id = l.topic_id
+                WHERE t.scope = 'LEARNING_TOPIC' AND t.code = ?""", id);
+        jdbc.update("DELETE FROM catalog_items WHERE scope = 'LEARNING_TOPIC' AND code = ?", id);
         return links;
     }
 
     public boolean topicExists(String id) {
-        return !jdbc.queryForList("SELECT 1 FROM learning_topics WHERE id = ?", Integer.class, id).isEmpty();
+        return !jdbc.queryForList("SELECT 1 FROM catalog_items WHERE scope = 'LEARNING_TOPIC' AND code = ?",
+                Integer.class, id).isEmpty();
     }
 
     // ---------------------------------------------------------------- library
@@ -154,7 +174,7 @@ public class AcademicRepository {
     }
 
     public List<TopicRef> topicRefs() {
-        return jdbc.query("SELECT id, name FROM learning_topics ORDER BY name",
+        return jdbc.query("SELECT code, name FROM catalog_items WHERE scope = 'LEARNING_TOPIC' ORDER BY name, code",
                 (rs, i) -> new TopicRef(rs.getString(1), rs.getString(2)));
     }
 
@@ -200,7 +220,8 @@ public class AcademicRepository {
             params.addValue("category", category);
         }
         if (topic != null) {
-            where.add("EXISTS (SELECT 1 FROM phrase_topic_links l WHERE l.phrase_id = ph.id AND l.topic_id = :topic)");
+            where.add("EXISTS (SELECT 1 FROM content_links l JOIN catalog_items t ON t.id = l.topic_id "
+                    + "AND t.scope = 'LEARNING_TOPIC' WHERE l.phrase_id = ph.id AND t.code = :topic)");
             params.addValue("topic", topic);
         }
         if (kind != null) {
@@ -235,8 +256,9 @@ public class AcademicRepository {
             return map;
         }
         named.query("""
-                SELECT l.phrase_id, t.id, t.name FROM phrase_topic_links l JOIN learning_topics t ON t.id = l.topic_id
-                WHERE l.phrase_id IN (:ids) ORDER BY t.name""", new MapSqlParameterSource("ids", phraseIds), rs -> {
+                SELECT l.phrase_id, t.code, t.name FROM content_links l
+                JOIN catalog_items t ON t.id = l.topic_id AND t.scope = 'LEARNING_TOPIC'
+                WHERE l.phrase_id IN (:ids) ORDER BY t.name, t.code""", new MapSqlParameterSource("ids", phraseIds), rs -> {
             map.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new TopicRef(rs.getString(2), rs.getString(3)));
         });
         return map;
@@ -286,14 +308,21 @@ public class AcademicRepository {
     }
 
     public List<String> topicIdsOf(long phraseId) {
-        return jdbc.queryForList("SELECT topic_id FROM phrase_topic_links WHERE phrase_id = ? ORDER BY topic_id",
-                String.class, phraseId);
+        return jdbc.queryForList("""
+                SELECT t.code FROM content_links l JOIN catalog_items t ON t.id = l.topic_id AND t.scope = 'LEARNING_TOPIC'
+                WHERE l.phrase_id = ? ORDER BY t.code""", String.class, phraseId);
     }
 
+    /**
+     * The phrase's topics become these (codes). A topic deleted (and committed) after the caller checked it is left
+     * out; one whose delete is still running fails on the foreign key, as with the old table: no worse than before.
+     */
     public void setTopics(long phraseId, List<String> topicIds) {
-        jdbc.update("DELETE FROM phrase_topic_links WHERE phrase_id = ?", phraseId);
+        jdbc.update("DELETE FROM content_links WHERE phrase_id = ?", phraseId);
         for (String topic : topicIds) {
-            jdbc.update("INSERT INTO phrase_topic_links (phrase_id, topic_id) VALUES (?, ?)", phraseId, topic);
+            jdbc.update("""
+                    INSERT INTO content_links (phrase_id, topic_id)
+                    SELECT ?, id FROM catalog_items WHERE scope = 'LEARNING_TOPIC' AND code = ?""", phraseId, topic);
         }
     }
 

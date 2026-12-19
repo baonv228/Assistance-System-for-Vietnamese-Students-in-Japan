@@ -216,8 +216,9 @@ class UpdateQuestionTest extends QuestionTestSupport {
         String t = token();
         long newbie = member(2);
         long id = ask(newbie, "Chưa có video " + t, "");
-        jdbc.update("UPDATE user_daily_usage SET videos = 1 WHERE user_id = ? AND usage_date = ?",
-                newbie, Date.valueOf(japanToday()));
+        jdbc.update("INSERT INTO usage_counters (usage_date, owner_key, user_id, counter, amount) "
+                + "VALUES (?, ?, ?, 'VIDEOS', 1) ON DUPLICATE KEY UPDATE amount = 1",
+                Date.valueOf(japanToday()), newbie, newbie);
 
         multipartAs(newbie, "PUT", "/api/questions/" + id, "question",
                 edit("Thêm video " + t, "", topics("Khác"), List.of(), List.of()), video(10))
@@ -225,7 +226,7 @@ class UpdateQuestionTest extends QuestionTestSupport {
                 .andExpect(jsonPath("$.message").value(VIDEO_LIMIT));
 
         assertThat(blogStatus(id)).isEqualTo("PUBLISHED");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM blog_media WHERE blog_id = ?", Integer.class, id)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM media WHERE blog_id = ?", Integer.class, id)).isZero();
     }
 
     @Test
@@ -326,7 +327,7 @@ class UpdateQuestionTest extends QuestionTestSupport {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("PUBLISHED"));
 
-        assertThat(jdbc.queryForList("SELECT media_id FROM blog_media WHERE blog_id = ?", Long.class, id)).containsExactly(keep);
+        assertThat(jdbc.queryForList("SELECT id FROM media WHERE blog_id = ?", Long.class, id)).containsExactly(keep);
         assertThat(jdbc.queryForObject("SELECT deleted_at IS NOT NULL FROM media WHERE id = ?", Boolean.class, drop)).isTrue();
         assertThat(jdbc.queryForObject("SELECT deleted_at IS NULL FROM media WHERE id = ?", Boolean.class, keep)).isTrue();
     }

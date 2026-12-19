@@ -14,6 +14,22 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     boolean existsByEmailIgnoreCase(String email);
 
+    Optional<User> findByGoogleId(String googleId);
+
+    Optional<User> findByFacebookId(String facebookId);
+
+    /**
+     * The account a Google or Facebook account is linked to (users.google_id / facebook_id), whatever its status: a
+     * LOCKED or DELETED account found here is refused by the caller, never linked again.
+     */
+    default Optional<User> findByProvider(String provider, String providerUserId) {
+        return switch (provider) {
+            case User.GOOGLE -> findByGoogleId(providerUserId);
+            case User.FACEBOOK -> findByFacebookId(providerUserId);
+            default -> Optional.empty();
+        };
+    }
+
     // ----- Outcome of a password login (feature/auth AuthService). Each is one UPDATE statement: the database adds to
     // or clears the counter itself, so logins of one account running at the same moment are all counted (S3).
     // The caller runs them in a transaction.

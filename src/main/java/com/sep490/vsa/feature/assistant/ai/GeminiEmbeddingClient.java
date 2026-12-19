@@ -41,7 +41,7 @@ import java.util.List;
  *   <li>after a failure of the service (429, 5xx, no answer, 403/404 = key or model refused) nothing is sent for
  *       {@link #FAILURE_PAUSE}: calls answer BUSY at once (the knowledge index keeps its passages keyword-searchable and
  *       tries again at its next run, a question is searched by its words);</li>
- *   <li>every request sent counts in {@code api_usage} as {@link #USAGE} (answered or not); the key travels in the
+ *   <li>every request sent counts in {@code usage_counters} as {@link #USAGE} (answered or not); the key travels in the
  *       {@code x-goog-api-key} header only and never reaches a log line.</li>
  * </ul>
  */
@@ -417,7 +417,7 @@ public final class GeminiEmbeddingClient implements EmbeddingClient {
         try {
             usage.count(USAGE);
         } catch (RuntimeException e) {
-            log.warn("Could not count a {} request in api_usage: {}", USAGE, e.getMessage());
+            log.warn("Could not count a {} request in usage_counters: {}", USAGE, e.getMessage());
         }
     }
 

@@ -28,7 +28,7 @@ public interface AssistantLlm {
     LlmAnswer generate(LlmRequest request);
 
     /**
-     * @param usageService    {@code api_usage.service} this request is counted under, e.g. "GEMINI_ASSISTANT_CHAT"
+     * @param usageService    {@code usage_counters.counter} this request is counted under, e.g. "GEMINI_ASSISTANT_CHAT"
      * @param responseSchema  Gemini {@code responseSchema} (OpenAPI subset); the answer is {@code application/json}
      * @param maxOutputTokens upper bound of the answer
      */

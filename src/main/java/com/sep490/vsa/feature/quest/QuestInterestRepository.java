@@ -48,15 +48,17 @@ class QuestInterestRepository {
                 SELECT t.name, SUM(acts.weight), MAX(acts.chosen)
                 FROM (
                     SELECT ui.topic_id, :chosen AS weight, 1 AS chosen
-                    FROM user_interest_topics ui WHERE ui.user_id = :userId
+                    FROM interactions ui WHERE ui.user_id = :userId AND ui.kind = 'INTEREST'
                     UNION ALL
                     SELECT btl.topic_id, a.weight, 0
                     FROM (
-                        SELECT l.blog_id, :like AS weight FROM blog_likes l
-                        WHERE l.user_id = :userId AND l.created_at >= :since
+                        SELECT l.blog_id, :like AS weight FROM interactions l
+                        WHERE l.user_id = :userId AND l.kind = 'LIKE' AND l.blog_id IS NOT NULL
+                          AND l.created_at >= :since
                         UNION ALL
-                        SELECT s.blog_id, :save FROM saved_blogs s
-                        WHERE s.user_id = :userId AND s.created_at >= :since
+                        SELECT s.blog_id, :save FROM interactions s
+                        WHERE s.user_id = :userId AND s.kind = 'SAVE' AND s.blog_id IS NOT NULL
+                          AND s.created_at >= :since
                         UNION ALL
                         SELECT DISTINCT c.blog_id, :comment FROM comments c
                         WHERE c.author_id = :userId AND c.status = 'PUBLISHED' AND c.created_at >= :since
@@ -64,9 +66,9 @@ class QuestInterestRepository {
                         SELECT b.id, :own FROM blogs b
                         WHERE b.author_id = :userId AND b.status = 'PUBLISHED' AND b.created_at >= :since
                     ) a
-                    JOIN blog_topic_links btl ON btl.blog_id = a.blog_id
+                    JOIN content_links btl ON btl.blog_id = a.blog_id AND btl.topic_id IS NOT NULL
                 ) acts
-                JOIN blog_topics t ON t.id = acts.topic_id AND t.is_active AND NOT t.is_other
+                JOIN catalog_items t ON t.id = acts.topic_id AND t.scope = 'BLOG_TOPIC' AND t.is_active AND NOT t.is_other
                 GROUP BY t.id, t.name, t.sort_order
                 ORDER BY SUM(acts.weight) DESC, t.sort_order, t.name""", params,
                 (rs, i) -> new TopicWeight(rs.getString(1), rs.getString(1), rs.getInt(2), rs.getInt(3) == 1));
@@ -84,21 +86,23 @@ class QuestInterestRepository {
                 .addValue("task", QuestInterests.GUIDE_TASK)
                 .addValue("done", QuestInterests.GUIDE_DONE);
         return named.query("""
-                SELECT t.code, t.title, SUM(acts.weight)
+                SELECT t.code, t.name, SUM(acts.weight)
                 FROM (
-                    SELECT s.guide_id, :save AS weight FROM saved_guides s
-                    WHERE s.user_id = :userId AND s.created_at >= :since
+                    SELECT s.guide_id, :save AS weight FROM interactions s
+                    WHERE s.user_id = :userId AND s.kind = 'SAVE' AND s.guide_id IS NOT NULL
+                      AND s.created_at >= :since
                     UNION ALL
-                    SELECT DISTINCT pt.guide_id, :task FROM guide_preparation_progress pp
-                    JOIN guide_preparation_tasks pt ON pt.id = pp.task_id
-                    WHERE pp.user_id = :userId AND pp.completed_at >= :since
+                    SELECT DISTINCT pt.guide_id, :task FROM interactions pp
+                    JOIN guide_preparation_tasks pt ON pt.id = pp.guide_task_id
+                    WHERE pp.user_id = :userId AND pp.kind = 'DONE' AND pp.created_at >= :since
                     UNION ALL
-                    SELECT p.item_id, :done FROM user_guide_progress p
-                    WHERE p.user_id = :userId AND p.done_at >= :since
+                    SELECT p.guide_id, :done FROM interactions p
+                    WHERE p.user_id = :userId AND p.kind = 'DONE' AND p.guide_id IS NOT NULL
+                      AND p.created_at >= :since
                 ) acts
                 JOIN guide_items g ON g.id = acts.guide_id AND g.deleted_at IS NULL AND g.published
-                JOIN guide_topics t ON t.code = g.topic_code
-                GROUP BY t.code, t.title, t.sort_order
+                JOIN catalog_items t ON t.id = g.topic_id AND t.scope = 'GUIDE_TOPIC'
+                GROUP BY t.id, t.code, t.name, t.sort_order
                 ORDER BY SUM(acts.weight) DESC, t.sort_order, t.code""", params,
                 (rs, i) -> new TopicWeight(rs.getString(1), rs.getString(2), rs.getInt(3), false));
     }

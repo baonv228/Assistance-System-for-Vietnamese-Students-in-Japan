@@ -24,9 +24,9 @@ import java.util.Map;
  * member turns it off in the page's notification settings (e-mail on unless they did).
  * <p>
  * Never the text of a message: encrypted messages cannot be read here, and e-mail is not private. After the e-mail went
- * out, {@code notified_up_to_id} (newest message announced) and {@code emailed_at} are set for each conversation it
- * named; when it could not be sent nothing is set, so the next run tries again. Without {@code spring.mail.host} the
- * e-mail is printed to the console ({@code MailConfig}).
+ * out, the member's side ({@code {s}_notified_up_to_id}, the newest message announced, and {@code {s}_emailed_at}) of
+ * each conversation it named is set; when it could not be sent nothing is set, so the next run tries again. Without
+ * {@code spring.mail.host} the e-mail is printed to the console ({@code MailConfig}).
  */
 @Component
 public class ChatEmailNotifier {

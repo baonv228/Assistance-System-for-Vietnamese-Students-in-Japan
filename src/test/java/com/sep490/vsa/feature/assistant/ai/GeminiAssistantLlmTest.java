@@ -34,7 +34,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /**
  * {@link GeminiAssistantLlm} against a local stand-in for the Gemini API (no internet, no real key): the request it
  * sends, how it reads answers and refusals, the per-minute budget, the pause after a failure of the service and what is
- * counted in api_usage. Canned answers follow the generateContent spec.
+ * counted in usage_counters. Canned answers follow the generateContent spec.
  */
 class GeminiAssistantLlmTest {
 

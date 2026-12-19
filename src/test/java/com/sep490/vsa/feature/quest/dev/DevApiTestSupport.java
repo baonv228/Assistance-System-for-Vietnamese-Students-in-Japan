@@ -77,12 +77,9 @@ abstract class DevApiTestSupport extends QuestTestSupport {
         return call(HttpMethod.PUT, "/api/dev/quests/today", user, "USER", "{\"codes\":[" + list + "]}");
     }
 
-    protected ResultActions setCoins(long user, String body) throws Exception {
-        return call(HttpMethod.PUT, "/api/dev/coins", user, "USER", body);
-    }
-
-    protected ResultActions exchange(long user, int points) throws Exception {
-        return postAs(user, "/api/me/coins/exchange", "{\"points\":" + points + "}");
+    /** DELETE /api/dev/quests/today?clearMonth=true: today's quests and this Japan month's quest points. */
+    protected ResultActions clearTodayAndMonth(long user) throws Exception {
+        return call(HttpMethod.DELETE, "/api/dev/quests/today?clearMonth=true", user, "USER", null);
     }
 
     /** GET /api/me/quests/today (200), its data. */
@@ -145,9 +142,12 @@ abstract class DevApiTestSupport extends QuestTestSupport {
     /** The user's flash card marks: phrase id → "learned" / "learning" / "none" (a row with both off). */
     protected Map<Long, String> marks(long user) {
         Map<Long, String> marks = new TreeMap<>();
-        jdbc.query("SELECT phrase_id, is_learned, is_learning FROM user_phrase_marks WHERE user_id = ?",
-                (rs, i) -> marks.put(rs.getLong(1),
-                        rs.getBoolean(2) ? "learned" : rs.getBoolean(3) ? "learning" : "none"), user);
+        // CARD rows of interactions (V42): value 1 "Đã thuộc", 0 "Chưa thuộc", NULL neither
+        jdbc.query("SELECT phrase_id, value FROM interactions WHERE user_id = ? AND kind = 'CARD'",
+                (rs, i) -> {
+                    int value = rs.getInt(2);
+                    return marks.put(rs.getLong(1), rs.wasNull() ? "none" : value == 1 ? "learned" : "learning");
+                }, user);
         return marks;
     }
 
@@ -159,19 +159,18 @@ abstract class DevApiTestSupport extends QuestTestSupport {
         return days;
     }
 
-    /** The balance must always be the sum of the book of xu. */
+    /** users.points must always be the sum of the point lines (none below 0 in these tests). */
     protected int bookOf(long user) {
-        return rows("SELECT COALESCE(SUM(delta), 0) FROM coin_transactions WHERE user_id = ?", user);
+        return rows("SELECT COALESCE(SUM(delta), 0) FROM point_transactions WHERE user_id = ?", user);
     }
 
-    protected List<String> coinReasonsOn(long user, LocalDate day) {
-        return new ArrayList<>(jdbc.queryForList(
-                "SELECT reason FROM coin_transactions WHERE user_id = ? AND quest_date = ? ORDER BY id", String.class,
-                user, Date.valueOf(day)));
-    }
-
-    /** Forgets the phrase of a (random, far) day, so it is chosen again from the library the test made. */
-    protected void clearPhraseOfDay(LocalDate day) {
-        jdbc.update("DELETE FROM daily_phrases WHERE phrase_date = ?", Date.valueOf(day));
+    /** Reasons of the quest point lines paid for the quests and the done day of this Japan date, in order. */
+    protected List<String> questPointReasonsOn(long user, LocalDate day) {
+        return new ArrayList<>(jdbc.queryForList("""
+                SELECT t.reason FROM point_transactions t
+                LEFT JOIN user_daily_quests q ON t.reason = 'QUEST_DONE' AND q.id = t.quest_reward_ref
+                LEFT JOIN user_quest_days d ON t.reason IN ('QUEST_DAY_DONE', 'QUEST_STREAK') AND d.id = t.quest_reward_ref
+                WHERE t.user_id = ? AND (q.quest_date = ? OR d.quest_date = ?) ORDER BY t.id""", String.class,
+                user, Date.valueOf(day), Date.valueOf(day)));
     }
 }

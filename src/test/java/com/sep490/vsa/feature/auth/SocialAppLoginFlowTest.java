@@ -331,8 +331,7 @@ class SocialAppLoginFlowTest {
         String deletedEmail = email("facebook-deleted");
         long deleted = user(deletedEmail, "USER", "DELETED");
         String facebookId = "fb-deleted-" + tag;
-        jdbc.update("INSERT INTO user_auth_providers (user_id, provider, provider_user_id) VALUES (?, 'FACEBOOK', ?)",
-                deleted, facebookId);
+        jdbc.update("UPDATE users SET facebook_id = ? WHERE id = ?", facebookId, deleted);
         String otherEmail = email("facebook-deleted-other");
         PROVIDER.facebook(facebookId, otherEmail, "Da Xoa");
         Pkce fb = Pkce.create();
@@ -769,14 +768,18 @@ class SocialAppLoginFlowTest {
         return jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE email = ?", Long.class, email);
     }
 
+    /** The account of {@code email} is linked to that Google / Facebook id (users.google_id / facebook_id). */
     private long links(String email, String provider, String providerUserId) {
-        return jdbc.queryForObject("SELECT COUNT(*) FROM user_auth_providers p JOIN users u ON u.id = p.user_id "
-                + "WHERE u.email = ? AND p.provider = ? AND p.provider_user_id = ?", Long.class, email, provider,
-                providerUserId);
+        return jdbc.queryForObject("""
+                SELECT COUNT(*) FROM users
+                WHERE email = ? AND (CASE ? WHEN 'GOOGLE' THEN google_id WHEN 'FACEBOOK' THEN facebook_id END) = ?""",
+                Long.class, email, provider, providerUserId);
     }
 
+    /** How many providers the account is linked to (0, 1 or 2). */
     private long links(long userId) {
-        return jdbc.queryForObject("SELECT COUNT(*) FROM user_auth_providers WHERE user_id = ?", Long.class, userId);
+        return jdbc.queryForObject("SELECT (google_id IS NOT NULL) + (facebook_id IS NOT NULL) FROM users WHERE id = ?",
+                Long.class, userId);
     }
 
     private Timestamp lastLogin(long userId) {

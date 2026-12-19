@@ -35,7 +35,9 @@ class DevApiOffFlowTest extends QuestTestSupport {
             new Call(HttpMethod.DELETE, "/api/dev/quests/today", null),
             new Call(HttpMethod.POST, "/api/dev/quests/history", "{\"doneDays\":6}"),
             new Call(HttpMethod.PUT, "/api/dev/quests/today", "{\"codes\":[\"FLASH_REVIEW\"]}"),
+            // removed in K2, still 404 while the API is off
             new Call(HttpMethod.PUT, "/api/dev/coins", "{\"coins\":600,\"clearMonthExchanges\":true}"),
+            new Call(HttpMethod.DELETE, "/api/dev/quests/today?clearMonth=true", null),
             new Call(HttpMethod.GET, "/api/dev/quests/today", null),
             new Call(HttpMethod.GET, "/api/dev", null),
             new Call(HttpMethod.POST, "/api/dev/anything/else", "{}"));
@@ -67,9 +69,9 @@ class DevApiOffFlowTest extends QuestTestSupport {
                 member)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_quest_days WHERE user_id = ?", Integer.class,
                 member)).isZero();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM coin_transactions WHERE user_id = ?", Integer.class,
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM point_transactions WHERE user_id = ?", Integer.class,
                 member)).isZero();
-        assertThat(coinsOf(member)).isZero();
+        assertThat(pointsOf(member)).isZero();
     }
 
     @Test

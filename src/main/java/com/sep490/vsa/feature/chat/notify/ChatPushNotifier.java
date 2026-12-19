@@ -23,9 +23,9 @@ import java.util.Map;
 
 /**
  * Web Push for a new chat message, sent on a background thread once the message is committed. Pushed to every browser
- * of the recipient when the recipient is an ACTIVE Member with push on ({@code chat_notify_settings}, no row = on), at
- * most once per recipient and conversation every {@code app.chat.notify.push-spacing-seconds} (30 s): a burst of
- * messages gives one notification, which the browser replaces by its tag anyway.
+ * of the recipient when the recipient is an ACTIVE Member with push on ({@code users.chat_push_enabled}, on by
+ * default), at most once per recipient and conversation every {@code app.chat.notify.push-spacing-seconds} (30 s): a
+ * burst of messages gives one notification, which the browser replaces by its tag anyway.
  * <p>
  * The payload names the writer only ("Tin nhắn mới từ Lan"), never the text: an encrypted message cannot be read here,
  * and a plain one must not travel through Google's or Apple's servers either. Failures are logged, never thrown.

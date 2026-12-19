@@ -118,7 +118,7 @@ class RatingFlowTest {
         assertThat(((Number) changed.get("average")).doubleValue()).isEqualTo(3.0);
         assertThat(changed).containsEntry("count", 3).containsEntry("level", "MEDIUM").containsEntry("mine", 1)
                 .containsEntry("distribution", List.of(1, 0, 0, 2, 0));
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM blog_ratings WHERE blog_id = ?", Integer.class, post))
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE blog_id = ? AND kind = 'RATING'", Integer.class, post))
                 .isEqualTo(3);
 
         // Removing it hides the average again
@@ -185,7 +185,7 @@ class RatingFlowTest {
         send(put(path).content("{\"stars\":5}"), a, status().isNotFound());
         jdbc.update("UPDATE users SET status = 'ACTIVE' WHERE id = ?", author);
 
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM blog_ratings WHERE blog_id IN (?, ?, ?)", Integer.class,
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE blog_id IN (?, ?, ?) AND kind = 'RATING'", Integer.class,
                 post, waiting, question)).isZero();
     }
 
@@ -217,7 +217,7 @@ class RatingFlowTest {
         // Removing one's stars on a comment; a deleted comment that keeps its reply as a placeholder loses its stars
         assertThat(rating(send(delete(path), c, status().isOk()))).containsEntry("count", 2);
         send(delete("/api/comments/" + answer), b, status().isOk());
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM comment_ratings WHERE comment_id = ?", Integer.class,
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE comment_id = ? AND kind = 'RATING'", Integer.class,
                 answer)).isZero();
         String after = body(get("/api/questions/" + question));
         assertThat((Object) JsonPath.read(after, "$.data.comments[0].rating")).isNull();
@@ -251,7 +251,7 @@ class RatingFlowTest {
         long asked = blog("QA", "PUBLISHED");
         long plain = blog("QA", "PUBLISHED");
         for (long rater : List.of(a, b, c)) {
-            jdbc.update("INSERT INTO blog_ratings (blog_id, user_id, stars) VALUES (?, ?, 5)", asked, rater);
+            jdbc.update("INSERT INTO interactions (blog_id, user_id, kind, value) VALUES (?, ?, 'RATING', 5)", asked, rater);
         }
         String questions = body(get("/api/questions?size=30&sort=RATING&q=" + word));
         assertThat(ids(questions)).containsExactly(plain, asked);
@@ -300,9 +300,9 @@ class RatingFlowTest {
         // Dots count outside Gmail: "d.o…@test.local" and "do…@test.local" are two mailboxes
         rate(path, user("USER", "d.o" + box + "@test.local"), 3);
         rate(path, user("USER", "do" + box + "@test.local"), 3);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM blog_ratings WHERE blog_id = ?", Integer.class, post))
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE blog_id = ? AND kind = 'RATING'", Integer.class, post))
                 .isEqualTo(3);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM comment_ratings WHERE comment_id IN (?, ?)",
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE comment_id IN (?, ?) AND kind = 'RATING'",
                 Integer.class, note, writerNote)).isZero();
     }
 
@@ -316,9 +316,9 @@ class RatingFlowTest {
 
         send(delete("/api/me"), a, status().isOk());
 
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM blog_ratings WHERE user_id = ?", Integer.class, a))
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE user_id = ? AND kind = 'RATING' AND blog_id IS NOT NULL", Integer.class, a))
                 .isZero();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM comment_ratings WHERE user_id = ?", Integer.class, a))
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE user_id = ? AND kind = 'RATING' AND comment_id IS NOT NULL", Integer.class, a))
                 .isZero();
         assertThat(detailRating("/api/blogs/" + post, null)).containsEntry("count", 1);
     }

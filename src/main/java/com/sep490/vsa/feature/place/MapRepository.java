@@ -9,6 +9,7 @@ import com.sep490.vsa.feature.place.MapDtos.PhraseItem;
 import com.sep490.vsa.feature.place.MapDtos.ReviewMedia;
 import com.sep490.vsa.feature.place.MapDtos.ScamWarningRef;
 import com.sep490.vsa.feature.place.MapDtos.Tag;
+import com.sep490.vsa.feature.tag.HeldTags;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -90,9 +91,9 @@ public class MapRepository {
         return jdbc.query("""
                 SELECT DISTINCT shown.id
                 FROM blogs b
-                JOIN blog_topic_links btl ON btl.blog_id = b.id
-                JOIN blog_topics t ON t.id = btl.topic_id AND t.name = ? AND t.is_active
-                JOIN blog_place_links bpl ON bpl.blog_id = b.id
+                JOIN content_links btl ON btl.blog_id = b.id
+                JOIN catalog_items t ON t.id = btl.topic_id AND t.scope = 'BLOG_TOPIC' AND t.name = ? AND t.is_active
+                JOIN content_links bpl ON bpl.blog_id = b.id
                 JOIN places p ON p.id = bpl.place_id
                 JOIN places shown ON shown.id = CASE WHEN p.status = 'MERGED' THEN p.merged_into_id ELSE p.id END
                 WHERE b.status = 'PUBLISHED' AND b.blog_type = 'POST' AND shown.status = 'ACTIVE' AND %s"""
@@ -104,9 +105,9 @@ public class MapRepository {
         return jdbc.query("""
                 SELECT DISTINCT b.id, b.title, b.created_at
                 FROM blogs b
-                JOIN blog_topic_links btl ON btl.blog_id = b.id
-                JOIN blog_topics t ON t.id = btl.topic_id AND t.name = ? AND t.is_active
-                JOIN blog_place_links bpl ON bpl.blog_id = b.id
+                JOIN content_links btl ON btl.blog_id = b.id
+                JOIN catalog_items t ON t.id = btl.topic_id AND t.scope = 'BLOG_TOPIC' AND t.name = ? AND t.is_active
+                JOIN content_links bpl ON bpl.blog_id = b.id
                 JOIN places p ON p.id = bpl.place_id
                 WHERE b.status = 'PUBLISHED' AND b.blog_type = 'POST' AND %s
                   AND (p.id = ? OR (p.status = 'MERGED' AND p.merged_into_id = ?))
@@ -188,7 +189,8 @@ public class MapRepository {
     }
 
     public boolean saved(long placeId, long userId) {
-        return count("SELECT COUNT(*) FROM saved_places WHERE place_id = ? AND user_id = ?", placeId, userId) > 0;
+        return count("SELECT COUNT(*) FROM interactions WHERE place_id = ? AND user_id = ? AND kind = 'SAVE'",
+                placeId, userId) > 0;
     }
 
     public Long reviewIdOf(long placeId, long userId) {
@@ -199,10 +201,12 @@ public class MapRepository {
 
     public void setSaved(long placeId, long userId, boolean on, Instant now) {
         if (on) {
-            jdbc.update("INSERT IGNORE INTO saved_places (user_id, place_id, saved_at) VALUES (?, ?, ?)",
-                    userId, placeId, Timestamp.from(now));
+            jdbc.update("""
+                    INSERT IGNORE INTO interactions (user_id, place_id, kind, created_at)
+                    VALUES (?, ?, 'SAVE', ?)""", userId, placeId, Timestamp.from(now));
         } else {
-            jdbc.update("DELETE FROM saved_places WHERE user_id = ? AND place_id = ?", userId, placeId);
+            jdbc.update("DELETE FROM interactions WHERE user_id = ? AND place_id = ? AND kind = 'SAVE'",
+                    userId, placeId);
         }
     }
 
@@ -247,11 +251,11 @@ public class MapRepository {
             return out;
         }
         named.query("""
-                SELECT rm.review_id, m.id, m.media_type, m.storage_key, m.width, m.height
-                FROM review_media rm JOIN media m ON m.id = rm.media_id
-                WHERE rm.review_id IN (:ids) AND m.deleted_at IS NULL
+                SELECT m.review_id, m.id, m.media_type, m.storage_key, m.width, m.height
+                FROM media m
+                WHERE m.review_id IN (:ids) AND m.deleted_at IS NULL
                   AND (m.scan_status = 'PASSED' OR (m.scan_status = 'PROCESSING' AND m.owner_id = :viewer))
-                ORDER BY rm.review_id, rm.sort_order, m.id""",
+                ORDER BY m.review_id, m.sort_order, m.id""",
                 new MapSqlParameterSource("ids", reviewIds).addValue("viewer", viewerId == null ? -1L : viewerId),
                 (ResultSet rs) -> {
                     out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new ReviewMedia(rs.getLong(2),
@@ -266,9 +270,8 @@ public class MapRepository {
         if (userIds.isEmpty()) {
             return out;
         }
-        named.query("""
-                SELECT ut.user_id, t.name, t.color FROM user_tags ut JOIN tag_types t ON t.id = ut.tag_type_id
-                WHERE ut.user_id IN (:ids) AND ut.revoked_at IS NULL AND t.is_active ORDER BY ut.granted_at""",
+        named.query("SELECT tr.user_id, t.name, t.color FROM " + HeldTags.FROM
+                        + " WHERE tr.user_id IN (:ids) AND t.is_active ORDER BY " + HeldTags.ORDER,
                 Map.of("ids", userIds), (ResultSet rs) -> {
                     out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
                             .add(new Tag(rs.getString(2), rs.getString(3)));
@@ -276,21 +279,12 @@ public class MapRepository {
         return out;
     }
 
-    public record RankRow(String name, int minPoints) {
-    }
-
-    /** Ranks from the highest threshold down. */
-    public List<RankRow> ranks() {
-        return jdbc.query("SELECT name, min_points FROM ranks ORDER BY min_points DESC",
-                (rs, i) -> new RankRow(rs.getString(1), rs.getInt(2)));
-    }
-
     public Set<Long> likedReviews(Collection<Long> reviewIds, long userId) {
         if (reviewIds.isEmpty()) {
             return Set.of();
         }
         return new HashSet<>(named.query("""
-                SELECT review_id FROM review_likes WHERE review_id IN (:ids) AND user_id = :user""",
+                SELECT review_id FROM interactions WHERE review_id IN (:ids) AND user_id = :user AND kind = 'LIKE'""",
                 new MapSqlParameterSource("ids", reviewIds).addValue("user", userId), (rs, i) -> rs.getLong(1)));
     }
 
@@ -298,10 +292,18 @@ public class MapRepository {
     }
 
     public Optional<ReviewTarget> reviewTarget(long reviewId) {
+        return reviewTarget(reviewId, false);
+    }
+
+    /**
+     * {@link #reviewTarget(long)}; with {@code lock} the review row stays locked ({@code FOR UPDATE}) until the
+     * transaction ends, so likes of one review run one after another (the like count is recounted from the LIKE rows).
+     */
+    public Optional<ReviewTarget> reviewTarget(long reviewId, boolean lock) {
         return jdbc.query("""
                 SELECT r.id, r.author_id, r.status, r.place_id, p.status
-                FROM reviews r LEFT JOIN places p ON p.id = r.place_id WHERE r.id = ? AND %s"""
-                        .formatted(ActiveAuthors.of("r")),
+                FROM reviews r LEFT JOIN places p ON p.id = r.place_id WHERE r.id = ? AND %s%s"""
+                        .formatted(ActiveAuthors.of("r"), lock ? " FOR UPDATE OF r" : ""),
                 (rs, i) -> new ReviewTarget(rs.getLong(1), rs.getLong(2), rs.getString(3), (Long) rs.getObject(4),
                         rs.getString(5)),
                 reviewId).stream().findFirst();
@@ -309,14 +311,17 @@ public class MapRepository {
 
     public int setReviewLike(long reviewId, long userId, boolean on, Instant now) {
         if (on) {
-            jdbc.update("INSERT IGNORE INTO review_likes (review_id, user_id, created_at) VALUES (?, ?, ?)",
-                    reviewId, userId, Timestamp.from(now));
+            jdbc.update("""
+                    INSERT IGNORE INTO interactions (review_id, user_id, kind, created_at)
+                    VALUES (?, ?, 'LIKE', ?)""", reviewId, userId, Timestamp.from(now));
         } else {
-            jdbc.update("DELETE FROM review_likes WHERE review_id = ? AND user_id = ?", reviewId, userId);
+            jdbc.update("DELETE FROM interactions WHERE review_id = ? AND user_id = ? AND kind = 'LIKE'",
+                    reviewId, userId);
         }
         // Recount instead of +1/-1 so the cached number can never drift
         jdbc.update("""
-                UPDATE reviews SET like_count = (SELECT COUNT(*) FROM review_likes WHERE review_id = ?),
+                UPDATE reviews SET like_count = (SELECT COUNT(*) FROM interactions
+                                                 WHERE review_id = ? AND kind = 'LIKE'),
                                    updated_at = updated_at
                 WHERE id = ?""", reviewId, reviewId);
         return count("SELECT like_count FROM reviews WHERE id = ?", reviewId);

@@ -47,7 +47,7 @@ class DeleteCommentTest extends CommentUseCaseSupport {
                 .andExpect(jsonPath("$.message").value(DELETED)));
 
         assertThat(commentExists(comment)).isFalse();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM comment_likes WHERE comment_id = ?", Integer.class, comment))
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE comment_id = ? AND kind = 'LIKE'", Integer.class, comment))
                 .isZero();
         assertThat(commentCount(blog)).isEqualTo(1);
         // Step 7: the refreshed comments
@@ -80,7 +80,7 @@ class DeleteCommentTest extends CommentUseCaseSupport {
         assertThat(row.get("content")).isEqualTo("");
         assertThat(row.get("removed_at")).isNotNull();
         assertThat(((Number) row.get("like_count")).intValue()).isZero();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM comment_likes WHERE comment_id = ?", Integer.class, comment))
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE comment_id = ? AND kind = 'LIKE'", Integer.class, comment))
                 .isZero();
         assertThat(commentExists(reply)).isTrue();
         assertThat(commentRow(reply).get("status")).isEqualTo("PUBLISHED");

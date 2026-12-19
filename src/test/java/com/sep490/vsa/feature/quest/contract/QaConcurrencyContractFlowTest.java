@@ -9,8 +9,8 @@ import java.time.LocalDate;
 import java.util.List;
 
 /**
- * 3.7 with the default 1500 ms rule: two devices, double taps, parallel exchanges. Every call of a run starts at the
- * same moment of the application clock.
+ * 3.7 with the default 1500 ms rule: two devices, double taps, parallel finishes near the monthly cap of quest points
+ * (K2). Every call of a run starts at the same moment of the application clock.
  */
 @TestPropertySource(properties = QaContractSupport.QA_DB)
 class QaConcurrencyContractFlowTest extends QaContractSupport {
@@ -81,9 +81,9 @@ class QaConcurrencyContractFlowTest extends QaContractSupport {
             s.assertThat(counted).as("round " + round + ": answers counted").isEqualTo(1);
             JsonNode t = today(m);
             s.assertThat(progress(t, "FLASH_REVIEW")).as("round " + round + ": FLASH progress").isEqualTo(1);
-            s.assertThat(count("SELECT COUNT(*) FROM phrase_answer_log WHERE user_id = ?", m))
+            s.assertThat(count("SELECT COUNT(answered_at) FROM interactions WHERE user_id = ? AND kind = 'CARD'", m))
                     .as("both answers logged").isEqualTo(2);
-            s.assertThat(count("SELECT COUNT(*) FROM user_phrase_marks WHERE user_id = ? AND is_learning", m))
+            s.assertThat(count("SELECT COUNT(*) FROM interactions WHERE user_id = ? AND kind = 'CARD' AND value = 0", m))
                     .as("both marks saved").isEqualTo(2);
             clock.advance(GAP);
         }
@@ -114,14 +114,14 @@ class QaConcurrencyContractFlowTest extends QaContractSupport {
             if (qc != null && qc.path("bonusJustCompleted").asBoolean()) {
                 bonus++;
             }
-            awarded += qc == null ? 0 : qc.path("coinsAwarded").asInt();
+            awarded += qc == null ? 0 : qc.path("pointsAwarded").asInt();
         }
         s.assertThat(bonus).as("bonus completed once").isEqualTo(1);
-        s.assertThat(awarded).as("FLASH 10 + TOPIC 10 + bonus 20, once").isEqualTo(40);
-        s.assertThat(coinsOf(m)).isEqualTo(50);
-        s.assertThat(count("SELECT COUNT(*) FROM coin_transactions WHERE user_id = ? AND reason = 'DAILY_QUEST'", m))
+        s.assertThat(awarded).as("FLASH 1 + TOPIC 1 + bonus 1, once").isEqualTo(3);
+        s.assertThat(pointsOf(m)).isEqualTo(4);
+        s.assertThat(count("SELECT COUNT(*) FROM point_transactions WHERE user_id = ? AND reason = 'QUEST_DONE'", m))
                 .isEqualTo(3);
-        s.assertThat(count("SELECT COUNT(*) FROM coin_transactions WHERE user_id = ? AND reason = 'DAILY_QUEST_ALL'", m))
+        s.assertThat(count("SELECT COUNT(*) FROM point_transactions WHERE user_id = ? AND reason = 'QUEST_DAY_DONE'", m))
                 .isEqualTo(1);
         s.assertThat(count("SELECT COUNT(*) FROM user_quest_days WHERE user_id = ?", m)).isEqualTo(1);
         s.assertAll();
@@ -145,42 +145,45 @@ class QaConcurrencyContractFlowTest extends QaContractSupport {
             }
         }
         s.assertThat(completed).as("PHRASE_OF_DAY completed once").isEqualTo(1);
-        s.assertThat(coinsOf(m)).isEqualTo(10);
-        s.assertThat(count("SELECT COUNT(*) FROM coin_transactions WHERE user_id = ?", m)).isEqualTo(1);
+        s.assertThat(pointsOf(m)).isEqualTo(1);
+        s.assertThat(count("SELECT COUNT(*) FROM point_transactions WHERE user_id = ?", m)).isEqualTo(1);
         s.assertAll();
     }
 
     @Test
-    void parallelExchangesNeverPassTheMonthCap() throws Exception {
+    void parallelFinishesNeverPassTheMonthCap() throws Exception {
         freshDay();
         long m = member();
-        seedCoins(m, 1000);
-        List<Reply> replies = parallel(() -> exchangeRaw(m, "4"), () -> exchangeRaw(m, "4"), () -> exchangeRaw(m, "4"),
-                () -> exchangeRaw(m, "4"));
-        SoftAssertions s = new SoftAssertions();
-        int ok = 0;
-        for (Reply r : replies) {
-            if (r.status() == 200) {
-                ok++;
-            } else {
-                s.assertThat(r.status()).as("refused; body " + r.body()).isEqualTo(400);
-                s.assertThat(r.body().path("data").path("points").asText())
-                        .isEqualTo("Tháng này bạn chỉ còn đổi được 2 điểm.");
-            }
+        List<Long> lib = payLibrary(5, m);
+        seedQuestPointsThisMonth(m, 8);
+        JsonNode pod = requireQuest(today(m), "PHRASE_OF_DAY");
+        listen(m, pod.path("phrase").path("id").asLong());          // +1: 9 of 10
+        for (int i = 0; i < 4; i++) {
+            answer(m, lib.get(i), true);
         }
-        s.assertThat(ok).as("two exchanges of 4 fit under 10").isEqualTo(2);
-        s.assertThat(pointsOf(m)).isEqualTo(8);
-        s.assertThat(coinsOf(m)).isEqualTo(600);
-        s.assertThat(count("SELECT COALESCE(SUM(delta), 0) FROM point_transactions WHERE user_id = ?", m)).isEqualTo(8);
+        clock.advance(GAP);
+        long last = lib.get(4);
+        List<Reply> replies = parallel(() -> flash(m, last, true), () -> flash(m, last, true),
+                () -> flash(m, last, true));
+        SoftAssertions s = new SoftAssertions();
+        int awarded = 0;
+        for (Reply r : replies) {
+            s.assertThat(r.status()).as("status; body " + r.body()).isEqualTo(200);
+            awarded += r.data() == null ? 0 : r.data().path("quests").path("pointsAwarded").asInt();
+        }
+        s.assertThat(awarded).as("only the 1 point left under the cap").isEqualTo(1);
+        s.assertThat(pointsOf(m)).isEqualTo(10);
+        s.assertThat(count("SELECT COALESCE(SUM(delta), 0) FROM point_transactions WHERE user_id = ?", m)).isEqualTo(10);
+        s.assertThat(today(m).path("questPoints").path("monthLeft").asInt()).isZero();
         s.assertAll();
     }
 
     /**
-     * Everything a Member can do at once (finishing the day, "Đổi", LISTEN again, opening the screens): no deadlock,
-     * every call answers, the balance follows the ledger.
+     * Everything a Member can do at once (finishing the day, LISTEN again, opening the screens and "Lịch sử điểm"): no
+     * deadlock, every call answers, users.points follows the point lines.
      */
     @Test
-    void everythingAtOnceNeitherDeadlocksNorLosesXu() throws Exception {
+    void everythingAtOnceNeitherDeadlocksNorLosesPoints() throws Exception {
         freshDay();
         SoftAssertions s = new SoftAssertions();
         long[] members = {member(), member(), member()};
@@ -191,29 +194,27 @@ class QaConcurrencyContractFlowTest extends QaContractSupport {
             for (int i = 0; i < 4; i++) {
                 answer(m, lib.get(i), true);
             }
-            seedCoins(m, 100);
             clock.advance(GAP);
-            List<Reply> replies = parallel(() -> flash(m, lib.get(4), true), () -> exchangeRaw(m, "2"),
-                    () -> listenRaw(m, p), () -> getAs(m, "/api/me/quests/today"), () -> getAs(m, "/api/me/coins"),
+            List<Reply> replies = parallel(() -> flash(m, lib.get(4), true), () -> listenRaw(m, p),
+                    () -> getAs(m, "/api/me/quests/today"), () -> getAs(m, "/api/me/points"),
                     () -> getAs(m, "/api/me/home"));
             for (Reply r : replies) {
                 s.assertThat(r.status()).as("member " + m + " status; body " + r.body()).isEqualTo(200);
             }
-            s.assertThat(coinsOf(m)).as("110 + 40 − 100").isEqualTo(50);
-            s.assertThat(pointsOf(m)).isEqualTo(2);
-            s.assertThat(count("SELECT COALESCE(SUM(delta), 0) FROM coin_transactions WHERE user_id = ?", m))
-                    .as("users.coins = ledger").isEqualTo(coinsOf(m));
+            s.assertThat(pointsOf(m)).as("listen 1 + FLASH 1 + TOPIC 1 + bonus 1").isEqualTo(4);
+            s.assertThat(count("SELECT COALESCE(SUM(delta), 0) FROM point_transactions WHERE user_id = ?", m))
+                    .as("users.points = lines").isEqualTo(pointsOf(m));
             s.assertThat(today(m).path("bonus").path("completed").asBoolean()).isTrue();
         }
         s.assertAll();
     }
 
     /**
-     * "Xóa tài khoản" while the last answers of the day are on their way: a DELETED account must end with 0 xu and
-     * no quest data (section 4; only ACTIVE Members have quests and xu, 1).
+     * "Xóa tài khoản" while the last answers of the day are on their way: a DELETED account must end with 0 points and
+     * no quest data (section 4; only ACTIVE Members have quests, 1).
      */
     @Test
-    void deletingTheAccountWhileFinishingTheDayLeavesNoXuNorQuestData() throws Exception {
+    void deletingTheAccountWhileFinishingTheDayLeavesNoPointsNorQuestData() throws Exception {
         freshDay();
         SoftAssertions s = new SoftAssertions();
         long[] members = new long[8];
@@ -234,37 +235,14 @@ class QaConcurrencyContractFlowTest extends QaContractSupport {
             }
             String status = jdbc.queryForObject("SELECT status FROM users WHERE id = ?", String.class, m);
             s.assertThat(status).isEqualTo("DELETED");
-            s.assertThat(coinsOf(m)).as("member " + m + " xu after deletion; replies " + replies).isZero();
+            s.assertThat(pointsOf(m)).as("member " + m + " points after deletion; replies " + replies).isZero();
             s.assertThat(count("SELECT COUNT(*) FROM user_daily_quests WHERE user_id = ?", m))
                     .as("member " + m + " quests after deletion").isZero();
             s.assertThat(count("SELECT COUNT(*) FROM user_quest_days WHERE user_id = ?", m))
                     .as("member " + m + " done days after deletion").isZero();
-            s.assertThat(count("SELECT COUNT(*) FROM phrase_answer_log WHERE user_id = ?", m))
+            s.assertThat(count("SELECT COUNT(answered_at) FROM interactions WHERE user_id = ? AND kind = 'CARD'", m))
                     .as("member " + m + " answer log after deletion").isZero();
         }
-        s.assertAll();
-    }
-
-    @Test
-    void parallelExchangesNeverPassTheBalance() throws Exception {
-        freshDay();
-        long m = member();
-        seedCoins(m, 150);
-        List<Reply> replies = parallel(() -> exchangeRaw(m, "2"), () -> exchangeRaw(m, "2"), () -> exchangeRaw(m, "2"));
-        SoftAssertions s = new SoftAssertions();
-        int ok = 0;
-        for (Reply r : replies) {
-            if (r.status() == 200) {
-                ok++;
-            } else {
-                s.assertThat(r.status()).as("refused; body " + r.body()).isEqualTo(400);
-                s.assertThat(r.body().path("data").path("points").asText())
-                        .isEqualTo("Bạn cần 100 xu để đổi 2 điểm, hiện có 50 xu.");
-            }
-        }
-        s.assertThat(ok).isEqualTo(1);
-        s.assertThat(coinsOf(m)).isEqualTo(50);
-        s.assertThat(pointsOf(m)).isEqualTo(2);
         s.assertAll();
     }
 }

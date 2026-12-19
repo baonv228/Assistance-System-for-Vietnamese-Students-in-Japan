@@ -10,7 +10,7 @@ import com.sep490.vsa.feature.blog.BlogDtos.Author;
 import com.sep490.vsa.feature.blog.BlogDtos.PlaceRef;
 import com.sep490.vsa.feature.blog.BlogDtos.TopicRef;
 import com.sep490.vsa.feature.blog.BlogFeedRepository;
-import com.sep490.vsa.feature.blog.FeaturedSnapshotService;
+import com.sep490.vsa.feature.blog.FeaturedPostService;
 import com.sep490.vsa.feature.guide.GuideProgressService;
 import com.sep490.vsa.feature.guide.GuideProgressService.State;
 import com.sep490.vsa.feature.home.HomeDtos.FeedPost;
@@ -35,7 +35,6 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InOrder;
 import org.mockito.invocation.InvocationOnMock;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -69,7 +68,6 @@ import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.RETURNS_DEFAULTS;
 import static org.mockito.Mockito.clearInvocations;
-import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.never;
@@ -89,7 +87,7 @@ import static org.mockito.Mockito.when;
  * query returns (already in ranking order: the ranking itself is SQL, covered by HomeFeedFlowTest; only LIMIT and
  * OFFSET are applied here), the scope counts and the guides of a stage. The tests check what the service sends to the
  * database (filters, parameters, clauses) and what it builds from the rows. {@link InterestService},
- * {@link BlogFeedRepository}, {@link GuideProgressService}, {@link FeaturedSnapshotService}, {@link PhraseOfDayService}
+ * {@link BlogFeedRepository}, {@link GuideProgressService}, {@link FeaturedPostService}, {@link PhraseOfDayService}
  * and {@link QuestService} are mocks; the clock is fixed at 20/11/2026 12:00 Japan time.
  */
 @TestClassOrder(ClassOrderer.DisplayName.class)
@@ -114,7 +112,7 @@ class HomeServiceFeedTest {
 
     private JdbcTemplate jdbc;
     private NamedParameterJdbcTemplate named;
-    private FeaturedSnapshotService featuredPosts;
+    private FeaturedPostService featuredPosts;
     private GuideProgressService guideProgress;
     private InterestService interestService;
     private PhraseOfDayService phraseOfDay;
@@ -135,7 +133,7 @@ class HomeServiceFeedTest {
     void setUp() {
         jdbc = mock(JdbcTemplate.class, this::jdbcAnswer);
         named = mock(NamedParameterJdbcTemplate.class, this::namedAnswer);
-        featuredPosts = mock(FeaturedSnapshotService.class);
+        featuredPosts = mock(FeaturedPostService.class);
         guideProgress = mock(GuideProgressService.class);
         interestService = mock(InterestService.class);
         phraseOfDay = mock(PhraseOfDayService.class);
@@ -171,10 +169,10 @@ class HomeServiceFeedTest {
             if (sql.contains("FROM guide_items")) {
                 return mapRows(mapper, guides);
             }
-            if (sql.contains("FROM guide_stages")) {
-                return mapRows(mapper, List.of(new Row().set("title", "Giai đoạn " + args[2])));
+            if (sql.contains("FROM catalog_items WHERE scope = 'GUIDE_STAGE'")) {
+                return mapRows(mapper, List.of(new Row().set("name", "Giai đoạn " + args[2])));
             }
-            return List.of();               // ranks, events, reviews: none
+            return List.of();               // events, reviews: none (the ranks are a code constant since K2)
         }
         return RETURNS_DEFAULTS.answer(invocation);
     }
@@ -1369,28 +1367,24 @@ class HomeServiceFeedTest {
         private final AppUserPrincipal member = new AppUserPrincipal(MEMBER_ID, "member10@example.org", "Minh Anh",
                 "USER", "/");
         private HomeService homeService;
-        private PhraseOfDayService phrases;
         private HomeController controller;
 
         @BeforeEach
         void setUpController() {
             homeService = mock(HomeService.class);
-            phrases = mock(PhraseOfDayService.class);
-            controller = new HomeController(homeService, mock(HomeReviewService.class), phrases);
+            controller = new HomeController(homeService, mock(HomeReviewService.class));
         }
 
         @Test
-        @DisplayName("UTC-080 /api/me/home giữ câu tiếng Nhật hôm nay trước rồi mới đọc Trang chủ")
-        void utc080_memberKeepsPhraseFirst() {
+        @DisplayName("UTC-080 /api/me/home trả Trang chủ của thành viên")
+        void utc080_memberHome() {
             MemberHome home = new MemberHome("Minh Anh", "ARR", AREA_ID, AREA_NAME, 120, "Người mới", null, null,
                     List.of(), List.of(), null, List.of(), List.of(), List.of(), List.of(), null);
             when(homeService.member(MEMBER_ID)).thenReturn(home);
 
             ApiResponse<MemberHome> response = controller.member(member);
 
-            InOrder order = inOrder(phrases, homeService);
-            order.verify(phrases).phraseOfToday();
-            order.verify(homeService).member(MEMBER_ID);
+            verify(homeService).member(MEMBER_ID);
             assertThat(response.success()).isTrue();
             assertThat(response.message()).isEqualTo("OK");
             assertThat(response.data()).isSameAs(home);
@@ -1406,7 +1400,6 @@ class HomeServiceFeedTest {
             ApiResponse<ForYouFeed> response = controller.forYou(member, "NEAR", 2, "ueno");
 
             verify(homeService).forYouPage(MEMBER_ID, "NEAR", 2, "ueno");
-            verifyNoInteractions(phrases);
             assertThat(response.success()).isTrue();
             assertThat(response.message()).isEqualTo("OK");
             assertThat(response.data()).isSameAs(feed);

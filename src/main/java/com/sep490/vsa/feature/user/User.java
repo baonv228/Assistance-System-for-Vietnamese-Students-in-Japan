@@ -11,10 +11,14 @@ import jakarta.persistence.Table;
 import org.hibernate.annotations.DynamicUpdate;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Maps the columns of table {@code users} needed so far. Columns that are not mapped
- * (area_id, stage, points…) keep their database defaults; map them when a feature needs them.
+ * (area_id, stage, points…) keep their database defaults; map them when a feature needs them. The chat notification
+ * choices ({@code chat_email_enabled}, {@code chat_push_enabled}, feature/chat/notify) and the accepted legal documents
+ * ({@code consents}, LegalService) are written with plain SQL and stay unmapped, so no flush of this entity touches them.
  * <p>
  * {@code @DynamicUpdate}: a flush writes only the columns that changed. Admins change role and status with plain SQL
  * (feature/admin); without it, a login that loaded the row before such a change (BCrypt takes a moment) would write
@@ -24,6 +28,10 @@ import java.time.Instant;
 @Table(name = "users")
 @DynamicUpdate
 public class User {
+
+    /** Sign-in providers: the values of PendingSocialSignup.provider() and of linkedProviders. */
+    public static final String GOOGLE = "GOOGLE";
+    public static final String FACEBOOK = "FACEBOOK";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -35,6 +43,14 @@ public class User {
     /** BCrypt hash. Null for accounts that only sign in with Google or Facebook. */
     @Column(name = "password_hash")
     private String passwordHash;
+
+    /** The linked Google account (its "sub"), at most one per user; unique (uq_users_google). */
+    @Column(name = "google_id")
+    private String googleId;
+
+    /** The linked Facebook account (its id), at most one per user; unique (uq_users_facebook). */
+    @Column(name = "facebook_id")
+    private String facebookId;
 
     @Column(name = "email_verified_at")
     private Instant emailVerifiedAt;
@@ -106,6 +122,9 @@ public class User {
         this.avatarUrl = null;
         this.areaId = null;
         this.stage = null;
+        // The Google/Facebook links go, so the person can sign up again with the same account
+        this.googleId = null;
+        this.facebookId = null;
         this.status = UserStatus.DELETED;
         this.deletedAt = now;
     }
@@ -119,6 +138,38 @@ public class User {
         user.emailVerifiedAt = verifiedAt;
         user.adultConfirmed = true;
         return user;
+    }
+
+    /**
+     * Links a Google or Facebook account (feature/auth SocialLoginService). One of each per user: a provider already
+     * linked keeps its first account, and the call changes nothing.
+     */
+    public void linkProvider(String provider, String providerUserId) {
+        switch (provider) {
+            case GOOGLE -> {
+                if (googleId == null) {
+                    googleId = providerUserId;
+                }
+            }
+            case FACEBOOK -> {
+                if (facebookId == null) {
+                    facebookId = providerUserId;
+                }
+            }
+            default -> throw new IllegalArgumentException("Unknown sign-in provider " + provider);
+        }
+    }
+
+    /** The linked sign-in providers, "GOOGLE" before "FACEBOOK" (the values of linkedProviders on "Tôi"). */
+    public List<String> linkedProviders() {
+        List<String> linked = new ArrayList<>(2);
+        if (googleId != null) {
+            linked.add(GOOGLE);
+        }
+        if (facebookId != null) {
+            linked.add(FACEBOOK);
+        }
+        return linked;
     }
 
     public boolean isLockedAt(Instant now) {
@@ -145,6 +196,14 @@ public class User {
 
     public String getPasswordHash() {
         return passwordHash;
+    }
+
+    public String getGoogleId() {
+        return googleId;
+    }
+
+    public String getFacebookId() {
+        return facebookId;
     }
 
     public Instant getEmailVerifiedAt() {

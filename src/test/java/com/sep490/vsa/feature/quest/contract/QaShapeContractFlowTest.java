@@ -67,6 +67,7 @@ class QaShapeContractFlowTest extends QaContractSupport {
             isInt(s, p + ".target", q.get("target"));
             isInt(s, p + ".progress", q.get("progress"));
             isInt(s, p + ".coins", q.get("coins"));
+            isInt(s, p + ".points", q.get("points"));
             isBool(s, p + ".completed", q.get("completed"));
             isNullValue(s, p + ".completedAt", q.get("completedAt"));
             exactKeys(s, p + ".action", q.get("action"), ACTION_KEYS);
@@ -74,7 +75,8 @@ class QaShapeContractFlowTest extends QaContractSupport {
                 isText(s, p + ".action." + f, q.path("action").get(f));
             }
             s.assertThat(q.path("progress").asInt()).as(p + ".progress").isZero();
-            s.assertThat(q.path("coins").asInt()).as(p + ".coins (will receive)").isEqualTo(10);
+            s.assertThat(q.path("coins").asInt()).as(p + ".coins (0 since K2)").isZero();
+            s.assertThat(q.path("points").asInt()).as(p + ".points (will receive)").isEqualTo(1);
             s.assertThat(q.path("completed").asBoolean()).as(p + ".completed").isFalse();
             Long rowId = jdbc.queryForObject(
                     "SELECT id FROM user_daily_quests WHERE user_id = ? AND quest_date = ? AND code = ?", Long.class,
@@ -127,21 +129,25 @@ class QaShapeContractFlowTest extends QaContractSupport {
         s.assertThat(phrase.path("romaji").asText()).isEqualTo(row.get("romaji"));
         s.assertThat(phrase.path("meaningVi").asText()).isEqualTo(row.get("meaning_vi"));
 
-        exactKeys(s, "bonus", t.get("bonus"), "coins", "completed");
+        exactKeys(s, "bonus", t.get("bonus"), "coins", "completed", "points");
         isInt(s, "bonus.coins", t.path("bonus").get("coins"));
         isBool(s, "bonus.completed", t.path("bonus").get("completed"));
-        s.assertThat(t.path("bonus").path("coins").asInt()).isEqualTo(20);
+        isInt(s, "bonus.points", t.path("bonus").get("points"));
+        s.assertThat(t.path("bonus").path("coins").asInt()).isZero();
+        s.assertThat(t.path("bonus").path("points").asInt()).as("will receive").isEqualTo(1);
         s.assertThat(t.path("bonus").path("completed").asBoolean()).isFalse();
 
-        exactKeys(s, "streak", t.get("streak"), "current", "best", "todayDone", "every", "milestoneCoins");
-        for (String f : new String[]{"current", "best", "every", "milestoneCoins"}) {
+        exactKeys(s, "streak", t.get("streak"), "current", "best", "todayDone", "every", "milestoneCoins",
+                "milestonePoints");
+        for (String f : new String[]{"current", "best", "every", "milestoneCoins", "milestonePoints"}) {
             isInt(s, "streak." + f, t.path("streak").get(f));
         }
         isBool(s, "streak.todayDone", t.path("streak").get("todayDone"));
         s.assertThat(t.path("streak").path("current").asInt()).isZero();
         s.assertThat(t.path("streak").path("best").asInt()).isZero();
         s.assertThat(t.path("streak").path("every").asInt()).isEqualTo(7);
-        s.assertThat(t.path("streak").path("milestoneCoins").asInt()).isEqualTo(50);
+        s.assertThat(t.path("streak").path("milestoneCoins").asInt()).isZero();
+        s.assertThat(t.path("streak").path("milestonePoints").asInt()).isEqualTo(3);
 
         JsonNode days = t.path("recentDays");
         s.assertThat(days.size()).as("recentDays has exactly 7").isEqualTo(7);
@@ -157,13 +163,19 @@ class QaShapeContractFlowTest extends QaContractSupport {
         isInt(s, "coinsToday", t.get("coinsToday"));
         isInt(s, "dailyCap", t.get("dailyCap"));
         s.assertThat(t.path("coinsToday").asInt()).isZero();
-        s.assertThat(t.path("dailyCap").asInt()).isEqualTo(50);
+        s.assertThat(t.path("dailyCap").asInt()).isZero();
+
+        questPointsShape(s, "questPoints", t.get("questPoints"));
+        s.assertThat(t.path("questPoints").path("thisMonth").asInt()).isZero();
+        s.assertThat(t.path("questPoints").path("monthCap").asInt()).isEqualTo(10);
+        s.assertThat(instant(t.path("questPoints").get("monthResetAt"))).as("questPoints.monthResetAt")
+                .isEqualTo(japanMidnight(day.withDayOfMonth(1).plusMonths(1)));
 
         JsonNode w = t.get("wallet");
         walletShape(s, "wallet", w);
         s.assertThat(w.path("coins").asInt()).isZero();
-        s.assertThat(w.path("rate").asInt()).isEqualTo(50);
-        s.assertThat(w.path("monthCap").asInt()).isEqualTo(10);
+        s.assertThat(w.path("rate").asInt()).isZero();
+        s.assertThat(w.path("monthCap").asInt()).isZero();
         s.assertThat(w.path("exchangedThisMonth").asInt()).isZero();
         s.assertThat(w.path("exchangeableNow").asInt()).isZero();
         s.assertThat(instant(w.get("monthResetAt"))).as("monthResetAt = 00:00 JST on the 1st of next month")
@@ -330,7 +342,9 @@ class QaShapeContractFlowTest extends QaContractSupport {
         isNullValue(s, "data.quests.streakMilestone", qc.get("streakMilestone"));
         s.assertThat(qc.path("coinsAwarded").asInt()).isZero();
         s.assertThat(qc.path("coinsToday").asInt()).isZero();
-        s.assertThat(qc.path("dailyCap").asInt()).isEqualTo(50);
+        s.assertThat(qc.path("dailyCap").asInt()).isZero();
+        s.assertThat(qc.path("pointsAwarded").asInt()).isZero();
+        s.assertThat(qc.path("bonusPoints").asInt()).isZero();
         s.assertThat(qc.path("streak").path("current").asInt()).isZero();
         s.assertThat(qc.path("streak").path("todayDone").asBoolean()).isFalse();
 
@@ -344,14 +358,15 @@ class QaShapeContractFlowTest extends QaContractSupport {
         questChangeShape(s, "completing.quests", done);
         s.assertThat(codes(done.path("justCompleted"))).containsExactlyInAnyOrder("FLASH_REVIEW", "TOPIC");
         for (JsonNode j : done.path("justCompleted")) {
-            s.assertThat(j.path("coins").asInt()).as("justCompleted coins").isEqualTo(10);
+            s.assertThat(j.path("coins").asInt()).as("justCompleted coins").isZero();
+            s.assertThat(j.path("points").asInt()).as("justCompleted points").isEqualTo(1);
         }
         s.assertThat(changed(done, "TOPIC").path("completed").asBoolean()).isTrue();
         s.assertThat(changed(done, "TOPIC").path("progress").asInt()).isEqualTo(5);
         s.assertThat(changed(done, "TOPIC").path("target").asInt()).isEqualTo(5);
-        s.assertThat(done.path("coinsAwarded").asInt()).isEqualTo(20);
-        s.assertThat(done.path("coinsToday").asInt()).isEqualTo(20);
-        s.assertThat(done.path("wallet").path("coins").asInt()).isEqualTo(20);
+        s.assertThat(done.path("pointsAwarded").asInt()).isEqualTo(2);
+        s.assertThat(done.path("questPoints").path("thisMonth").asInt()).isEqualTo(2);
+        s.assertThat(done.path("wallet").path("points").asInt()).isEqualTo(2);
         s.assertAll();
     }
 
@@ -378,101 +393,63 @@ class QaShapeContractFlowTest extends QaContractSupport {
         s.assertThat(j.path("id").asLong()).isEqualTo(pod.path("id").asLong());
         s.assertThat(j.path("code").asText()).isEqualTo("PHRASE_OF_DAY");
         s.assertThat(j.path("title").asText()).isEqualTo("Nghe câu tiếng Nhật hôm nay");
-        s.assertThat(j.path("coins").asInt()).isEqualTo(10);
-        s.assertThat(qc.path("coinsAwarded").asInt()).isEqualTo(10);
-        s.assertThat(qc.path("coinsToday").asInt()).isEqualTo(10);
-        s.assertThat(qc.path("wallet").path("coins").asInt()).isEqualTo(10);
+        s.assertThat(j.path("points").asInt()).isEqualTo(1);
+        s.assertThat(qc.path("pointsAwarded").asInt()).isEqualTo(1);
+        s.assertThat(qc.path("questPoints").path("thisMonth").asInt()).isEqualTo(1);
+        s.assertThat(qc.path("wallet").path("points").asInt()).isEqualTo(1);
         s.assertThat(qc.path("wallet").path("exchangeableNow").asInt()).isZero();
         s.assertAll();
     }
 
     /**
-     * 5.4 / 5.5 / 5.7: the contract's own example (350 xu, 98 points, 2 points exchanged this month, then "Đổi" 3)
-     * and the history lines it makes.
+     * 5.7 "Lịch sử điểm": a line of points bought with xu before K2 (COIN_EXCHANGE, ref COIN) keeps only its label,
+     * a completed quest (QUEST_DONE, ref QUEST) carries the quest's title and leads to /quests. ("Đổi" and the xu
+     * history of 5.4 / 5.5 are gone with K2: 404.)
      */
     @Test
-    void exchangeAndHistoriesHaveTheContractShape() throws Exception {
+    void pointHistoryHasTheContractShape() throws Exception {
         LocalDate day = freshDay();
         long m = member();
-        seedCoins(m, 450);
-        jdbc.update("UPDATE users SET points = 96 WHERE id = ?", m);
-        clock.advance(GAP);
-        ok(exchangeRaw(m, "2"));
-        clock.advance(GAP);
+        payLibrary(5, m);
+        JsonNode pod = requireQuest(today(m), "PHRASE_OF_DAY");
+        jdbc.update("""
+                INSERT INTO point_transactions (user_id, delta, reason, ref_type, ref_id, created_at)
+                VALUES (?, 3, 'COIN_EXCHANGE', 'COIN', 987654321, ?)""", m,
+                java.sql.Timestamp.from(clock.instant().minusSeconds(60)));
+        jdbc.update("""
+                INSERT INTO point_transactions (user_id, delta, reason, ref_type, ref_id, created_at)
+                VALUES (?, 1, 'QUEST_DONE', 'QUEST', ?, ?)""", m, pod.path("id").asLong(),
+                java.sql.Timestamp.from(clock.instant().minusSeconds(30)));
+        jdbc.update("UPDATE users SET points = 4 WHERE id = ?", m);
 
-        JsonNode res = json(exchangeRaw(m, "3"));
+        JsonNode points = ok(getAs(m, "/api/me/points"));
         SoftAssertions s = new SoftAssertions();
-        exactKeys(s, "response", res, "success", "message", "data", "timestamp");
-        s.assertThat(res.path("success").asBoolean()).isTrue();
-        s.assertThat(res.path("message").asText()).isEqualTo("Đã đổi 150 xu lấy 3 điểm.");
-        JsonNode d = res.get("data");
-        exactKeys(s, "data", d, "pointsAdded", "coinsSpent", "rankBefore", "rankAfter", "wallet");
-        isInt(s, "pointsAdded", d.get("pointsAdded"));
-        isInt(s, "coinsSpent", d.get("coinsSpent"));
-        isText(s, "rankBefore", d.get("rankBefore"));
-        isText(s, "rankAfter", d.get("rankAfter"));
-        s.assertThat(d.path("pointsAdded").asInt()).isEqualTo(3);
-        s.assertThat(d.path("coinsSpent").asInt()).isEqualTo(150);
-        s.assertThat(d.path("rankBefore").asText()).isEqualTo("Người mới");
-        s.assertThat(d.path("rankAfter").asText()).isEqualTo("Người chỉ đường");
-        JsonNode w = d.get("wallet");
-        walletShape(s, "data.wallet", w);
-        s.assertThat(w.path("coins").asInt()).isEqualTo(200);
-        s.assertThat(w.path("rate").asInt()).isEqualTo(50);
-        s.assertThat(w.path("monthCap").asInt()).isEqualTo(10);
-        s.assertThat(w.path("exchangedThisMonth").asInt()).isEqualTo(5);
-        s.assertThat(w.path("exchangeableNow").asInt()).isEqualTo(4);
-        s.assertThat(instant(w.get("monthResetAt"))).isEqualTo(japanMidnight(day.withDayOfMonth(1).plusMonths(1)));
-        s.assertThat(w.path("points").asInt()).isEqualTo(101);
-        s.assertThat(w.path("rankName").asText()).isEqualTo("Người chỉ đường");
-
-        // 5.5
-        JsonNode coins = ok(getAs(m, "/api/me/coins?page=0"));
-        exactKeys(s, "coins", coins, "items", "page", "size", "total", "wallet");
-        isInt(s, "coins.page", coins.get("page"));
-        isInt(s, "coins.size", coins.get("size"));
-        isInt(s, "coins.total", coins.get("total"));
-        s.assertThat(coins.path("page").asInt()).isZero();
-        s.assertThat(coins.path("size").asInt()).isEqualTo(20);
-        s.assertThat(coins.path("total").asInt()).isEqualTo(3);
-        walletShape(s, "coins.wallet", coins.get("wallet"));
-        s.assertThat(coins.path("wallet")).isEqualTo(w);
+        exactKeys(s, "points", points, "items", "page", "size", "total", "points");
+        s.assertThat(points.path("total").asInt()).isEqualTo(2);
+        s.assertThat(points.path("points").asInt()).isEqualTo(4);
         int i = 0;
-        for (JsonNode line : coins.path("items")) {
-            String p = "coins.items[" + i++ + "]";
-            exactKeys(s, p, line, COIN_LINE_KEYS);
+        for (JsonNode line : points.path("items")) {
+            String p = "points.items[" + i++ + "]";
+            exactKeys(s, p, line, POINT_LINE_KEYS);
             isInt(s, p + ".id", line.get("id"));
             isInt(s, p + ".delta", line.get("delta"));
             isText(s, p + ".reason", line.get("reason"));
             isText(s, p + ".reasonLabel", line.get("reasonLabel"));
-            isText(s, p + ".title", line.get("title"));
             isInstant(s, p + ".createdAt", line.get("createdAt"));
         }
-        JsonNode newest = coins.path("items").path(0);
-        s.assertThat(newest.path("delta").asInt()).isEqualTo(-150);
-        s.assertThat(newest.path("reason").asText()).isEqualTo("EXCHANGE");
-        s.assertThat(newest.path("reasonLabel").asText()).isEqualTo("Đổi sang điểm cấp bậc");
-        s.assertThat(newest.path("title").asText()).isEqualTo("Đổi lấy 3 điểm");
-        s.assertThat(newest.path("link").asText()).isEqualTo("/profile#points");
-        s.assertThat(instant(newest.get("createdAt"))).as("EXCHANGE line createdAt = time of the exchange")
-                .isEqualTo(clock.instant().truncatedTo(java.time.temporal.ChronoUnit.SECONDS));
-        s.assertThat(coins.path("items").path(1).path("title").asText()).isEqualTo("Đổi lấy 2 điểm");
-        s.assertThat(coins.path("items").path(1).path("delta").asInt()).isEqualTo(-100);
-
-        // 5.7
-        JsonNode points = ok(getAs(m, "/api/me/points"));
-        exactKeys(s, "points", points, "items", "page", "size", "total", "points");
-        JsonNode pl = points.path("items").path(0);
-        exactKeys(s, "points.items[0]", pl, COIN_LINE_KEYS);
-        isInt(s, "points.items[0].id", pl.get("id"));
-        s.assertThat(pl.path("delta").asInt()).isEqualTo(3);
-        s.assertThat(pl.path("reason").asText()).isEqualTo("COIN_EXCHANGE");
-        s.assertThat(pl.path("reasonLabel").asText()).isEqualTo("Đổi xu nhiệm vụ");
-        s.assertThat(pl.path("title").asText()).isEqualTo("Đổi 150 xu");
-        s.assertThat(pl.path("link").asText()).isEqualTo("/quests");
-        isInstant(s, "points.items[0].createdAt", pl.get("createdAt"));
-        s.assertThat(points.path("items").path(1).path("title").asText()).isEqualTo("Đổi 100 xu");
-        s.assertThat(points.path("points").asInt()).isEqualTo(101);
+        JsonNode quest = points.path("items").path(0);
+        s.assertThat(quest.path("reason").asText()).isEqualTo("QUEST_DONE");
+        s.assertThat(quest.path("delta").asInt()).isEqualTo(1);
+        s.assertThat(quest.path("reasonLabel").asText()).isEqualTo("Nhiệm vụ hằng ngày");
+        s.assertThat(quest.path("title").asText()).isEqualTo(pod.path("title").asText());
+        s.assertThat(quest.path("link").asText()).isEqualTo("/quests");
+        JsonNode exchange = points.path("items").path(1);
+        s.assertThat(exchange.path("reason").asText()).isEqualTo("COIN_EXCHANGE");
+        s.assertThat(exchange.path("delta").asInt()).isEqualTo(3);
+        s.assertThat(exchange.path("reasonLabel").asText()).isEqualTo("Đổi xu nhiệm vụ");
+        isNullValue(s, "exchange.title", exchange.get("title"));
+        isNullValue(s, "exchange.link", exchange.get("link"));
+        s.assertThat(day).isEqualTo(japanToday());
         s.assertAll();
     }
 
@@ -482,7 +459,6 @@ class QaShapeContractFlowTest extends QaContractSupport {
         freshDay();
         long m = member();
         payLibrary(5, m);
-        seedCoins(m, 340);
 
         long guestPhrase = homePhraseId();
         JsonNode home = ok(getAs(m, "/api/me/home"));
@@ -502,9 +478,11 @@ class QaShapeContractFlowTest extends QaContractSupport {
         s.assertThat(hq.path("streak").asInt()).isZero();
         s.assertThat(hq.path("todayDone").asBoolean()).isFalse();
         s.assertThat(hq.path("coinsToday").asInt()).isZero();
-        s.assertThat(hq.path("dailyCap").asInt()).isEqualTo(50);
-        s.assertThat(hq.path("coins").asInt()).isEqualTo(340);
-        s.assertThat(hq.path("exchangeableNow").asInt()).isEqualTo(6);
+        s.assertThat(hq.path("dailyCap").asInt()).isZero();
+        s.assertThat(hq.path("coins").asInt()).isZero();
+        s.assertThat(hq.path("exchangeableNow").asInt()).isZero();
+        questPointsShape(s, "home.quests.questPoints", hq.get("questPoints"));
+        s.assertThat(hq.path("questPoints").path("monthCap").asInt()).isEqualTo(10);
 
         JsonNode phrase = home.get("phrase");
         exactKeys(s, "home.phrase", phrase, "id", "japanese", "romaji", "meaningVi", "categoryId", "categoryName",
@@ -527,7 +505,7 @@ class QaShapeContractFlowTest extends QaContractSupport {
 
         JsonNode profile = ok(getAs(m, "/api/me/profile"));
         isInt(s, "profile.coins", profile.get("coins"));
-        s.assertThat(profile.path("coins").asInt()).isEqualTo(340);
+        s.assertThat(profile.path("coins").asInt()).as("profile.coins kept, 0 since K2").isZero();
         s.assertThat(t.path("wallet").path("points").asInt()).as("wallet.points = profile.points")
                 .isEqualTo(profile.path("points").asInt());
         s.assertAll();

@@ -4,6 +4,7 @@ import com.sep490.vsa.common.exception.ApiException;
 import com.sep490.vsa.common.security.AppUserPrincipal;
 import com.sep490.vsa.common.settings.SystemSettings;
 import com.sep490.vsa.common.text.VietnameseText;
+import com.sep490.vsa.feature.admin.ActivityLogService;
 import com.sep490.vsa.feature.area.AreaService;
 import com.sep490.vsa.feature.media.MediaService;
 import com.sep490.vsa.feature.media.MediaService.Prepared;
@@ -44,6 +45,8 @@ import java.util.stream.Stream;
  *   <li>New accounts: at most {@code pins_per_day} (2) pins a day.</li>
  *   <li>The pin is a place with source USER and status PENDING: only its author sees it until a Moderator approves
  *       it (+15 then). Its first review is stored like any review (+10 when published).</li>
+ *   <li>The pin's history starts with a PIN_CREATED row in {@code activity_logs} (and PIN_APPROVED via AUTO when the
+ *       Moderators' rule puts it on the map at once), the first lines of its "Lịch sử" tab.</li>
  * </ul>
  */
 @Service
@@ -63,11 +66,13 @@ public class PinService {
     private final Clock clock;
     private final PointService points;
     private final AreaService areas;
+    private final ActivityLogService activityLog;
 
     public PinService(ReviewRepository repository, ReviewService reviews, MediaService media, ContentFilter filter,
                       SystemSettings settings, PlatformTransactionManager transactionManager, Clock clock,
-                      PointService points, AreaService areas) {
+                      PointService points, AreaService areas, ActivityLogService activityLog) {
         this.areas = areas;
+        this.activityLog = activityLog;
         this.points = points;
         this.repository = repository;
         this.reviews = reviews;
@@ -194,6 +199,12 @@ public class PinService {
 
         long placeId = repository.insertPin(userId, nameVi, nameJa, nameEn, r.categoryId(), address, r.lat(), r.lng(),
                 areaId, now);
+        Map<String, Object> created = new LinkedHashMap<>();
+        created.put("source", "USER");
+        created.put("nameVi", nameVi);
+        created.put("categoryId", r.categoryId());
+        activityLog.recordPlaceEvent(userId, "PIN_CREATED", placeId, null, created,
+                Map.of("source", "USER", "via", "PIN"), "Cắm ghim “" + nameVi + "”", now);
         boolean withMedia = !files.isEmpty();
         long reviewId = repository.insert(userId, placeId, r.rating(), content, withMedia ? "PROCESSING" : "PUBLISHED",
                 now);
@@ -206,7 +217,10 @@ public class PinService {
         // then one still looks. The usage row locked above keeps two pins sent together from both passing the day's cap
         boolean approved = !Boolean.TRUE.equals(r.confirmDuplicate()) && autoApproves(userId, today);
         if (approved) {
-            repository.approveOwnPin(placeId, userId, now);
+            repository.approveOwnPin(placeId, now);
+            activityLog.recordPlaceEvent(userId, "PIN_APPROVED", placeId, Map.of("status", "PENDING"),
+                    Map.of("status", "ACTIVE", "via", "AUTO"), Map.of("via", "AUTO"),
+                    "Ghim “" + nameVi + "” được duyệt tự động", now);
             points.add(userId, PointService.PIN_APPROVED, "PIN_APPROVED", "PLACE", placeId);
         }
         reviews.afterSave(userId, reviewId, withMedia);

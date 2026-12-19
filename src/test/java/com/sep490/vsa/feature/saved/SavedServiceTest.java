@@ -381,7 +381,7 @@ class SavedServiceTest {
             when(rs.getString(6)).thenReturn("Arakawa, Tokyo");
             when(rs.getBoolean(7)).thenReturn(true);
             when(rs.getTimestamp(8)).thenReturn(Timestamp.from(ago(5)));
-            answer("FROM saved_places", new Object[] {MEMBER_ID}, rs);
+            answer("FROM interactions sp", new Object[] {MEMBER_ID}, rs);
 
             List<SavedPlace> places = store.places(MEMBER_ID);
 
@@ -391,7 +391,7 @@ class SavedServiceTest {
                     .contains("CASE WHEN p.status = 'MERGED' THEN p.merged_into_id ELSE p.id END")
                     .contains("shown.status = 'ACTIVE'")
                     .contains("GROUP BY shown.id")
-                    .contains("MAX(sp.saved_at)")
+                    .contains("MAX(sp.created_at) AS saved_at").contains("sp.kind = 'SAVE'")
                     .contains("ORDER BY saved_at DESC");
         }
 
@@ -410,7 +410,7 @@ class SavedServiceTest {
             when(rs.getBoolean(9)).thenReturn(true);
             when(rs.getTimestamp(10)).thenReturn(Timestamp.from(NOW.minus(Duration.ofDays(3))));
             when(rs.getTimestamp(11)).thenReturn(Timestamp.from(ago(1)));
-            answer("FROM saved_blogs", new Object[] {MEMBER_ID, "QA"}, rs);
+            answer("FROM interactions sb", new Object[] {MEMBER_ID, "QA"}, rs);
 
             List<SavedBlog> questions = store.blogs(MEMBER_ID, "QA");
 
@@ -436,7 +436,7 @@ class SavedServiceTest {
             when(rs.getString(4)).thenReturn("Mới đến");
             when(rs.getString(5)).thenReturn("Ngân hàng");
             when(rs.getTimestamp(6)).thenReturn(Timestamp.from(ago(4)));
-            answer("FROM saved_guides", new Object[] {MEMBER_ID}, rs);
+            answer("FROM interactions sg", new Object[] {MEMBER_ID}, rs);
 
             List<SavedGuide> guides = store.guides(MEMBER_ID);
 
@@ -444,7 +444,7 @@ class SavedServiceTest {
                     "Mang theo thẻ cư trú và con dấu.", "Mới đến", "Ngân hàng", ago(4)));
             assertThat(onlySql())
                     .contains("g.published = TRUE AND g.deleted_at IS NULL")
-                    .contains("COALESCE(t.title, s.title)")
+                    .contains("COALESCE(t.name, s.name)")
                     .contains("ORDER BY sg.created_at DESC");
         }
 
@@ -460,7 +460,7 @@ class SavedServiceTest {
             when(rs.getString(6)).thenReturn("Cửa hàng tiện lợi");
             when(rs.getString(7)).thenReturn("store");
             when(rs.getTimestamp(8)).thenReturn(Timestamp.from(ago(6)));
-            answer("FROM saved_phrases", new Object[] {MEMBER_ID}, rs);
+            answer("FROM interactions sv", new Object[] {MEMBER_ID}, rs);
 
             List<SavedPhrase> phrases = store.phrases(MEMBER_ID);
 
@@ -477,7 +477,7 @@ class SavedServiceTest {
             when(rs.getString(2)).thenReturn("Đổi bằng lái");
             when(rs.getString(3)).thenReturn(null);
             when(rs.getTimestamp(6)).thenReturn(null);
-            answer("FROM saved_guides", new Object[] {MEMBER_ID}, rs);
+            answer("FROM interactions sg", new Object[] {MEMBER_ID}, rs);
 
             SavedGuide guide = store.guides(MEMBER_ID).get(0);
 
@@ -490,9 +490,9 @@ class SavedServiceTest {
         void utc079_count_sumOfFourParts() {
             when(jdbc.queryForObject(contains("COUNT(DISTINCT shown.id)"), eq(Integer.class), eq(MEMBER_ID)))
                     .thenReturn(2);
-            when(jdbc.queryForObject(contains("FROM saved_blogs"), eq(Integer.class), eq(MEMBER_ID))).thenReturn(3);
-            when(jdbc.queryForObject(contains("FROM saved_guides"), eq(Integer.class), eq(MEMBER_ID))).thenReturn(1);
-            when(jdbc.queryForObject(contains("FROM saved_phrases"), eq(Integer.class), eq(MEMBER_ID))).thenReturn(4);
+            when(jdbc.queryForObject(contains("FROM interactions sb"), eq(Integer.class), eq(MEMBER_ID))).thenReturn(3);
+            when(jdbc.queryForObject(contains("FROM interactions sg"), eq(Integer.class), eq(MEMBER_ID))).thenReturn(1);
+            when(jdbc.queryForObject(contains("FROM interactions sv"), eq(Integer.class), eq(MEMBER_ID))).thenReturn(4);
 
             assertThat(store.count(MEMBER_ID)).isEqualTo(10);
         }

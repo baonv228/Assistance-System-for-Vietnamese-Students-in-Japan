@@ -17,10 +17,10 @@ import java.util.concurrent.TimeUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Section 1 ("chỉ thành viên đang hoạt động" have quests and xu) and section 4 ("Xóa tài khoản": coins 0, quests, done
+ * Section 1 ("chỉ thành viên đang hoạt động" have quests) and section 4 ("Xóa tài khoản": points 0, quests, done
  * days and the answer log deleted) when a Member's request is already past the sign-in checks while "Xóa tài khoản"
  * holds the users row: the request queues behind the deletion on that row (3.7: every write locks users first) and
- * must not bring quest data or xu back to the deleted account.
+ * must not bring quest data or quest points back to the deleted account.
  * <p>
  * The interleaving is made certain, not left to timing: the test holds the users row (as any other writer of that
  * row may), lets the deletion queue first, then the Member's request, then lets go.
@@ -84,7 +84,7 @@ class QaDeletionRaceContractFlowTest extends QaContractSupport {
             Future<Integer> deletion = pool.submit(() -> deleteAs(userId, "/api/me").andReturn().getResponse()
                     .getStatus());
             // "Xóa tài khoản" reaches its UPDATE of the users row and waits there (a thread dump shows it in
-            // ProfileService.deleteAccount at "UPDATE users SET points = 0, coins = 0 …"); then the Member's request
+            // ProfileService.deleteAccount at "UPDATE users SET points = 0, area_id = NULL …"); then the Member's request
             // passes its sign-in and Member checks and queues behind it.
             Thread.sleep(1500);
             assertThat(deletion.isDone()).as("the deletion waits for the users row").isFalse();
@@ -111,15 +111,15 @@ class QaDeletionRaceContractFlowTest extends QaContractSupport {
         s.assertThat(jdbc.queryForObject("SELECT status FROM users WHERE id = ?", String.class, userId))
                 .isEqualTo("DELETED");
         String seen = what + " answered " + o.requestStatus() + " " + o.requestBody();
-        s.assertThat(coinsOf(userId)).as("xu of the deleted account; " + seen).isZero();
+        s.assertThat(pointsOf(userId)).as("points of the deleted account; " + seen).isZero();
         s.assertThat(count("SELECT COUNT(*) FROM user_daily_quests WHERE user_id = ?", userId))
                 .as("quests of the deleted account; " + seen).isZero();
         s.assertThat(count("SELECT COUNT(*) FROM user_quest_days WHERE user_id = ?", userId))
                 .as("done days of the deleted account; " + seen).isZero();
-        s.assertThat(count("SELECT COUNT(*) FROM phrase_answer_log WHERE user_id = ?", userId))
+        s.assertThat(count("SELECT COUNT(answered_at) FROM interactions WHERE user_id = ? AND kind = 'CARD'", userId))
                 .as("answer log of the deleted account; " + seen).isZero();
-        s.assertThat(count("SELECT COUNT(*) FROM coin_transactions WHERE user_id = ?", userId))
-                .as("xu lines written for the deleted account; " + seen).isZero();
+        s.assertThat(count("SELECT COUNT(*) FROM point_transactions WHERE user_id = ? AND reason IN ('QUEST_DONE', 'QUEST_DAY_DONE', 'QUEST_STREAK')", userId))
+                .as("quest point lines written for the deleted account; " + seen).isZero();
         s.assertAll();
     }
 }

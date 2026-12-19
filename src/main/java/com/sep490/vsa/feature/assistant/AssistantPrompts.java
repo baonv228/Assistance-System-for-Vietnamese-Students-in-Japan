@@ -20,7 +20,7 @@ import java.util.stream.Stream;
  */
 final class AssistantPrompts {
 
-    /** Usage names counted in {@code api_usage} (one per request sent, answered or not). */
+    /** Usage names counted in {@code usage_counters} (one per request sent, answered or not). */
     static final String CHAT_USAGE = "GEMINI_ASSISTANT_CHAT";
     static final String DOCUMENT_USAGE = "GEMINI_ASSISTANT_DOCUMENT";
 

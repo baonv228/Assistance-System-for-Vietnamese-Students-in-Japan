@@ -337,7 +337,7 @@ public class AssistantService {
 
     /**
      * The answer a Member would get to this question as a new conversation, for the Moderators' "Thử hỏi": the same
-     * retrieval, model and checks, nothing stored or counted (the model's request is still counted in api_usage).
+     * retrieval, model and checks, nothing stored or counted (the model's request is still counted in usage_counters).
      */
     public Message preview(String question) {
         return preview(question, null);

@@ -91,8 +91,11 @@ class PinFlowTest {
                 String.class, placeId)).isEqualTo("USER/PENDING/Hana " + word);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM reviews WHERE place_id = ? AND status = 'PUBLISHED'",
                 Integer.class, placeId)).isEqualTo(1);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM place_history WHERE place_id = ? AND action = 'CREATED'",
-                Integer.class, placeId)).isEqualTo(1);
+        // The pin's first history line: a PIN_CREATED row of the member in activity_logs (block K5)
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM activity_logs WHERE target_type = 'PLACE' AND target_id = ? AND action = 'PIN_CREATED'
+                  AND history_detail IS NOT NULL AND actor_id = ? AND actor_role = 'USER'""",
+                Integer.class, placeId, author)).isEqualTo(1);
         assertThat(points(author)).isEqualTo(before + 10);
 
         // Only its author sees it; its first review cannot be deleted on its own
@@ -134,8 +137,9 @@ class PinFlowTest {
     @Test
     void newAccountsPinTwiceADay() throws Exception {
         long fresh = user(1);
-        jdbc.update("INSERT INTO user_daily_usage (user_id, usage_date, pins) VALUES (?, ?, 2) "
-                + "ON DUPLICATE KEY UPDATE pins = 2", fresh, java.sql.Date.valueOf(LocalDate.now(ZoneId.of("Asia/Tokyo"))));
+        jdbc.update("INSERT INTO usage_counters (usage_date, owner_key, user_id, counter, amount) "
+                + "VALUES (?, ?, ?, 'PINS', 2) ON DUPLICATE KEY UPDATE amount = 2",
+                java.sql.Date.valueOf(LocalDate.now(ZoneId.of("Asia/Tokyo"))), fresh, fresh);
         send(fresh, pin("Third " + word, false)).andExpect(status().isTooManyRequests());
     }
 
@@ -205,7 +209,9 @@ class PinFlowTest {
         assertThat(jdbc.queryForObject("SELECT status FROM places WHERE id = ?", String.class, placeId)).isEqualTo("ACTIVE");
         assertThat(jdbc.queryForObject("SELECT reviewed_by FROM places WHERE id = ?", Long.class, placeId)).isNull();
         assertThat(points(author)).isEqualTo(300 + 10 + 15);      // the first review and the approved pin
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM place_history WHERE place_id = ? AND action = 'APPROVED'",
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM activity_logs WHERE target_type = 'PLACE' AND target_id = ? AND action = 'PIN_APPROVED'
+                  AND JSON_UNQUOTE(JSON_EXTRACT(history_detail, '$.via')) = 'AUTO'""",
                 Integer.class, placeId)).isEqualTo(1);
         // Everyone sees it; not in the Moderator's queue
         mvc.perform(get("/api/map/places/" + placeId).session(session(user(30)))).andExpect(status().isOk())

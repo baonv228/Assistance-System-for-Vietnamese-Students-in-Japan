@@ -33,7 +33,10 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicReference;
@@ -45,15 +48,20 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 /**
- * Base of the "Nhiệm vụ hằng ngày" / "xu" flow tests: MySQL ({@code asvsj_quest_test}, made by Flyway on the first run),
+ * Base of the "Nhiệm vụ hằng ngày" flow tests (quest points since block K2): MySQL ({@code asvsj_quest_test}, made by Flyway on the first run),
  * MockMvc with sessions and the CSRF header, and an application clock the test sets and moves by hand
  * ({@link MovableClock}, shared by every thread).
  * <p>
  * Isolation: every test starts on a fresh, random Japan day far in the future ({@link #freshDay}), so rows left by
- * earlier runs (daily_phrases of a date, quests of a day) never meet it. Users, phrases and topics made through the
- * helpers are deleted afterwards (their quests, marks, xu and points go with them by cascade). {@link #isolateLibrary}
- * hides every other phrase for the test (soft delete, put back afterwards), so the library is exactly what the test
- * made. A subclass may point at its own database with {@code @TestPropertySource(properties = "spring.datasource.url=…")}.
+ * earlier runs (quests of a day) never meet it. Users, phrases and topics made through the helpers are deleted
+ * afterwards (their quests, marks and point lines go with them). {@link #isolateLibrary} hides every other
+ * phrase for the test (soft delete, put back afterwards), so the library is exactly what the test made.
+ * <p>
+ * "Câu tiếng Nhật hôm nay" (PhraseOfDayService) is computed from the PHRASE entries that existed at 00:00 Japan time
+ * of the day: rows inserted or soft-deleted with the real clock ({@code DEFAULT CURRENT_TIMESTAMP}, {@code NOW()},
+ * {@code Instant.now()}) count as "before 00:00" of every test day. A test that means "the editor adds or deletes an
+ * entry during the day" stamps the test clock with {@link #addedNow} / {@link #deletedNow}.
+ * A subclass may point at its own database with {@code @TestPropertySource(properties = "spring.datasource.url=…")}.
  */
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:mysql://localhost:3306/asvsj_quest_test?createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=utf8&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true",
@@ -99,7 +107,8 @@ public abstract class QuestTestSupport {
     private final List<Long> users = new ArrayList<>();
     private final List<Long> phrases = new ArrayList<>();
     private final List<String> topics = new ArrayList<>();
-    private final List<Long> hidden = new ArrayList<>();
+    /** Phrases hidden by {@link #isolateLibrary}, with the deleted_at they had (null or a time), put back afterwards. */
+    private final Map<Long, Timestamp> hidden = new LinkedHashMap<>();
     private Long writer;
     private List<String> keptRotating;
     private int keptRotatingPerDay;
@@ -131,8 +140,8 @@ public abstract class QuestTestSupport {
         questSettings.setRotating(keptRotating);
         questSettings.setRotatingPerDay(keptRotatingPerDay);
         if (!hidden.isEmpty()) {
-            for (long id : hidden) {
-                jdbc.update("UPDATE phrases SET deleted_at = NULL WHERE id = ?", id);
+            for (Map.Entry<Long, Timestamp> e : hidden.entrySet()) {
+                jdbc.update("UPDATE phrases SET deleted_at = ? WHERE id = ?", e.getValue(), e.getKey());
             }
             hidden.clear();
         }
@@ -141,8 +150,7 @@ public abstract class QuestTestSupport {
         }
         phrases.clear();
         for (String id : topics) {
-            jdbc.update("DELETE FROM phrase_topic_links WHERE topic_id = ?", id);
-            jdbc.update("DELETE FROM learning_topics WHERE id = ?", id);
+            deleteLearningTopic(id);
         }
         topics.clear();
         for (long id : users) {
@@ -195,8 +203,17 @@ public abstract class QuestTestSupport {
         jdbc.update("UPDATE users SET stage = ? WHERE id = ?", stage, userId);
     }
 
-    protected int coinsOf(long userId) {
-        return jdbc.queryForObject("SELECT coins FROM users WHERE id = ?", Integer.class, userId);
+    /** Rank points the Member received from the daily quests (QUEST_DONE, QUEST_DAY_DONE, QUEST_STREAK lines). */
+    protected int questPointsOf(long userId) {
+        return jdbc.queryForObject("""
+                SELECT COALESCE(SUM(delta), 0) FROM point_transactions
+                WHERE user_id = ? AND reason IN ('QUEST_DONE', 'QUEST_DAY_DONE', 'QUEST_STREAK')""", Integer.class, userId);
+    }
+
+    /** Number of the Member's point lines of one reason. */
+    protected int pointLines(long userId, String reason) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM point_transactions WHERE user_id = ? AND reason = ?",
+                Integer.class, userId, reason);
     }
 
     protected int pointsOf(long userId) {
@@ -213,12 +230,28 @@ public abstract class QuestTestSupport {
 
     // ---------------------------------------------------------------- library
 
-    /** A learning topic made for this test (id "qt" + random). */
+    /** A learning topic made for this test (code "qt" + random, a LEARNING_TOPIC row of catalog_items). */
     protected String topic(String name) {
         String id = "qt" + Long.toString(ThreadLocalRandom.current().nextLong(1L << 40), 36);
-        jdbc.update("INSERT INTO learning_topics (id, name, icon) VALUES (?, ?, 'label')", id, name);
+        jdbc.update("INSERT INTO catalog_items (scope, code, name, icon) VALUES ('LEARNING_TOPIC', ?, ?, 'label')",
+                id, name);
         topics.add(id);
         return id;
+    }
+
+    /** Links a phrase to the learning topic of this code. */
+    protected void linkTopic(long phraseId, String topicCode) {
+        jdbc.update("""
+                INSERT INTO content_links (phrase_id, topic_id)
+                SELECT ?, id FROM catalog_items WHERE scope = 'LEARNING_TOPIC' AND code = ?""", phraseId, topicCode);
+    }
+
+    /** The learning topic of this code goes, with its links (the phrases stay). */
+    protected void deleteLearningTopic(String topicCode) {
+        jdbc.update("""
+                DELETE l FROM content_links l JOIN catalog_items t ON t.id = l.topic_id
+                WHERE t.scope = 'LEARNING_TOPIC' AND t.code = ?""", topicCode);
+        jdbc.update("DELETE FROM catalog_items WHERE scope = 'LEARNING_TOPIC' AND code = ?", topicCode);
     }
 
     /** A phrase or word (kind PHRASE / VOCAB) of a place category (e.g. "konbini"), linked to these topics. */
@@ -229,7 +262,7 @@ public abstract class QuestTestSupport {
                 VALUES (?, ?, ?, 'tesuto', 'Câu thử', ?)""", categoryId, kind, japanese, writer());
         long id = jdbc.queryForObject("SELECT id FROM phrases WHERE japanese = ?", Long.class, japanese);
         for (String topicId : topicIds) {
-            jdbc.update("INSERT INTO phrase_topic_links (phrase_id, topic_id) VALUES (?, ?)", id, topicId);
+            linkTopic(id, topicId);
         }
         phrases.add(id);
         return id;
@@ -245,25 +278,58 @@ public abstract class QuestTestSupport {
     }
 
     /**
-     * Hides (soft-deletes) every phrase not made by this test until it ends, so the library is exactly the test's own.
-     * Call it before making the day's quests.
+     * Hides every phrase not made by this test that could count on a test day (not deleted, or deleted after now, e.g.
+     * by a killed run that soft-deleted with a far-future test clock) until the test ends, so the library, and the
+     * 00:00 set of the phrase of the day, are exactly the test's own. The real time it stamps is before every test day;
+     * the deleted_at each row had (null or a time) is put back afterwards. Call it before making the day's quests.
      */
     protected void isolateLibrary() {
-        List<Long> visible = jdbc.queryForList("SELECT id FROM phrases WHERE deleted_at IS NULL", Long.class);
-        for (long id : visible) {
-            if (!phrases.contains(id)) {
-                jdbc.update("UPDATE phrases SET deleted_at = ? WHERE id = ?", Timestamp.from(Instant.now()), id);
-                hidden.add(id);
+        Timestamp now = Timestamp.from(Instant.now());
+        Map<Long, Timestamp> countable = new LinkedHashMap<>();
+        jdbc.query("SELECT id, deleted_at FROM phrases WHERE deleted_at IS NULL OR deleted_at > ?",
+                rs -> {
+                    countable.put(rs.getLong(1), rs.getTimestamp(2));
+                }, now);
+        for (Map.Entry<Long, Timestamp> e : countable.entrySet()) {
+            if (!phrases.contains(e.getKey()) && !hidden.containsKey(e.getKey())) {
+                hidden.put(e.getKey(), e.getValue());
+                jdbc.update("UPDATE phrases SET deleted_at = ? WHERE id = ?", now, e.getKey());
             }
         }
     }
 
+    /**
+     * Stamps these phrases as added now by the test clock ("the editor adds them during the day"): they count for the
+     * phrase of the day from the next day on. Returns the ids.
+     */
+    protected <C extends Collection<Long>> C addedNow(C ids) {
+        for (long id : ids) {
+            jdbc.update("UPDATE phrases SET created_at = ? WHERE id = ?", Timestamp.from(clock.instant()), id);
+        }
+        return ids;
+    }
+
+    /** Soft-deletes a phrase now by the test clock ("during the day"): it stays the day's phrase until the day ends. */
+    protected void deletedNow(long id) {
+        jdbc.update("UPDATE phrases SET deleted_at = ? WHERE id = ?", Timestamp.from(clock.instant()), id);
+    }
+
     /** Sets a flash card mark directly: true = "Đã thuộc", false = "Chưa thuộc", null = none (no row). */
     protected void mark(long userId, long phraseId, Boolean learned) {
-        jdbc.update("DELETE FROM user_phrase_marks WHERE user_id = ? AND phrase_id = ?", userId, phraseId);
-        if (learned != null) {
-            jdbc.update("INSERT INTO user_phrase_marks (user_id, phrase_id, is_learned, is_learning) VALUES (?, ?, ?, ?)",
-                    userId, phraseId, learned, !learned);
+        // the card's row of interactions (V42) also holds its last answer (answered_at), which stays, as the
+        // answer log did when the old marks row was deleted
+        if (learned == null) {
+            jdbc.update("DELETE FROM interactions WHERE user_id = ? AND phrase_id = ? AND kind = 'CARD'"
+                    + " AND answered_at IS NULL", userId, phraseId);
+            jdbc.update("UPDATE interactions SET value = NULL WHERE user_id = ? AND phrase_id = ? AND kind = 'CARD'",
+                    userId, phraseId);
+        } else {
+            int value = learned ? 1 : 0;
+            jdbc.update("""
+                    INSERT INTO interactions (user_id, phrase_id, kind, value, updated_at)
+                    VALUES (?, ?, 'CARD', ?, CURRENT_TIMESTAMP)
+                    ON DUPLICATE KEY UPDATE value = ?, updated_at = CURRENT_TIMESTAMP""",
+                    userId, phraseId, value, value);
         }
     }
 
@@ -323,7 +389,7 @@ public abstract class QuestTestSupport {
         return result.andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
     }
 
-    /** Runs code in a read-write transaction (services with Propagation.MANDATORY, e.g. CoinLedger.add). */
+    /** Runs code in a read-write transaction (services with Propagation.MANDATORY, e.g. QuestPoints.pay). */
     protected <T> T inTransaction(java.util.function.Supplier<T> work) {
         return new TransactionTemplate(transactionManager).execute(status -> work.get());
     }

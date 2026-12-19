@@ -74,17 +74,18 @@ public class MyGuidesService {
     public MyGuides progress(long userId) {
         String stage = memberStage(userId);
         List<Guide> guides = jdbc.query("""
-                SELECT g.id, g.title, COALESCE(t.title, s.title) AS topic_name, g.stage_code, s.title AS stage_title
+                SELECT g.id, g.title, COALESCE(t.name, s.name) AS topic_name, g.stage_code, s.name AS stage_title
                 FROM guide_items g
-                LEFT JOIN guide_stages s ON s.code = g.stage_code
-                LEFT JOIN guide_topics t ON t.code = g.topic_code
+                LEFT JOIN catalog_items s ON s.scope = 'GUIDE_STAGE' AND s.code = g.stage_code
+                LEFT JOIN catalog_items t ON t.id = g.topic_id AND t.scope = 'GUIDE_TOPIC'
                 WHERE g.published = TRUE AND g.deleted_at IS NULL
                 ORDER BY g.sort_order, g.id""",
                 (rs, i) -> new Guide(rs.getLong("id"), rs.getString("title"), rs.getString("topic_name"),
                         rs.getString("stage_code"), rs.getString("stage_title")));
         Map<Long, State> states = progress.states(userId, guides.stream().map(Guide::id).toList());
 
-        List<StageProgress> stages = jdbc.query("SELECT code, title FROM guide_stages ORDER BY sort_order",
+        List<StageProgress> stages = jdbc.query(
+                        "SELECT code, name FROM catalog_items WHERE scope = 'GUIDE_STAGE' ORDER BY sort_order, code",
                         (rs, i) -> new Stage(rs.getString(1), rs.getString(2))).stream()
                 .map(s -> {
                     List<Guide> ofStage = guides.stream().filter(g -> s.code().equals(g.stageCode())).toList();

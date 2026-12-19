@@ -1,5 +1,6 @@
 package com.sep490.vsa.feature.place;
 
+import com.sep490.vsa.common.usage.UsageCounters;
 import com.sep490.vsa.feature.area.AreaService;
 import com.sep490.vsa.feature.place.PlaceDtos.PlaceOption;
 import org.springframework.dao.DuplicateKeyException;
@@ -12,7 +13,6 @@ import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -25,8 +25,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Plain SQL on {@code places}, {@code place_categories}, {@code category_osm_tags} and {@code api_usage} for the place
- * search and for saving OpenStreetMap places picked in a post. The Map feature may add its own entity for
+ * Plain SQL on {@code places}, {@code place_categories} (with its {@code osm_tags}) and the server counters of
+ * {@code usage_counters} for the place search and for saving OpenStreetMap places picked in a post. The Map feature may add its own entity for
  * {@code places}; this class only reads approved places and inserts OpenStreetMap places.
  */
 @Repository
@@ -170,18 +170,27 @@ public class PlaceRepository {
     public record Category(String id, String name) {
     }
 
-    /** ASVSJ category of each of these OSM tags ("shop=convenience") that has one (category_osm_tags). */
+    /**
+     * ASVSJ category of each of these OSM tags ("shop=convenience") that has one ({@code place_categories.osm_tags}).
+     * The tag column of the JSON list is pinned to utf8mb4_0900_ai_ci, as the old key column was (a JSON_TABLE column
+     * otherwise takes the connection's collation), so "SHOP=Bakery" still matches "shop=bakery". A tag listed by two
+     * categories (nothing forbids it across rows) belongs to the first in the categories' order.
+     */
     public Map<String, Category> categoriesOfTags(Collection<String> osmTags) {
         Map<String, Category> out = new HashMap<>();
         if (osmTags.isEmpty()) {
             return out;
         }
         named.query("""
-                SELECT t.osm_tag, c.id, c.name_vi FROM category_osm_tags t
-                JOIN place_categories c ON c.id = t.category_id WHERE t.osm_tag IN (:tags)""",
+                SELECT t.osm_tag, c.id, c.name_vi
+                FROM place_categories c,
+                     JSON_TABLE(c.osm_tags, '$[*]' COLUMNS (osm_tag VARCHAR(80) CHARACTER SET utf8mb4
+                                                            COLLATE utf8mb4_0900_ai_ci PATH '$')) t
+                WHERE t.osm_tag IN (:tags)
+                ORDER BY c.sort_order, c.id""",
                 Map.of("tags", osmTags),
                 rs -> {
-                    out.put(rs.getString(1), new Category(rs.getString(2), rs.getString(3)));
+                    out.putIfAbsent(rs.getString(1), new Category(rs.getString(2), rs.getString(3)));
                 });
         return out;
     }
@@ -239,22 +248,18 @@ public class PlaceRepository {
                     Long.class, place.osmId());
             return new Saved(existing, false);
         }
-        long id = key.getKey().longValue();
-        jdbc.update("""
-                INSERT INTO place_history (place_id, action, actor_id, detail)
-                VALUES (?, 'CREATED', ?, JSON_OBJECT('source', 'OSM', 'via', 'BLOG'))""", id, createdBy);
-        return new Saved(id, true);
+        // Its PLACE_CREATED row in activity_logs is written by PlaceService#save (the caller), block K5.
+        return new Saved(key.getKey().longValue(), true);
     }
 
     public record Saved(Long id, boolean created) {
     }
 
-    // ---------------------------------------------------------------- api_usage
+    // ---------------------------------------------------------------- requests to outside services
 
+    /** +1 to the server counter {@code service} of {@code day} in usage_counters (one upsert, no transaction). */
     public void addUsage(String service, LocalDate day) {
-        jdbc.update("""
-                INSERT INTO api_usage (service, usage_date, amount) VALUES (?, ?, 1)
-                ON DUPLICATE KEY UPDATE amount = amount + 1""", service, Date.valueOf(day));
+        UsageCounters.countServer(jdbc, day, service);
     }
 
     static String escapeLike(String text) {

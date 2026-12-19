@@ -5,6 +5,7 @@ import com.jayway.jsonpath.JsonPath;
 import com.sep490.vsa.common.exception.ApiException;
 import com.sep490.vsa.common.mail.EmailSender;
 import com.sep490.vsa.feature.media.MediaStorage;
+import com.sep490.vsa.feature.tag.TagTestSupport;
 import com.sep490.vsa.feature.user.UserRepository;
 import jakarta.servlet.http.Cookie;
 import org.aopalliance.intercept.MethodInterceptor;
@@ -113,13 +114,12 @@ class SignUpFlowTest {
     void cleanUp() {
         changedSettings.forEach((key, value) ->
                 jdbc.update("UPDATE system_settings SET setting_value = ? WHERE setting_key = ?", value, key));
-        jdbc.update("DELETE FROM email_verification_codes WHERE email LIKE ?", "%" + tag + "%");
+        jdbc.update("DELETE FROM user_tokens WHERE email LIKE ?", "%" + tag + "%");
         List<Long> ids = new ArrayList<>(jdbc.queryForList("SELECT id FROM users WHERE email LIKE ?", Long.class,
                 "%" + tag + "%"));
         ids.addAll(otherUsers);
         for (long id : ids) {
-            jdbc.update("DELETE FROM tag_requests WHERE user_id = ?", id);
-            jdbc.update("DELETE FROM user_tags WHERE user_id = ?", id);
+            TagTestSupport.deleteTagRows(jdbc, id);
             jdbc.update("DELETE FROM media WHERE owner_id = ?", id);
             jdbc.update("DELETE FROM users WHERE id = ?", id);
         }
@@ -184,7 +184,7 @@ class SignUpFlowTest {
                     Instant.now().minus(Duration.ofHours(2)));
         }
         sendCode(day + "@gmail.com", address(4)).andExpect(status().isOk());
-        jdbc.update("UPDATE email_verification_codes SET created_at = created_at - INTERVAL 1 HOUR WHERE email = ?",
+        jdbc.update("UPDATE user_tokens SET created_at = created_at - INTERVAL 1 HOUR WHERE email = ?",
                 day + "@gmail.com");
         sendCode("d.l" + tag + "+again@googlemail.com", address(4)).andExpect(status().isTooManyRequests())
                 .andExpect(jsonPath("$.message").value(
@@ -195,7 +195,7 @@ class SignUpFlowTest {
     @Test
     void theWholeSiteSendsAtMost300CodesIn24Hours() throws Exception {
         Instant now = Instant.now();
-        long already = jdbc.queryForObject("SELECT COUNT(*) FROM email_verification_codes WHERE created_at > ?",
+        long already = jdbc.queryForObject("SELECT COUNT(*) FROM user_tokens WHERE email IS NOT NULL AND created_at > ?",
                 Long.class, Timestamp.from(now.minus(Duration.ofDays(1))));
         assertThat(already).isLessThan(300);
         List<Object[]> rows = new ArrayList<>();
@@ -205,7 +205,7 @@ class SignUpFlowTest {
                     Timestamp.from(at.plus(Duration.ofMinutes(10))), Timestamp.from(at)});
         }
         jdbc.batchUpdate("""
-                INSERT INTO email_verification_codes (email, purpose, code_hash, expires_at, created_at)
+                INSERT INTO user_tokens (email, purpose, token_hash, expires_at, created_at)
                 VALUES (?, 'REGISTER', ?, ?, ?)""", rows);
 
         String email = "site" + tag + "@signup.test";
@@ -215,7 +215,7 @@ class SignUpFlowTest {
         verify(mail, never()).send(anyString(), anyString(), anyString());
         assertThat(codes(email)).isZero();
 
-        jdbc.update("DELETE FROM email_verification_codes WHERE email LIKE ?", "bulk-" + tag + "-%");
+        jdbc.update("DELETE FROM user_tokens WHERE email LIKE ?", "bulk-" + tag + "-%");
         sendCode(email, address(1)).andExpect(status().isOk());
     }
 
@@ -231,7 +231,7 @@ class SignUpFlowTest {
             String code = subject.substring(subject.length() - 6);
             // Another connection, on another thread, sees only committed rows
             String hash = CompletableFuture.supplyAsync(() -> jdbc.queryForObject(
-                    "SELECT code_hash FROM email_verification_codes WHERE email = ?", String.class, email))
+                    "SELECT token_hash FROM user_tokens WHERE email = ?", String.class, email))
                     .get(10, TimeUnit.SECONDS);
             seen.set("in transaction: " + inTransaction + ", committed row: "
                     + hash.equals(TokenHasher.sha256(email + ":" + code)));
@@ -325,7 +325,7 @@ class SignUpFlowTest {
             assertThat(errors).filteredOn(e -> e.getStatus() == HttpStatus.TOO_MANY_REQUESTS)
                     .extracting(ApiException::getMessage)
                     .containsOnly("Bạn đã nhập sai quá nhiều lần. Hãy bấm Gửi lại mã.").hasSize(5);
-            assertThat(jdbc.queryForObject("SELECT attempts FROM email_verification_codes WHERE email = ?",
+            assertThat(jdbc.queryForObject("SELECT attempts FROM user_tokens WHERE email = ?",
                     Integer.class, email)).isEqualTo(5);
             verifyCode(email, code).andExpect(status().isTooManyRequests());
         }
@@ -350,7 +350,7 @@ class SignUpFlowTest {
             assertThat(JsonPath.<String>read(refused.getContentAsString(StandardCharsets.UTF_8), "$.message"))
                     .isEqualTo("Email này đã được đăng ký. Hãy đăng nhập.");
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE email = ?", Long.class, email)).isEqualTo(1);
-            assertThat(jdbc.queryForObject("SELECT used_at IS NOT NULL FROM email_verification_codes WHERE email = ?",
+            assertThat(jdbc.queryForObject("SELECT used_at IS NOT NULL FROM user_tokens WHERE email = ?",
                     Boolean.class, email)).isTrue();
         }
         // Sent again later (a double click after the page moved on): the same answer
@@ -431,7 +431,7 @@ class SignUpFlowTest {
         }
         assertThat(jdbc.queryForList("SELECT display_name FROM users WHERE email = ?", String.class, email))
                 .containsExactly("Other Tab");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_auth_providers WHERE provider_user_id = ?",
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE google_id = ?",
                 Long.class, "g-race-" + tag)).isZero();
     }
 
@@ -538,7 +538,7 @@ class SignUpFlowTest {
         String text = lastMailTo(email).getArgument(2);
         assertThat(text).contains("Mã có hiệu lực trong 3 phút.");
         assertThat(jdbc.queryForObject("""
-                SELECT TIMESTAMPDIFF(SECOND, created_at, expires_at) FROM email_verification_codes WHERE email = ?""",
+                SELECT TIMESTAMPDIFF(SECOND, created_at, expires_at) FROM user_tokens WHERE email = ?""",
                 Long.class, email)).isBetween(179L, 181L);
         sendCode(email, address(1)).andExpect(status().isTooManyRequests())
                 .andExpect(jsonPath("$.message").value(matchesPattern("Vui lòng đợi (89|90|91) giây rồi gửi lại mã\\.")));
@@ -556,8 +556,67 @@ class SignUpFlowTest {
         verifyCode(other, codeSentTo(other)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.expiresInMinutes").value(5));
         assertThat(jdbc.queryForObject("""
-                SELECT TIMESTAMPDIFF(SECOND, verified_at, ticket_expires_at) FROM email_verification_codes
+                SELECT TIMESTAMPDIFF(SECOND, verified_at, ticket_expires_at) FROM user_tokens
                 WHERE email = ?""", Long.class, other)).isBetween(299L, 301L);
+    }
+
+    @Test
+    void resetLinksDoNotCountTowardTheSiteLimit() throws Exception {
+        // Block K3: the password reset links of accounts share user_tokens with the sign-up codes (rows without an
+        // email); the 300 codes a day of the whole site count codes only, as when they had a table of their own
+        Instant now = Instant.now();
+        long already = jdbc.queryForObject("SELECT COUNT(*) FROM user_tokens WHERE email IS NOT NULL AND created_at > ?",
+                Long.class, Timestamp.from(now.minus(Duration.ofDays(1))));
+        assertThat(already).isLessThan(299);
+        List<Object[]> rows = new ArrayList<>();
+        for (int i = 0; i < 299 - already; i++) {
+            Instant at = now.minus(Duration.ofHours(1));
+            rows.add(new Object[]{"bulk-" + tag + "-" + i + "@signup.test", "0".repeat(64),
+                    Timestamp.from(at.plus(Duration.ofMinutes(10))), Timestamp.from(at)});
+        }
+        jdbc.batchUpdate("""
+                INSERT INTO user_tokens (email, purpose, token_hash, expires_at, created_at)
+                VALUES (?, 'REGISTER', ?, ?, ?)""", rows);
+        long owner = user("links" + tag + "@signup.test");
+        for (int i = 0; i < 5; i++) {
+            jdbc.update("""
+                    INSERT INTO user_tokens (user_id, purpose, token_hash, expires_at, created_at)
+                    VALUES (?, 'RESET_PASSWORD', ?, ?, ?)""", owner, String.valueOf(i).repeat(64),
+                    Timestamp.from(now.plus(Duration.ofMinutes(30))), Timestamp.from(now.minus(Duration.ofMinutes(5))));
+        }
+
+        sendCode("site1" + tag + "@signup.test", address(1)).andExpect(status().isOk());
+        sendCode("site2" + tag + "@signup.test", address(2)).andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.message").value(
+                        "Hôm nay Senpai ơi đã gửi quá nhiều mã xác thực. Vui lòng thử lại sau vài giờ."));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_tokens WHERE user_id = ?", Long.class, owner))
+                .isEqualTo(5);
+    }
+
+    @Test
+    void signUpStoresTheThreeCurrentConsents() throws Exception {
+        String email = "consent" + tag + "@signup.test";
+        complete(ticket(email, address(1)), "Consent Test", PASSWORD).andExpect(status().isOk());
+        login(email, PASSWORD).andExpect(status().isOk());   // a later flush of the entity keeps the list
+
+        // users.consents (block K3): Terms, Privacy Policy, Community Rules in force, in that order, UTC seconds
+        List<Long> current = new ArrayList<>();
+        for (String type : List.of("TOS", "PRIVACY", "COMMUNITY")) {
+            current.add(jdbc.queryForObject("""
+                    SELECT id FROM legal_documents WHERE doc_type = ? AND effective_at <= UTC_TIMESTAMP()
+                    ORDER BY effective_at DESC LIMIT 1""", Long.class, type));
+        }
+        assertThat(jdbc.queryForList("""
+                SELECT j.document_id FROM users u, JSON_TABLE(u.consents, '$[*]'
+                       COLUMNS (n FOR ORDINALITY, document_id BIGINT PATH '$.documentId')) j
+                WHERE u.email = ? ORDER BY j.n""", Long.class, email)).isEqualTo(current);
+        List<String> times = jdbc.queryForList("""
+                SELECT j.accepted_at FROM users u, JSON_TABLE(u.consents, '$[*]'
+                       COLUMNS (accepted_at VARCHAR(40) PATH '$.acceptedAt')) j
+                WHERE u.email = ?""", String.class, email);
+        assertThat(times).hasSize(3).containsOnly(times.get(0));
+        assertThat(times.get(0)).matches("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z");
+        assertThat(Duration.between(Instant.parse(times.get(0)), Instant.now()).abs()).isLessThan(Duration.ofMinutes(5));
     }
 
     // ---------------------------------------------------------------- account deletion (S13)
@@ -571,7 +630,7 @@ class SignUpFlowTest {
 
         long kouhai = tagType("Kouhai");
         long mentor = tagType("Mentor");
-        jdbc.update("INSERT INTO user_tags (user_id, tag_type_id, granted_by) VALUES (?, ?, ?)", id, kouhai, id);
+        // the held Kouhai tag is its APPROVED request (V38), the Mentor request waits
         String pendingKey = "proofs/2026/10/" + UUID.randomUUID() + ".jpg";
         String approvedKey = "proofs/2026/10/" + UUID.randomUUID() + ".jpg";
         long pendingProof = proof(id, pendingKey);
@@ -587,21 +646,25 @@ class SignUpFlowTest {
         Map<String, Object> user = jdbc.queryForMap("SELECT status, points, email FROM users WHERE id = ?", id);
         assertThat(user).containsEntry("status", "DELETED").containsEntry("points", 0)
                 .containsEntry("email", "deleted-" + id + "@deleted.invalid");
-        assertThat(jdbc.queryForObject("SELECT revoked_at FROM user_tags WHERE user_id = ?", Timestamp.class, id))
-                .isNotNull();
         Map<String, Object> closed = jdbc.queryForMap(
                 "SELECT status, reject_reason, reviewed_at FROM tag_requests WHERE id = ?", pending);
         assertThat(closed).containsEntry("status", "REJECTED").containsEntry("reject_reason", "Tài khoản đã xóa");
         assertThat(closed.get("reviewed_at")).isNotNull();
-        assertThat(jdbc.queryForObject("SELECT status FROM tag_requests WHERE id = ?", String.class, approved))
-                .isEqualTo("APPROVED");
+        // the held tag is revoked: REVOKED with its time, nothing else of the row changed
+        Map<String, Object> revoked = jdbc.queryForMap(
+                "SELECT status, revoked_at, reject_reason, granted_by FROM tag_requests WHERE id = ?", approved);
+        assertThat(revoked).containsEntry("status", "REVOKED").containsEntry("reject_reason", null)
+                .containsEntry("granted_by", id);
+        assertThat(revoked.get("revoked_at")).isNotNull();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM tag_requests WHERE user_id = ? AND status = 'APPROVED'",
+                Long.class, id)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM media WHERE id IN (?, ?) AND deleted_at IS NOT NULL",
                 Long.class, pendingProof, approvedProof)).isEqualTo(2);
         assertThatThrownBy(() -> storage.get(pendingKey)).isInstanceOf(RuntimeException.class);
         assertThatThrownBy(() -> storage.get(approvedKey)).isInstanceOf(RuntimeException.class);
 
         // The email is free: the same person signs up again (the first code is older than the resend wait by now)
-        jdbc.update("UPDATE email_verification_codes SET created_at = created_at - INTERVAL 2 MINUTE WHERE email = ?",
+        jdbc.update("UPDATE user_tokens SET created_at = created_at - INTERVAL 2 MINUTE WHERE email = ?",
                 email);
         complete(ticket(email, address(2)), "Del Again", "matkhau456").andExpect(status().isOk());
         long again = jdbc.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
@@ -678,12 +741,12 @@ class SignUpFlowTest {
     }
 
     private long codes(String email) {
-        return jdbc.queryForObject("SELECT COUNT(*) FROM email_verification_codes WHERE email = ?", Long.class, email);
+        return jdbc.queryForObject("SELECT COUNT(*) FROM user_tokens WHERE email = ?", Long.class, email);
     }
 
     private void insertCode(String email, Instant createdAt) {
         jdbc.update("""
-                INSERT INTO email_verification_codes (email, purpose, code_hash, expires_at, created_at)
+                INSERT INTO user_tokens (email, purpose, token_hash, expires_at, created_at)
                 VALUES (?, 'REGISTER', ?, ?, ?)""", email, "0".repeat(64),
                 Timestamp.from(createdAt.plus(Duration.ofMinutes(10))), Timestamp.from(createdAt));
     }
@@ -714,12 +777,15 @@ class SignUpFlowTest {
     }
 
     private long tagRequest(long userId, long tagType, long proofMedia, String status) {
-        long proofType = jdbc.queryForObject("SELECT MIN(id) FROM tag_proof_types WHERE tag_type_id = ?", Long.class,
-                tagType);
+        long proofType = TagTestSupport.firstProofTypeId(jdbc, tagType);
+        // an APPROVED row is a held tag: reviewed and granted (here by the member itself)
+        boolean approved = "APPROVED".equals(status);
         jdbc.update("""
-                INSERT INTO tag_requests (user_id, tag_type_id, proof_type_id, proof_media_id, status, expires_at)
-                VALUES (?, ?, ?, ?, ?, ?)""", userId, tagType, proofType, proofMedia, status,
-                Timestamp.from(Instant.now().plus(Duration.ofDays(14))));
+                INSERT INTO tag_requests (user_id, tag_type_id, proof_type_id, proof_media_id, status, expires_at,
+                                          reviewed_by, reviewed_at, granted_by)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""", userId, tagType, proofType, proofMedia, status,
+                Timestamp.from(Instant.now().plus(Duration.ofDays(14))), approved ? userId : null,
+                approved ? Timestamp.from(Instant.now()) : null, approved ? userId : null);
         return jdbc.queryForObject("SELECT MAX(id) FROM tag_requests WHERE user_id = ?", Long.class, userId);
     }
 

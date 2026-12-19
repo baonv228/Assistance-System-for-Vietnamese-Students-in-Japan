@@ -118,6 +118,20 @@ spring.flyway.baseline-on-migrate=true
 # app.media.r2.import-from=uploads
 
 # ---------------------------------------------------------------------------------------------
+# Web Push VAPID key pair ("Tin nhắn" notifications on the browser; env VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY)
+# Base64url: public = 65-byte uncompressed P-256 point (87 characters), private = 32-byte scalar (43 characters).
+# - Own local database: any pair, generated once and kept (a new pair makes every subscribed browser subscribe again).
+#   Needed from the start: a fresh database has no web_push_keys row, and without a pair the app refuses to start.
+#   Generate one with Node (prints the two lines to paste here):
+#     node -e "const {generateKeyPairSync}=require('crypto');const j=generateKeyPairSync('ec',{namedCurve:'P-256'}).privateKey.export({format:'jwk'});const b=s=>Buffer.from(s,'base64url');console.log('app.push.vapid.public-key='+Buffer.concat([Buffer.from([4]),b(j.x),b(j.y)]).toString('base64url'));console.log('app.push.vapid.private-key='+j.d)"
+# - Shared server database: leave both unset while its old web_push_keys row exists (the pair is read from it), or
+#   set exactly the live pair the project owner gives you (never another one: pushes to the live subscriptions would
+#   fail). After the K1 contract step (docs/database/rut-gon-50-bang/contract/K1.sql) the live pair is required.
+# Never commit a real pair.
+# app.push.vapid.public-key=YOUR_PUBLIC_KEY
+# app.push.vapid.private-key=YOUR_PRIVATE_KEY
+
+# ---------------------------------------------------------------------------------------------
 # Places for "Địa điểm liên quan" (optional)
 # The search uses OpenStreetMap (free, no key, works from Vietnam): nothing to set up.
 # Without internet, set dev-fake=true to try the flow with a few made-up places;
@@ -135,8 +149,8 @@ spring.flyway.baseline-on-migrate=true
 # Development only: never set it on the server.
 # app.map.dev-location=35.7281,139.7707,Ga Nippori
 
-# "Nhiệm vụ hằng ngày": the test-only API /api/dev/quests/** and /api/dev/coins (reset today's quests, done days,
-# forced quests, xu) and sample flash card marks for user@gmail.com. Only when spring.datasource.url of THIS file points
+# "Nhiệm vụ hằng ngày": the test-only API /api/dev/quests/** (reset today's quests and, with ?clearMonth=true, the
+# month's quest points; done days; forced quests) and sample flash card marks for user@gmail.com. Only when spring.datasource.url of THIS file points
 # at a database on this machine (one host: localhost, 127.0.0.1 or [::1]; with Flyway on to make its tables): with the
 # shared server database (application.properties) it stays off whatever is set here (a WARN at start says so) and every
 # /api/dev/** path answers 404.

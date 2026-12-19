@@ -21,7 +21,7 @@ import java.util.Set;
 
 /**
  * SQL of the knowledge base: reads the sources exactly as their public pages show them (Cẩm nang: published and not
- * deleted, as {@code GuideService.detail}; FAQ: published, as {@code FaqService}, answers of faq_answers included;
+ * deleted, as {@code GuideService.detail}; FAQ: published, as {@code FaqService}, the answers kept in faq_sources included;
  * MANUAL documents: ACTIVE) and keeps kb_documents / kb_chunks. Vectors are stored as float32 little-endian.
  */
 @Repository
@@ -29,7 +29,7 @@ public class KnowledgeRepository {
 
     /** A guide the public pages show (alias g of guide_items). */
     private static final String GUIDE_SHOWN = "g.published = TRUE AND g.deleted_at IS NULL";
-    /** A FAQ entry the public pages show (alias f of faq_entries, joined to faq_topics as t). */
+    /** A FAQ entry the public pages show (alias f of faq_entries, joined to its FAQ_TOPIC row of catalog_items as t). */
     private static final String FAQ_SHOWN = "f.published = TRUE";
     /** A Moderator's document the assistant reads (alias d of kb_documents). */
     private static final String MANUAL_SHOWN = "d.source_type = 'MANUAL' AND d.status = 'ACTIVE'";
@@ -62,11 +62,11 @@ public class KnowledgeRepository {
                     .add(new Chunker.Task(rs.getString(2), rs.getString(3)));
         });
         return jdbc.query("""
-                SELECT g.id, g.title, g.summary, g.source_url, s.title AS stage_name,
-                       COALESCE(t.title, s.title) AS topic_name
+                SELECT g.id, g.title, g.summary, g.source_url, s.name AS stage_name,
+                       COALESCE(t.name, s.name) AS topic_name
                 FROM guide_items g
-                LEFT JOIN guide_stages s ON s.code = g.stage_code
-                LEFT JOIN guide_topics t ON t.code = g.topic_code
+                LEFT JOIN catalog_items s ON s.scope = 'GUIDE_STAGE' AND s.code = g.stage_code
+                LEFT JOIN catalog_items t ON t.id = g.topic_id AND t.scope = 'GUIDE_TOPIC'
                 WHERE %s ORDER BY g.id
                 """.formatted(visible), (rs, n) -> {
             long id = rs.getLong("id");
@@ -76,17 +76,18 @@ public class KnowledgeRepository {
         });
     }
 
-    /** Published FAQ entries with the answers of faq_answers (oldest first); id order. */
+    /** Published FAQ entries with the answers kept from best answers (USED faq_sources rows, oldest first); id order. */
     public List<Chunker.Faq> publishedFaqs() {
         Map<Long, List<String>> answers = new HashMap<>();
         jdbc.query("""
-                SELECT a.faq_id, a.content FROM faq_answers a JOIN faq_entries f ON f.id = a.faq_id
-                WHERE %s ORDER BY a.faq_id, a.id
+                SELECT s.faq_id, s.content FROM faq_sources s JOIN faq_entries f ON f.id = s.faq_id
+                WHERE %s AND s.status = 'USED' AND s.content IS NOT NULL ORDER BY s.faq_id, s.id
                 """.formatted(FAQ_SHOWN), rs -> {
             answers.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(rs.getString(2));
         });
         return jdbc.query("""
-                SELECT f.id, f.question, f.answer FROM faq_entries f JOIN faq_topics t ON t.code = f.topic_code
+                SELECT f.id, f.question, f.answer FROM faq_entries f
+                JOIN catalog_items t ON t.id = f.topic_id AND t.scope = 'FAQ_TOPIC'
                 WHERE %s ORDER BY f.id
                 """.formatted(FAQ_SHOWN), (rs, n) -> new Chunker.Faq(rs.getLong(1), rs.getString(2), rs.getString(3),
                 answers.getOrDefault(rs.getLong(1), List.of())));
@@ -114,7 +115,8 @@ public class KnowledgeRepository {
             args.addAll(guideIds);
         }
         if (!faqIds.isEmpty()) {
-            parts.add("SELECT 'FAQ' AS kind, f.id FROM faq_entries f JOIN faq_topics t ON t.code = f.topic_code"
+            parts.add("SELECT 'FAQ' AS kind, f.id FROM faq_entries f"
+                    + " JOIN catalog_items t ON t.id = f.topic_id AND t.scope = 'FAQ_TOPIC'"
                     + " WHERE f.id IN (" + marks(faqIds.size()) + ") AND " + FAQ_SHOWN);
             args.addAll(faqIds);
         }

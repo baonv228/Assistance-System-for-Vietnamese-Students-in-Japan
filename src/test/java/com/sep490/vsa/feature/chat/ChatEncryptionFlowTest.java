@@ -307,7 +307,7 @@ class ChatEncryptionFlowTest extends ChatTestBase {
     void anEncryptedMessageIsEditedWithANewEnvelope() throws Exception {
         Encrypted e = encrypted(user("An"), user("Bình"));
         long message = sendSealed(e, e.a(), "Hẹn 7 giờ", List.of());
-        String oldCiphertext = jdbc.queryForObject("SELECT ciphertext FROM chat_messages WHERE id = ?", String.class,
+        Map<String, Object> before = jdbc.queryForMap("SELECT ciphertext, iv, franking_tag FROM chat_messages WHERE id = ?",
                 message);
 
         call(put(API + "/" + e.conversation() + "/messages/" + message), e.a(), Map.of("content", "Hẹn 8 giờ"))
@@ -320,8 +320,17 @@ class ChatEncryptionFlowTest extends ChatTestBase {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.edited").value(true))
                 .andExpect(jsonPath("$.data.encrypted.ciphertext").value(edit.envelope().get("ciphertext")));
-        assertThat(jdbc.queryForObject("SELECT ciphertext FROM chat_message_edits WHERE message_id = ?", String.class,
-                message)).isEqualTo(oldCiphertext);
+        // the envelope before is the message's first earlier version, whole: ciphertext, iv and franking tag
+        assertThat(jdbc.queryForMap("""
+                SELECT JSON_UNQUOTE(JSON_EXTRACT(edits, '$[0].ciphertext')) AS ciphertext,
+                       JSON_UNQUOTE(JSON_EXTRACT(edits, '$[0].iv')) AS iv,
+                       JSON_UNQUOTE(JSON_EXTRACT(edits, '$[0].frankingTag')) AS franking_tag,
+                       JSON_TYPE(JSON_EXTRACT(edits, '$[0].content')) AS content,
+                       CAST(JSON_LENGTH(edits) AS CHAR) AS versions
+                FROM chat_messages WHERE id = ?""", message))
+                .containsEntry("ciphertext", before.get("ciphertext")).containsEntry("iv", before.get("iv"))
+                .containsEntry("franking_tag", before.get("franking_tag")).containsEntry("content", "NULL")
+                .containsEntry("versions", "1");
     }
 
     // ---------------------------------------------------------------- reports
@@ -359,16 +368,17 @@ class ChatEncryptionFlowTest extends ChatTestBase {
         proof.put("plaintext", b64(sealed.plaintext()));
         proof.put("frankingKey", b64(sealed.frankingKey()));
         call(post(reportUrl), e.b(), proof).andExpect(status().isOk());
+        // kept on the report itself (V38)
         Map<String, Object> evidence = jdbc.queryForMap("""
-                SELECT ev.plaintext, ev.message_id, r.reporter_id FROM chat_report_evidence ev
-                JOIN reports r ON r.id = ev.report_id WHERE ev.message_id = ?""", message);
+                SELECT r.evidence_plaintext AS plaintext, r.evidence_message_id AS message_id, r.reporter_id
+                FROM reports r WHERE r.evidence_message_id = ?""", message);
         assertThat(evidence.get("plaintext")).isEqualTo(new String(sealed.plaintext(), StandardCharsets.UTF_8));
         assertThat(((Number) evidence.get("reporter_id")).longValue()).isEqualTo(e.b());
         assertThat((String) evidence.get("plaintext")).contains(text);
 
         // Once only
         call(post(reportUrl), e.b(), proof).andExpect(status().isConflict());
-        assertThat(count("SELECT COUNT(*) FROM chat_report_evidence WHERE message_id = ?", message)).isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM reports WHERE evidence_message_id = ?", message)).isEqualTo(1);
     }
 
     @Test

@@ -83,8 +83,8 @@ class QaFlowTest {
         asker = user();
         helper = user();
         other = user();
-        topic = jdbc.queryForObject("SELECT id FROM blog_topics WHERE name = 'Visa và cư trú'", Long.class);
-        scamTopic = jdbc.queryForObject("SELECT id FROM blog_topics WHERE name = 'Cảnh báo lừa đảo'", Long.class);
+        topic = jdbc.queryForObject("SELECT id FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND name = 'Visa và cư trú'", Long.class);
+        scamTopic = jdbc.queryForObject("SELECT id FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND name = 'Cảnh báo lừa đảo'", Long.class);
         place = jdbc.queryForObject("SELECT MIN(id) FROM places WHERE status = 'ACTIVE'", Long.class);
     }
 
@@ -100,6 +100,17 @@ class QaFlowTest {
                 .andExpect(jsonPath("$.data.filtered").value(true));
         mvc.perform(get("/api/blogs").param("q", word))
                 .andExpect(jsonPath("$.data.items[*].id").value(containsInAnyOrder((int) blogPost)));
+        // A topic of another list in catalog_items (a guide topic; the link is written by hand, the code never does)
+        // is no blog topic: the filter leaves it out as it leaves out an id that does not exist, and the card does
+        // not show it
+        long guideTopic = jdbc.queryForObject("SELECT MIN(id) FROM catalog_items WHERE scope = 'GUIDE_TOPIC'", Long.class);
+        jdbc.update("INSERT INTO content_links (blog_id, topic_id) VALUES (?, ?)", blogPost, guideTopic);
+        for (long notABlogTopic : List.of(guideTopic, 999_999_999L)) {
+            mvc.perform(get("/api/blogs").param("q", word).param("topicIds", String.valueOf(notABlogTopic)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.items[*].id").value(containsInAnyOrder((int) blogPost)))
+                    .andExpect(jsonPath("$.data.items[0].topics[*].id").value(containsInAnyOrder((int) topic)));
+        }
 
         // Each kind opens only on its own page and accepts only its own actions
         mvc.perform(get("/api/questions/" + blogPost)).andExpect(status().isNotFound());

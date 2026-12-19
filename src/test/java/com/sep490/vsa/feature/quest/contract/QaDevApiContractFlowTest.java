@@ -20,66 +20,91 @@ import static org.assertj.core.api.Assertions.assertThat;
 class QaDevApiContractFlowTest extends QaContractSupport {
 
     @Test
-    void deleteTodayGivesTodaysXuBackKeepsExchangesAndMarksAndMakesANewSet() throws Exception {
+    void deleteTodayTakesTodaysPointsBackKeepsOtherLinesAndMarksAndMakesANewSet() throws Exception {
         LocalDate day = freshDay();
         long m = member();
         List<Long> lib = payLibrary(5, m);
-        seedCoins(m, 100);
-        ok(exchangeRaw(m, "1"));
+        seedExchangedPoints(m, 1);
         long phraseOfDay = homePhraseId();
         JsonNode before = today(m);
         finishPayDay(m, lib);
         SoftAssertions s = new SoftAssertions();
-        s.assertThat(coinsOf(m)).isEqualTo(100);
+        s.assertThat(pointsOf(m)).as("1 bought before + 3 quests + 1 day").isEqualTo(5);
 
         ResultActions del = deleteAs(m, "/api/dev/quests/today");
         s.assertThat(del.andReturn().getResponse().getStatus()).as("DELETE today; body " + body(del)).isEqualTo(200);
-        s.assertThat(coinsOf(m)).as("today's 50 xu taken back").isEqualTo(50);
-        s.assertThat(count("SELECT COALESCE(SUM(delta), 0) FROM coin_transactions WHERE user_id = ?", m))
-                .as("users.coins = ledger").isEqualTo(coinsOf(m));
-        s.assertThat(count("""
-                SELECT COUNT(*) FROM coin_transactions WHERE user_id = ? AND quest_date = ?
-                AND reason IN ('DAILY_QUEST', 'DAILY_QUEST_ALL', 'QUEST_STREAK')""", m, day.toString())).isZero();
-        s.assertThat(count("SELECT COUNT(*) FROM coin_transactions WHERE user_id = ? AND reason = 'EXCHANGE'", m))
-                .as("exchange kept").isEqualTo(1);
-        s.assertThat(pointsOf(m)).isEqualTo(1);
-        s.assertThat(count("SELECT COUNT(*) FROM user_phrase_marks WHERE user_id = ? AND is_learned", m))
+        JsonNode wallet = json(del).path("data");
+        s.assertThat(wallet.path("coins").asInt()).as("the old wallet shape, xu 0").isZero();
+        s.assertThat(wallet.path("points").asInt()).isEqualTo(1);
+        s.assertThat(pointsOf(m)).as("today's 4 points taken back").isEqualTo(1);
+        s.assertThat(count("SELECT COALESCE(SUM(delta), 0) FROM point_transactions WHERE user_id = ?", m))
+                .as("users.points = lines").isEqualTo(pointsOf(m));
+        s.assertThat(questPoints(m)).as("today's quest lines deleted").isZero();
+        s.assertThat(count("SELECT COUNT(*) FROM point_transactions WHERE user_id = ? AND reason = 'COIN_EXCHANGE'", m))
+                .as("points bought with xu kept").isEqualTo(1);
+        s.assertThat(count("SELECT COUNT(*) FROM interactions WHERE user_id = ? AND kind = 'CARD' AND value = 1", m))
                 .as("marks kept").isEqualTo(5);
         s.assertThat(count("SELECT COUNT(*) FROM user_quest_days WHERE user_id = ? AND quest_date = ?", m,
                 day.toString())).isZero();
-        s.assertThat(homePhraseId()).as("daily_phrases kept").isEqualTo(phraseOfDay);
+        s.assertThat(homePhraseId()).as("phrase of the day unchanged").isEqualTo(phraseOfDay);
 
         JsonNode fresh = today(m);
         for (JsonNode q : fresh.path("quests")) {
             s.assertThat(q.path("progress").asInt()).isZero();
             s.assertThat(q.path("id").asLong()).as("a new set").isNotIn(ids(before));
         }
-        s.assertThat(fresh.path("coinsToday").asInt()).isZero();
+        s.assertThat(fresh.path("questPoints").path("thisMonth").asInt()).as("only the point bought with xu").isEqualTo(1);
         s.assertThat(fresh.path("streak").path("todayDone").asBoolean()).isFalse();
         s.assertThat(fresh.path("bonus").path("completed").asBoolean()).isFalse();
 
         finishPayDay(m, lib);
-        s.assertThat(coinsOf(m)).as("the day can be played and paid again").isEqualTo(100);
+        s.assertThat(pointsOf(m)).as("the day can be played and paid again").isEqualTo(5);
         s.assertAll();
     }
 
     @Test
-    void deleteTodayAfterTheXuWereSpentNeverBreaks() throws Exception {
+    void deleteTodayWithClearMonthFreesTheMonthlyCap() throws Exception {
+        freshDay();
+        long m = member();
+        List<Long> lib = payLibrary(5, m);
+        seedQuestPointsThisMonth(m, 6);
+        seedExchangedPoints(m, 2);
+        finishPayDay(m, lib);                         // 2 left under the cap: 2 paid
+        SoftAssertions s = new SoftAssertions();
+        s.assertThat(pointsOf(m)).isEqualTo(10);
+        s.assertThat(today(m).path("questPoints").path("monthLeft").asInt()).isZero();
+
+        ResultActions plain = deleteAs(m, "/api/dev/quests/today");
+        s.assertThat(plain.andReturn().getResponse().getStatus()).as("DELETE today; body " + body(plain)).isEqualTo(200);
+        s.assertThat(pointsOf(m)).as("only today's 2 taken back").isEqualTo(8);
+
+        ResultActions clear = deleteAs(m, "/api/dev/quests/today?clearMonth=true");
+        s.assertThat(clear.andReturn().getResponse().getStatus()).as("DELETE today clearMonth; body " + body(clear))
+                .isEqualTo(200);
+        s.assertThat(questPoints(m)).as("this month's quest lines deleted").isZero();
+        s.assertThat(pointsOf(m)).as("the 2 bought with xu stay").isEqualTo(2);
+        JsonNode t = today(m);
+        s.assertThat(t.path("questPoints").path("thisMonth").asInt()).isEqualTo(2);
+        s.assertThat(t.path("questPoints").path("monthLeft").asInt()).isEqualTo(8);
+        finishPayDay(m, lib);
+        s.assertThat(pointsOf(m)).as("a whole day paid again").isEqualTo(6);
+        s.assertAll();
+    }
+
+    @Test
+    void deleteTodayAfterThePointsWereTakenAwayNeverBreaks() throws Exception {
         freshDay();
         long m = member();
         List<Long> lib = payLibrary(5, m);
         finishPayDay(m, lib);
-        clock.advance(GAP);
-        ok(exchangeRaw(m, "1"));
-        assertThat(coinsOf(m)).isZero();
+        // A Moderator removed a post meanwhile: users.points went down to 0 (PointService keeps it ≥ 0)
+        jdbc.update("UPDATE users SET points = 0 WHERE id = ?", m);
 
         ResultActions del = deleteAs(m, "/api/dev/quests/today");
         int status = del.andReturn().getResponse().getStatus();
         SoftAssertions s = new SoftAssertions();
-        s.assertThat(status).as("DELETE today when today's xu were already exchanged; body " + body(del))
-                .isLessThan(500);
-        s.assertThat(coinsOf(m)).isGreaterThanOrEqualTo(0);
-        s.assertThat(pointsOf(m)).as("exchanges untouched").isEqualTo(1);
+        s.assertThat(status).as("DELETE today when the points were already gone; body " + body(del)).isLessThan(500);
+        s.assertThat(pointsOf(m)).as("never below 0").isZero();
         s.assertAll();
     }
 
@@ -92,7 +117,7 @@ class QaDevApiContractFlowTest extends QaContractSupport {
         ResultActions post = postAs(m, "/api/dev/quests/history", "{\"doneDays\":6}");
         SoftAssertions s = new SoftAssertions();
         s.assertThat(post.andReturn().getResponse().getStatus()).as("POST history; body " + body(post)).isEqualTo(200);
-        s.assertThat(coinsOf(m)).as("no xu for made days").isZero();
+        s.assertThat(pointsOf(m)).as("no points for made days").isZero();
         List<Map<String, Object>> rows = jdbc.queryForList("""
                 SELECT DATE_FORMAT(quest_date, '%Y-%m-%d') AS d, streak, all_done_at FROM user_quest_days
                 WHERE user_id = ? ORDER BY quest_date""", m);
@@ -112,7 +137,7 @@ class QaDevApiContractFlowTest extends QaContractSupport {
         List<JsonNode> changes = finishPayDay(m, lib);
         JsonNode last = changes.get(changes.size() - 1);
         s.assertThat(last.path("streakMilestone").path("days").asInt()).isEqualTo(7);
-        s.assertThat(coinsOf(m)).isEqualTo(100);
+        s.assertThat(pointsOf(m)).as("3 quests + 1 day + 3 milestone").isEqualTo(7);
 
         ResultActions clear = postAs(m, "/api/dev/quests/history", "{\"doneDays\":0}");
         s.assertThat(clear.andReturn().getResponse().getStatus()).as("doneDays 0; body " + body(clear)).isEqualTo(200);
@@ -133,7 +158,7 @@ class QaDevApiContractFlowTest extends QaContractSupport {
         SoftAssertions s = new SoftAssertions();
         JsonNode first = today(m);
         listen(m, requireQuest(first, "PHRASE_OF_DAY").path("phrase").path("id").asLong());
-        s.assertThat(coinsOf(m)).isEqualTo(10);
+        s.assertThat(pointsOf(m)).isEqualTo(1);
 
         ResultActions put = putAs(m, "/api/dev/quests/today", "{\"codes\":[\"FLASH_REVIEW\",\"TOPIC\",\"PHRASE_OF_DAY\"]}");
         s.assertThat(put.andReturn().getResponse().getStatus()).as("PUT today; body " + body(put)).isEqualTo(200);
@@ -143,7 +168,7 @@ class QaDevApiContractFlowTest extends QaContractSupport {
             s.assertThat(q.path("id").asLong()).as("old set removed like DELETE").isNotIn(ids(first));
             s.assertThat(q.path("progress").asInt()).isZero();
         }
-        s.assertThat(coinsOf(m)).as("xu of the old set taken back").isZero();
+        s.assertThat(pointsOf(m)).as("points of the old set taken back").isZero();
 
         for (String code : new String[]{"REVIEW_LEARNING", "LEARN_NEW", "QUIZ"}) {
             ResultActions bad = putAs(m, "/api/dev/quests/today",
@@ -158,39 +183,14 @@ class QaDevApiContractFlowTest extends QaContractSupport {
     }
 
     @Test
-    void putCoinsSetsTheBalanceAndClearsTheMonthsExchanges() throws Exception {
+    void putCoinsIsGone() throws Exception {
         freshDay();
         long m = member();
-        seedCoins(m, 300);
-        ok(exchangeRaw(m, "4"));
+        ResultActions put = putAs(m, "/api/dev/coins", "{\"coins\":250}");
         SoftAssertions s = new SoftAssertions();
-        s.assertThat(coinsOf(m)).isEqualTo(100);
-
-        ResultActions keep = putAs(m, "/api/dev/coins", "{\"coins\":250}");
-        s.assertThat(keep.andReturn().getResponse().getStatus()).as("PUT coins; body " + body(keep)).isEqualTo(200);
-        s.assertThat(coinsOf(m)).isEqualTo(250);
-        s.assertThat(pointsOf(m)).as("exchanges kept without clearMonthExchanges").isEqualTo(4);
-        JsonNode newest = ok(getAs(m, "/api/me/coins")).path("items").path(0);
-        s.assertThat(newest.path("reason").asText()).isEqualTo("DEV_ADJUST");
-        s.assertThat(newest.path("title").asText()).isEqualTo("Điều chỉnh khi thử");
-        s.assertThat(newest.path("delta").asInt()).isEqualTo(150);
-
-        clock.advance(GAP);
-        ResultActions clear = putAs(m, "/api/dev/coins", "{\"coins\":600,\"clearMonthExchanges\":true}");
-        s.assertThat(clear.andReturn().getResponse().getStatus()).as("PUT coins clear; body " + body(clear))
-                .isEqualTo(200);
-        s.assertThat(coinsOf(m)).isEqualTo(600);
-        s.assertThat(pointsOf(m)).as("points of this month's exchanges taken back").isZero();
-        s.assertThat(count("SELECT COUNT(*) FROM point_transactions WHERE user_id = ? AND reason = 'COIN_EXCHANGE'", m))
-                .isZero();
-        s.assertThat(count("SELECT COUNT(*) FROM coin_transactions WHERE user_id = ? AND reason = 'EXCHANGE'", m))
-                .isZero();
-        s.assertThat(count("SELECT COALESCE(SUM(delta), 0) FROM coin_transactions WHERE user_id = ?", m))
-                .as("users.coins = ledger").isEqualTo(600);
-        JsonNode wallet = ok(getAs(m, "/api/me/coins")).path("wallet");
-        s.assertThat(wallet.path("exchangedThisMonth").asInt()).isZero();
-        s.assertThat(wallet.path("exchangeableNow").asInt()).isEqualTo(10);
-        s.assertThat(ok(exchangeRaw(m, "10")).path("wallet").path("points").asInt()).isEqualTo(10);
+        s.assertThat(put.andReturn().getResponse().getStatus()).as("PUT coins (removed in K2); body " + body(put))
+                .isEqualTo(404);
+        s.assertThat(pointsOf(m)).isZero();
         s.assertAll();
     }
 
@@ -204,14 +204,15 @@ class QaDevApiContractFlowTest extends QaContractSupport {
         try {
             SoftAssertions s = new SoftAssertions();
             int learning = count("""
-                    SELECT COUNT(*) FROM user_phrase_marks k JOIN phrases p ON p.id = k.phrase_id
-                    WHERE k.user_id = ? AND k.is_learning AND p.deleted_at IS NULL""", sample);
+                    SELECT COUNT(*) FROM interactions k JOIN phrases p ON p.id = k.phrase_id
+                    WHERE k.user_id = ? AND k.kind = 'CARD' AND k.value = 0 AND p.deleted_at IS NULL""", sample);
             int learned = count("""
-                    SELECT COUNT(*) FROM user_phrase_marks k JOIN phrases p ON p.id = k.phrase_id
-                    WHERE k.user_id = ? AND k.is_learned AND p.deleted_at IS NULL""", sample);
+                    SELECT COUNT(*) FROM interactions k JOIN phrases p ON p.id = k.phrase_id
+                    WHERE k.user_id = ? AND k.kind = 'CARD' AND k.value = 1 AND p.deleted_at IS NULL""", sample);
             int none = count("""
                     SELECT COUNT(*) FROM phrases p WHERE p.deleted_at IS NULL AND NOT EXISTS
-                    (SELECT 1 FROM user_phrase_marks k WHERE k.user_id = ? AND k.phrase_id = p.id)""", sample);
+                    (SELECT 1 FROM interactions k WHERE k.user_id = ? AND k.phrase_id = p.id AND k.kind = 'CARD')""",
+                    sample);
             s.assertThat(learning).as("Chưa thuộc marks (REVIEW_LEARNING needs 5)").isGreaterThanOrEqualTo(5);
             s.assertThat(learned).as("Đã thuộc marks").isGreaterThanOrEqualTo(1);
             s.assertThat(none).as("entries never practised (LEARN_NEW 'new' needs 3)").isGreaterThanOrEqualTo(3);
@@ -230,9 +231,11 @@ class QaDevApiContractFlowTest extends QaContractSupport {
             }
             s.assertAll();
         } finally {
-            jdbc.update("DELETE FROM coin_transactions WHERE user_id = ? AND quest_date = ?", sample, day.toString());
+            jdbc.update("""
+                    DELETE t FROM point_transactions t JOIN user_daily_quests q ON q.id = t.quest_reward_ref
+                    WHERE t.user_id = ? AND t.reason = 'QUEST_DONE' AND q.user_id = ? AND q.quest_date = ?""",
+                    sample, sample, day.toString());
             jdbc.update("DELETE FROM user_daily_quests WHERE user_id = ? AND quest_date = ?", sample, day.toString());
-            jdbc.update("DELETE FROM daily_phrases WHERE phrase_date = ?", day.toString());
         }
     }
 

@@ -60,7 +60,8 @@ import java.util.Set;
  *   <li>Stars, text (≤ 2,000 characters) and the photo/video files themselves (≤ 5 photos ≤ 20 MB, one video ≤ 30 s).</li>
  *   <li>Links (BR-22): only accounts with an identity tag may post links; nobody may use short links.</li>
  *   <li>New-account limit (BR-07): under {@code new_account_days}, at most {@code posts_per_day} posts or reviews and
- *       {@code videos_per_day} videos a day (counted together with blog posts in {@code user_daily_usage}).</li>
+ *       {@code videos_per_day} videos a day (counted together with blog posts in {@code usage_counters}, POSTS and
+ *       VIDEOS).</li>
  *   <li>Banned keywords (MSG36).</li>
  * </ol>
  * Without files the review is PUBLISHED at once and earns {@link PointService#REVIEW} points. With files it is
@@ -270,7 +271,7 @@ public class EventReviewService {
     // ---------------------------------------------------------------- delete, like, report
 
     /**
-     * The author deletes their own review for good (any state but REMOVED, which stays for appeals). Its files are
+     * The author deletes their own review for good (any state but REMOVED, which a Moderator may still restore until the purge). Its files are
      * discarded, the points it earned are taken back and open report cases are closed.
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)

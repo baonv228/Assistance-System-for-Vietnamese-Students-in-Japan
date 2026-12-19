@@ -10,6 +10,7 @@ import com.sep490.vsa.feature.admin.AdminDtos.TagChip;
 import com.sep490.vsa.feature.admin.AdminDtos.UserItem;
 import com.sep490.vsa.feature.blog.ActiveAuthors;
 import com.sep490.vsa.feature.blog.AuthorStatusSync;
+import com.sep490.vsa.feature.tag.HeldTags;
 import com.sep490.vsa.feature.user.Role;
 import com.sep490.vsa.feature.user.UserStatus;
 import org.springframework.http.HttpStatus;
@@ -112,9 +113,10 @@ public class AdminUserService {
         }
 
         if (tagId != null) {
-            whereClause.append(" AND EXISTS (SELECT 1 FROM user_tags ut JOIN tag_types tt"
-                    + " ON tt.id = ut.tag_type_id AND tt.is_active WHERE ut.user_id = u.id"
-                    + " AND ut.tag_type_id = ? AND ut.revoked_at IS NULL) ");
+            // a held tag (HeldTags: the APPROVED request row) of an active tag type
+            whereClause.append(" AND EXISTS (SELECT 1 FROM tag_requests tr JOIN tag_types tt"
+                    + " ON tt.id = tr.tag_type_id AND tt.is_active WHERE tr.user_id = u.id"
+                    + " AND tr.tag_type_id = ? AND tr.status = 'APPROVED') ");
             params.add(tagId);
         }
 
@@ -193,11 +195,8 @@ public class AdminUserService {
         }
         String marks = String.join(",", Collections.nCopies(items.size(), "?"));
         Map<Long, List<TagChip>> byUser = new HashMap<>();
-        jdbc.query("""
-                SELECT ut.user_id, t.id, t.name, t.color
-                FROM user_tags ut JOIN tag_types t ON t.id = ut.tag_type_id
-                WHERE ut.revoked_at IS NULL AND t.is_active AND ut.user_id IN (""" + marks + """
-                ) ORDER BY ut.granted_at, t.id""",
+        jdbc.query("SELECT tr.user_id, t.id, t.name, t.color FROM " + HeldTags.FROM
+                        + " WHERE t.is_active AND tr.user_id IN (" + marks + ") ORDER BY tr.reviewed_at, t.id",
                 rs -> {
                     byUser.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
                             .add(new TagChip(rs.getLong(2), rs.getString(3), rs.getString(4)));
@@ -324,8 +323,8 @@ public class AdminUserService {
      * - {@code expectedStatus} (nếu có) là trạng thái trang đang hiển thị; khác trạng thái hiện tại thì trả 409.
      * Tài khoản bị khóa bị đăng xuất ngay sau khi giao dịch khóa được commit; filter vẫn kiểm tra trạng thái ở yêu cầu kế tiếp.
      * Bài viết, câu hỏi, bình luận và câu trả lời của tài khoản bị khóa được ẩn ({@link ActiveAuthors}) và hiện lại khi
-     * mở khóa; số bình luận của các bài người đó đã bình luận được đếm lại trong cùng giao dịch, và "Bài nổi bật" được
-     * tính lại sau khi lưu ({@link AuthorStatusSync}).
+     * mở khóa; số bình luận của các bài người đó đã bình luận được đếm lại trong cùng giao dịch ({@link AuthorStatusSync});
+     * "Bài nổi bật" được tính khi đọc nên đổi ngay.
      * Lý do được lưu tối đa {@value #REASON_MAX} ký tự.
      *
      * @return true nếu trạng thái đã được đổi, false nếu tài khoản đã ở trạng thái đó
