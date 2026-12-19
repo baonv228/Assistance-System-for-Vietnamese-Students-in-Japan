@@ -104,10 +104,12 @@ class PinModerationFlowTest {
                 String.class, pin)).isEqualTo("ACTIVE/Quán Hana " + word + "/super");
         assertThat(points(author)).isEqualTo(before + 15);
         assertThat(notification(author)).isEqualTo("Ghim “Quán Hana " + word + "” đã được duyệt. +15 điểm.");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM place_history WHERE place_id = ? AND action = 'APPROVED'",
-                Integer.class, pin)).isEqualTo(1);
+        // One row: the log line and the place's history line at once (block K5)
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM activity_logs WHERE action = 'PIN_APPROVED' AND target_id = ?",
                 Integer.class, pin)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM activity_logs WHERE action = 'PIN_APPROVED' AND target_type = 'PLACE' AND target_id = ?
+                  AND history_detail IS NOT NULL""", Integer.class, pin)).isEqualTo(1);
         mvc.perform(get("/api/map/places/" + pin)).andExpect(status().isOk()).andExpect(jsonPath("$.data.reviewCount").value(1));
 
         // Another Moderator a moment later
@@ -151,8 +153,17 @@ class PinModerationFlowTest {
                 .isEqualTo("MERGED/" + target);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM reviews WHERE place_id = ? AND author_id = ?",
                 Integer.class, target, author)).isEqualTo(1);
-        assertThat(jdbc.queryForObject("SELECT moved_reviews FROM place_merges WHERE merged_place_id = ?", Integer.class, pin))
+        assertThat(jdbc.queryForObject("""
+                SELECT JSON_EXTRACT(new_value, '$.movedReviews') FROM activity_logs
+                WHERE action = 'PIN_MERGED' AND target_type = 'PLACE' AND target_id = ?""", Integer.class, pin))
                 .isEqualTo(1);
+        assertThat(jdbc.queryForObject("""
+                SELECT history_detail = JSON_OBJECT('from', ?, 'pin', TRUE)
+                FROM activity_logs WHERE action = 'PIN_MERGED' AND target_type = 'PLACE' AND target_id = ?""",
+                Boolean.class, pin, target)).isTrue();
+        mvc.perform(get("/api/moderator/places/" + target).session(session(mod, "MODERATOR")))
+                .andExpect(jsonPath("$.data.history[0].action").value("MERGED"))
+                .andExpect(jsonPath("$.data.history[0].text").value("Nhận gộp từ địa điểm #" + pin));
         mvc.perform(get("/api/map/places/" + pin)).andExpect(jsonPath("$.data.id").value((int) target));
     }
 
@@ -167,8 +178,8 @@ class PinModerationFlowTest {
         await().atMost(Duration.ofSeconds(15)).until(() -> "PUBLISHED".equals(jdbc.queryForObject(
                 "SELECT status FROM reviews WHERE place_id = ?", String.class, pin)));
         String key = jdbc.queryForObject("""
-                SELECT m.storage_key FROM reviews r JOIN review_media rm ON rm.review_id = r.id
-                JOIN media m ON m.id = rm.media_id WHERE r.place_id = ?""", String.class, pin);
+                SELECT m.storage_key FROM reviews r JOIN media m ON m.review_id = r.id
+                WHERE r.place_id = ?""", String.class, pin);
 
         mvc.perform(get("/api/moderator/pins/" + pin).session(session(mod, "MODERATOR")))
                 .andExpect(jsonPath("$.data.review.media[0].url").value("/media/" + key));
@@ -217,8 +228,10 @@ class PinModerationFlowTest {
         assertThat(jdbc.queryForObject("SELECT is_closed FROM places WHERE id = ?", Boolean.class, place)).isFalse();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM place_closed_reports WHERE place_id = ?", Integer.class, place))
                 .isZero();
-        assertThat(jdbc.queryForList("SELECT action FROM place_history WHERE place_id = ? ORDER BY id", String.class, place))
-                .containsExactly("CLOSED", "REOPENED");
+        assertThat(jdbc.queryForList("""
+                SELECT action FROM activity_logs
+                WHERE target_type = 'PLACE' AND target_id = ? AND history_detail IS NOT NULL ORDER BY id""",
+                String.class, place)).containsExactly("PLACE_CLOSED", "PLACE_REOPENED");
     }
 
     // ---------------------------------------------------------------- helpers

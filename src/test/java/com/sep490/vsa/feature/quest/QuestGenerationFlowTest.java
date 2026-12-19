@@ -100,7 +100,6 @@ class QuestGenerationFlowTest extends QuestFlowSupport {
         LocalDate day = freshDay();
         isolateLibrary();
         offerOldRotation();
-        clearPhraseOfDay(day);
         long user = member();
         phrases(2);                                  // two entries, no topic, no answer yet
 
@@ -237,7 +236,7 @@ class QuestGenerationFlowTest extends QuestFlowSupport {
     void topicFollowsTheStageThenTheTopicWithMostEntriesNotLearned() throws Exception {
         freshDay();
         isolateLibrary();
-        assertThat(rows("SELECT COUNT(*) FROM learning_topics WHERE id IN ('pay', 'train')")).isEqualTo(2);
+        assertThat(rows("SELECT COUNT(*) FROM catalog_items WHERE scope = 'LEARNING_TOPIC' AND code IN ('pay', 'train')")).isEqualTo(2);
         String own = topic("Chủ đề lớn");
         List<Long> train = new ArrayList<>();
         for (int i = 0; i < 5; i++) {
@@ -289,7 +288,6 @@ class QuestGenerationFlowTest extends QuestFlowSupport {
         }
 
         for (int d = 0; d < 5; d++) {
-            clearPhraseOfDay(day.plusDays(d));
             setJapanTime(day.plusDays(d), LocalTime.NOON);
             JsonNode today = today(user);
             assertThat(codes(today)).as("day %d", d).containsExactly("FLASH_REVIEW");
@@ -330,7 +328,6 @@ class QuestGenerationFlowTest extends QuestFlowSupport {
         LocalDate day = freshDay();
         isolateLibrary();
         offerOldRotation();
-        clearPhraseOfDay(day);
         long user = member();
         for (long id : phrases(2)) {
             mark(user, id, true);                   // no LEARN_NEW, no topic: only PHRASE_OF_DAY can rotate in

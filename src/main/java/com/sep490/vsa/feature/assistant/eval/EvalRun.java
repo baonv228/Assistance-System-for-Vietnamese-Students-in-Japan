@@ -141,7 +141,7 @@ public final class EvalRun {
      * The whole run.
      *
      * @param stopReason        why it stopped before the last question (BUSY, request budget), null when complete
-     * @param requestsByService Gemini requests of the run by {@code api_usage.service} (growth of the table)
+     * @param requestsByService Gemini requests of the run by {@code usage_counters.counter} (growth of the table)
      * @param requestsSeen      requests the runner saw go out (its own count, checks the table)
      * @param sync              the knowledge base synchronisation before the questions
      */

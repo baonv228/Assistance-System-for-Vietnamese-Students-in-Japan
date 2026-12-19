@@ -168,11 +168,12 @@ export const adminClient = {
     }),
 
     // Activity Logs
-    getLogs: ({ page = 1, size = 20, action = "" } = {}) => {
+    getLogs: ({ page = 1, size = 20, action = "", role = "" } = {}) => {
         const params = new URLSearchParams();
         params.set("page", page);
         params.set("size", size);
         if (action) params.set("action", action);
+        if (role) params.set("role", role);
         return adminRequest(`/logs?${params.toString()}`);
     }
 };

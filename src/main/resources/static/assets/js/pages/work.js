@@ -1018,15 +1018,21 @@ function previewHtml(result) {
     const m = V.checkModel(result, { editing: Boolean(state.shift.id) });
     const warnings = result.warnings ?? [];
     const shown = full ? warnings : warnings.filter((w) => w.severity !== "INFO").slice(0, 3);
+    // warnings of the dates around that this shift does not change: listed apart, never as the shift's result
+    const others = (result.otherWarnings ?? []).filter((w) => full || w.severity !== "INFO");
     return `
         <p class="wk-pv-min">${ic("schedule")}<b>${esc(m.minutes)}</b></p>
         ${m.blocking.map((b) => `<p class="wk-pv-block">${ic("block")}<span>${esc(b)}</span></p>`).join("")}
         ${m.after ? `<p class="wk-pv-after tone-${esc(m.level.tone)}">${ic(m.level.icon)}<span>${esc(m.after)} · <b>${esc(m.level.label)}</b></span></p>` : ""}
         ${full && m.before ? `<p class="note">${esc(m.before)}</p>` : ""}
+        ${m.startDayNote ? `<p class="note">${ic("bedtime")}${esc(m.startDayNote)}</p>` : ""}
         ${m.capacity ? `<p class="note">${esc(m.capacity)}</p>` : ""}
         ${m.confirm ? `<p class="wk-pv-confirm">${ic("report")}<span>Lưu ca này sẽ vượt giới hạn: Senpai ơi sẽ hỏi lại bạn trước khi lưu.</span></p>` : ""}
         ${shown.length ? `<div class="wk-warn-list">${shown.map((w) => warningCard(w, true)).join("")}</div>` : ""}
         ${!full && warnings.length > shown.length ? `<p class="note">và ${warnings.length - shown.length} cảnh báo hoặc lời nhắc khác.</p>` : ""}
+        ${full && others.length ? `<h4 class="wk-subhead">Cảnh báo sẵn có ở các ngày gần đó (ca này không làm thay đổi)</h4>
+            <div class="wk-warn-list">${others.map((w) => warningCard(w, true)).join("")}</div>` : ""}
+        ${!full && others.length ? `<p class="note">${ic("info")}Các ngày gần đó có ${others.length} cảnh báo sẵn có, không do ca này.</p>` : ""}
         ${full ? `<p class="note wk-disclaimer">${ic("info")}<span>${esc(result.disclaimer || V.DISCLAIMER)}</span></p>` : ""}`;
 }
 

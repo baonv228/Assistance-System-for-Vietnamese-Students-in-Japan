@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -75,7 +76,7 @@ class TagFlowTest {
         user = user("USER");
         mod = user("MODERATOR");
         kouhai = jdbc.queryForObject("SELECT id FROM tag_types WHERE name = 'Kouhai'", Long.class);
-        studentCard = jdbc.queryForObject("SELECT MIN(id) FROM tag_proof_types WHERE tag_type_id = ?", Long.class, kouhai);
+        studentCard = TagTestSupport.firstProofTypeId(jdbc, kouhai);
         japanese = jdbc.queryForObject("SELECT id FROM tag_types WHERE name = 'Người Nhật'", Long.class);
     }
 
@@ -126,8 +127,12 @@ class TagFlowTest {
                 .andExpect(jsonPath("$.data.items[?(@.id == " + id + ")].daysLeft").value(14));
 
         act(post("/api/moderator/tag-requests/" + id + "/approve"), "").andExpect(status().isOk());
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_tags WHERE user_id = ? AND tag_type_id = ? AND revoked_at IS NULL",
-                Integer.class, user, kouhai)).isEqualTo(1);
+        // the request itself is the held tag (V38): APPROVED, with who granted it
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM tag_requests
+                WHERE id = ? AND user_id = ? AND tag_type_id = ? AND status = 'APPROVED' AND granted_by = ?
+                  AND reviewed_by = ? AND reviewed_at IS NOT NULL AND revoked_at IS NULL""",
+                Integer.class, id, user, kouhai, mod, mod)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT deleted_at IS NOT NULL FROM media WHERE storage_key = ?", Boolean.class, key))
                 .isTrue();
         assertThat(lastNotification()).isEqualTo("Bạn đã được cấp tag Kouhai.");
@@ -137,6 +142,88 @@ class TagFlowTest {
                 .andExpect(jsonPath("$.message").value("Yêu cầu này đã được xử lý."));
         mvc.perform(get("/api/me/tag-requests/compose").session(session(user, "USER")))
                 .andExpect(jsonPath("$.data.tags[?(@.name == 'Kouhai')].owned").value(true));
+        // the held tag shows next to the member's name
+        mvc.perform(get("/api/users/" + user)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.tags[*].name").value(contains("Kouhai")));
+    }
+
+    @Test
+    void aTagGivenAgainAfterARevokeIsANewRow() throws Exception {
+        long first = submitKouhai();
+        act(post("/api/moderator/tag-requests/" + first + "/approve"), "").andExpect(status().isOk());
+        // revoked (as "Xóa tài khoản" does): no longer held, so the member may ask again
+        jdbc.update("UPDATE tag_requests SET status = 'REVOKED', revoked_at = NOW() WHERE id = ?", first);
+        mvc.perform(get("/api/me/tag-requests/compose").session(session(user, "USER")))
+                .andExpect(jsonPath("$.data.tags[?(@.name == 'Kouhai')].owned").value(false));
+        long second = submitKouhai();
+        assertThat(second).isNotEqualTo(first);
+        act(post("/api/moderator/tag-requests/" + second + "/approve"), "").andExpect(status().isOk());
+        assertThat(jdbc.queryForList("SELECT CONCAT(id, ':', status) FROM tag_requests WHERE user_id = ? ORDER BY id",
+                String.class, user)).containsExactly(first + ":REVOKED", second + ":APPROVED");
+        mvc.perform(get("/api/me/tag-requests/compose").session(session(user, "USER")))
+                .andExpect(jsonPath("$.data.tags[?(@.name == 'Kouhai')].owned").value(true));
+    }
+
+    @Test
+    void approvingWhileTheTagIsAlreadyHeldReplacesTheOldGrant() throws Exception {
+        long id = submitKouhai();
+        // a grant written after the request was sent (not reachable through the API, which refuses a held tag)
+        TagTestSupport.grant(jdbc, user, kouhai, mod);
+        long direct = jdbc.queryForObject("SELECT MAX(id) FROM tag_requests WHERE user_id = ?", Long.class, user);
+        act(post("/api/moderator/tag-requests/" + id + "/approve"), "").andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT CONCAT(status, '/', revoked_at IS NOT NULL) FROM tag_requests WHERE id = ?",
+                String.class, direct)).isEqualTo("REVOKED/1");
+        assertThat(jdbc.queryForObject("SELECT CONCAT(status, '/', granted_by) FROM tag_requests WHERE id = ?",
+                String.class, id)).isEqualTo("APPROVED/" + mod);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM tag_requests WHERE user_id = ? AND status = 'APPROVED'",
+                Integer.class, user)).isEqualTo(1);
+    }
+
+    @Test
+    void aProofTypeOfAnotherTagIsRefused() throws Exception {
+        // the old proof-type foreign key never checked the tag; the tag's own list does now
+        long mentorProof = TagTestSupport.firstProofTypeId(jdbc,
+                jdbc.queryForObject("SELECT id FROM tag_types WHERE name = 'Mentor'", Long.class));
+        send(user, "{\"tagId\":" + kouhai + ",\"proofTypeId\":" + mentorProof + ",\"consent\":true}", photo())
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.data.proofTypeId").value("Hãy chọn loại minh chứng."));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM tag_requests WHERE user_id = ?", Integer.class, user))
+                .isZero();
+    }
+
+    @Test
+    void proofTypesFollowTheOrderOfTheTagsList() throws Exception {
+        // A tag type of this test only. Its list names two real proof types in reverse id order and a made-up one
+        // last; the made-up id is never sent (until the contract step the request still has its foreign key to the
+        // old proof-type table)
+        List<Long> real = jdbc.queryForList("""
+                SELECT CAST(JSON_EXTRACT(proof_types, '$[0].id') AS UNSIGNED) FROM tag_types
+                WHERE JSON_LENGTH(proof_types) > 0 ORDER BY id LIMIT 2""", Long.class);
+        long low = Math.min(real.get(0), real.get(1));
+        long high = Math.max(real.get(0), real.get(1));
+        String name = "K4 order " + UUID.randomUUID().toString().substring(0, 8);
+        jdbc.update("""
+                INSERT INTO tag_types (name, description, color, proof_types)
+                VALUES (?, 'test', 'gray', JSON_ARRAY(JSON_OBJECT('id', ?, 'name', 'Thứ nhất'),
+                        JSON_OBJECT('id', ?, 'name', 'Thứ hai'), JSON_OBJECT('id', 999999999, 'name', 'Chưa có')))""",
+                name, high, low);
+        long tag = jdbc.queryForObject("SELECT id FROM tag_types WHERE name = ?", Long.class, name);
+        try {
+            mvc.perform(get("/api/me/tag-requests/compose").session(session(user, "USER")))
+                    .andExpect(jsonPath("$.data.tags[?(@.id == " + tag + ")].proofTypes[*].name")
+                            .value(contains("Thứ nhất", "Thứ hai", "Chưa có")))
+                    .andExpect(jsonPath("$.data.tags[?(@.id == " + tag + ")].proofTypes[*].id")
+                            .value(contains((int) high, (int) low, 999999999)));
+            send(user, "{\"tagId\":" + tag + ",\"proofTypeId\":" + low + ",\"consent\":true}", photo())
+                    .andExpect(status().isOk());
+            long id = jdbc.queryForObject("SELECT MAX(id) FROM tag_requests WHERE user_id = ?", Long.class, user);
+            // the Moderator reads the proof's name from the tag's list
+            mvc.perform(get("/api/moderator/tag-requests/" + id).session(session(mod, "MODERATOR")))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.proofType").value("Thứ hai"));
+        } finally {
+            jdbc.update("DELETE FROM tag_requests WHERE tag_type_id = ?", tag);
+            jdbc.update("DELETE FROM tag_types WHERE id = ?", tag);
+        }
     }
 
     @Test

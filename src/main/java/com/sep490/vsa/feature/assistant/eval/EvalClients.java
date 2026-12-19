@@ -18,7 +18,8 @@ import java.util.concurrent.atomic.AtomicLong;
 /**
  * Profile "rag-eval" only: the assistant's embedding client and model are wrapped so that the evaluation
  * <ul>
- *   <li>counts every request it lets go out (its own check of the {@code api_usage} figures and of its budget);</li>
+ *   <li>counts every request it lets go out (its own check of the {@code usage_counters} figures and of its
+ *       budget);</li>
  *   <li>spaces requests a little wider than the configured requests per minute, so the clients' own pacing never
  *       answers BUSY;</li>
  *   <li>embeds each question once: the retrieval measures and {@code AssistantService.preview} ask for the same

@@ -3,14 +3,18 @@ package com.sep490.vsa.feature.user;
 import com.sep490.vsa.common.exception.ApiException;
 import com.sep490.vsa.common.live.LiveEvents;
 import com.sep490.vsa.common.settings.SystemSettings;
+import com.sep490.vsa.common.usage.UsageCounters;
 import com.sep490.vsa.feature.blog.ActiveAuthors;
 import com.sep490.vsa.feature.blog.AuthorStatusSync;
 import com.sep490.vsa.feature.home.InterestService;
 import com.sep490.vsa.feature.media.MediaService;
+import com.sep490.vsa.feature.quest.QuestSettings;
 import com.sep490.vsa.feature.saved.SavedRepository;
+import com.sep490.vsa.feature.tag.HeldTags;
 import com.sep490.vsa.feature.user.ProfileDtos.DailyUsage;
 import com.sep490.vsa.feature.user.ProfileDtos.FeedPreferencesResponse;
 import com.sep490.vsa.feature.user.ProfileDtos.ProfileResponse;
+import com.sep490.vsa.feature.user.ProfileDtos.QuestPointRule;
 import com.sep490.vsa.feature.user.ProfileDtos.RankResponse;
 import com.sep490.vsa.feature.user.ProfileDtos.TagResponse;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -18,7 +22,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.sql.Date;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
@@ -26,10 +29,11 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Map;
 
 /**
- * The "Tôi" page. Tags, ranks and daily usage belong to other features, so they are read with plain SQL
- * here instead of creating entities for them.
+ * The "Tôi" page. Tags and daily usage belong to other features, so they are read with plain SQL here instead of
+ * creating entities for them; the ranks are a code constant ({@link Ranks}, block K2).
  */
 @Service
 public class ProfileService {
@@ -45,7 +49,6 @@ public class ProfileService {
             "work_place_wages", "work_alert_marks", "work_member_settings", "work_vacations", "work_places");
 
     private final UserRepository users;
-    private final UserAuthProviderRepository providers;
     private final JdbcTemplate jdbc;
     private final Clock clock;
     private final SystemSettings settings;
@@ -55,13 +58,12 @@ public class ProfileService {
     private final MediaService media;
     private final LiveEvents live;
     private final InterestService interests;
+    private final QuestSettings quests;
 
-    public ProfileService(UserRepository users, UserAuthProviderRepository providers, JdbcTemplate jdbc, Clock clock,
-                          SystemSettings settings, SavedRepository saved, ActiveAdminGuard adminGuard,
-                          AuthorStatusSync authorStatusSync, MediaService media, LiveEvents live,
-                          InterestService interests) {
+    public ProfileService(UserRepository users, JdbcTemplate jdbc, Clock clock, SystemSettings settings,
+                          SavedRepository saved, ActiveAdminGuard adminGuard, AuthorStatusSync authorStatusSync,
+                          MediaService media, LiveEvents live, InterestService interests, QuestSettings quests) {
         this.users = users;
-        this.providers = providers;
         this.jdbc = jdbc;
         this.clock = clock;
         this.settings = settings;
@@ -71,6 +73,7 @@ public class ProfileService {
         this.media = media;
         this.live = live;
         this.interests = interests;
+        this.quests = quests;
     }
 
     @Transactional(readOnly = true)
@@ -79,12 +82,11 @@ public class ProfileService {
         Instant now = clock.instant();
         long ageDays = user.getCreatedAt() == null ? 0 : Duration.between(user.getCreatedAt(), now).toDays();
 
-        List<RankResponse> ranks = jdbc.query(
-                "SELECT name, min_points, featured_bonus FROM ranks ORDER BY min_points",
-                (rs, i) -> new RankResponse(rs.getString(1), rs.getInt(2), rs.getInt(3)));
-        List<TagResponse> tags = jdbc.query("""
-                SELECT t.name, t.color FROM user_tags ut JOIN tag_types t ON t.id = ut.tag_type_id
-                WHERE ut.user_id = ? AND ut.revoked_at IS NULL ORDER BY ut.granted_at""",
+        List<RankResponse> ranks = Ranks.ALL.stream()   // lowest first, as ORDER BY min_points read the table
+                .map(r -> new RankResponse(r.name(), r.minPoints(), r.featuredBonus())).toList();
+        // the member's own held tags (HeldTags), switched-off tag types included, as before
+        List<TagResponse> tags = jdbc.query("SELECT t.name, t.color FROM " + HeldTags.FROM
+                        + " WHERE tr.user_id = ? ORDER BY " + HeldTags.ORDER,
                 (rs, i) -> new TagResponse(rs.getString(1), rs.getString(2)), userId);
         String pendingTag = jdbc.query("""
                 SELECT t.name FROM tag_requests r JOIN tag_types t ON t.id = r.tag_type_id
@@ -95,26 +97,25 @@ public class ProfileService {
         int pinsPerDay = settings.getInt(SystemSettings.PINS_PER_DAY, 2);
         int videosPerDay = settings.getInt(SystemSettings.VIDEOS_PER_DAY, 1);
         int newAccountDays = settings.getInt(SystemSettings.NEW_ACCOUNT_DAYS, 7);
-        DailyUsage today = jdbc.query(
-                "SELECT posts, pins, videos FROM user_daily_usage WHERE user_id = ? AND usage_date = ?",
-                (rs, i) -> new DailyUsage(rs.getInt(1), postsPerDay, rs.getInt(2), pinsPerDay,
-                        rs.getInt(3), videosPerDay),
-                userId, Date.valueOf(LocalDate.now(clock.withZone(JAPAN))))
-                .stream().findFirst()
-                .orElse(new DailyUsage(0, postsPerDay, 0, pinsPerDay, 0, videosPerDay));
-        List<String> linked = jdbc.query("SELECT provider FROM user_auth_providers WHERE user_id = ?",
-                (rs, i) -> rs.getString(1), userId);
+        // Today's counters of new accounts (usage_counters; a missing counter is 0)
+        Map<String, Integer> counted = UsageCounters.read(jdbc, userId, LocalDate.now(clock.withZone(JAPAN)),
+                UsageCounters.PINS, UsageCounters.POSTS, UsageCounters.VIDEOS);
+        DailyUsage today = new DailyUsage(counted.get(UsageCounters.POSTS), postsPerDay,
+                counted.get(UsageCounters.PINS), pinsPerDay, counted.get(UsageCounters.VIDEOS), videosPerDay);
+        // users.google_id / facebook_id: "GOOGLE" before "FACEBOOK" (block K3; the side table had no order)
+        List<String> linked = user.linkedProviders();
         Instant muted = user.getReportMutedUntil() != null && user.getReportMutedUntil().isAfter(now)
                 ? user.getReportMutedUntil() : null;
-        // "xu" of the daily quests (V25): not mapped in User, which only feature/coin keeps in step with its book
-        Integer coins = jdbc.queryForObject("SELECT coins FROM users WHERE id = ?", Integer.class, userId);
-
+        // what the daily quests pay (app.quests.*), shown in the point rules of "Tôi"
+        QuestPointRule questPointRule = new QuestPointRule(quests.getPointsPerQuest(), quests.getBonusPoints(),
+                quests.getStreakEvery(), quests.getStreakPoints(), quests.getPointsMonthCap());
+        // coins: the "xu" are gone (block K2); the key stays at 0 for the mobile app (mobile-quest-changes.md)
         return new ProfileResponse(user.getId(), user.getEmail(), user.getDisplayName(), user.getAvatarUrl(),
-                user.getRole().name(), user.getRole().label(), user.getPoints(), coins == null ? 0 : coins,
+                user.getRole().name(), user.getRole().label(), user.getPoints(), 0,
                 ranks, tags, pendingTag,
                 user.getAreaId(), areaName, user.getStage(), user.getCreatedAt(), ageDays,
                 ageDays < newAccountDays, newAccountDays, today, muted,
-                user.getPasswordHash() != null, linked, saved.count(userId));
+                user.getPasswordHash() != null, linked, saved.count(userId), questPointRule);
     }
 
     @Transactional
@@ -134,7 +135,7 @@ public class ProfileService {
      * <p>
      * The answer reads only the users row, the area's name and the chosen topics, unlike {@link #update}, whose answer
      * is the whole "Tôi" page (saved items, tags, ranks…): a table of another feature that cannot be read (on 11/13 the
-     * shared database still lacked V22 {@code saved_phrases}) no longer undoes the save.
+     * shared database still lacked V22, the table of the phrases saved with "Lưu") no longer undoes the save.
      * <p>
      * The users row is locked first, in the order of {@link InterestService#update} and {@link #deleteAccount}, so a save
      * that meets a deletion waits for it and then answers 401 instead of writing an area on the deleted account.
@@ -169,21 +170,22 @@ public class ProfileService {
     /**
      * Staff may delete their own account too, except the last active Admin ({@link ActiveAdminGuard}). The account's
      * posts, questions, comments and answers are kept but hidden from everyone ({@link ActiveAuthors}); the comment
-     * counts of the posts it commented on are recounted in the same transaction, and "Bài nổi bật" after it
-     * ({@link AuthorStatusSync}).
+     * counts of the posts it commented on are recounted in the same transaction ({@link AuthorStatusSync}); "Bài nổi
+     * bật" leaves them out as soon as it is read ({@link ActiveAuthors}).
      * <p>
      * As the "Xóa tài khoản" box says: the profile is anonymized (area, stage and chosen interest topics included),
-     * the points and the "xu" go to 0, the identity tags are revoked,
+     * the points go to 0, the identity tags are revoked (their APPROVED request rows become REVOKED),
      * pending tag requests are closed (REJECTED, "Tài khoản đã xóa") and every tag proof photo is discarded (file
      * removed after commit). The daily quests, their done days and the log of flash card answers are deleted, so are the
      * conversations with Trợ lý Senpai and its daily counters and the stars the account gave to posts, comments and
-     * answers. Point,
-     * xu and tag history rows stay. The chat encryption key is revoked and the Web Push
+     * answers. Point
+     * and tag history rows stay (quest point lines included). The chat encryption key is revoked and the Web Push
      * subscriptions are deleted; its live update streams close after the commit.
      * <p>
      * READ COMMITTED like an Admin's lock ({@code AdminUserService.updateUserStatus}): the comment recount then locks
      * only the posts it changes, not every post row it reads, so a member commenting at the same time waits for no
-     * other post and the two cannot deadlock.
+     * other post and the two cannot deadlock. Lock order: the posts it commented on, then its users row, then the
+     * account's other rows (chat keys, tag proof photos, tag requests, …).
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public void deleteAccount(Long userId) {
@@ -192,47 +194,70 @@ public class ProfileService {
         if (user.getRole() == Role.ADMIN) {
             adminGuard.assertAnotherActiveAdmin(userId);
         }
+        // The users row next (after the posts above), before the proof photos and the tag requests below: a Moderator's
+        // decision on a tag request locks the member's users row before the request too (TagService), so it either
+        // waits for this deletion or makes it wait, and the two never deadlock
+        jdbc.query("SELECT id FROM users WHERE id = ? FOR UPDATE", (rs, i) -> rs.getLong(1), userId);
         Instant now = clock.instant();
-        providers.deleteByUserId(userId);
-        jdbc.update("UPDATE user_tags SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL",
-                Timestamp.from(now), userId);
-        // "Tin nhắn": nobody can encrypt to the account any more, and no browser gets its notifications
+        // "Tin nhắn": nobody can encrypt to the account any more (its push subscriptions go after the users row lock)
         jdbc.update("UPDATE chat_keys SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL",
                 Timestamp.from(now), userId);
-        jdbc.update("DELETE FROM push_subscriptions WHERE user_id = ?", userId);
         media.discard(jdbc.queryForList("""
                 SELECT proof_media_id FROM tag_requests WHERE user_id = ? AND proof_media_id IS NOT NULL""",
                 Long.class, userId));
+        // One statement for the tags: held tags (APPROVED) are revoked, waiting requests closed. status is assigned
+        // last, so the CASEs before it still read the old status. A Moderator's approval that got the users row first
+        // has committed by now, so the tag it gave is revoked here; one that comes later finds the request closed
         jdbc.update("""
-                UPDATE tag_requests SET status = 'REJECTED', reject_reason = ?, reviewed_at = ?
-                WHERE user_id = ? AND status = 'PENDING'""", DELETED_ACCOUNT_REASON, Timestamp.from(now), userId);
-        // points is read-only in User (kept in step with point_transactions by PointService), and the "xu" of the
-        // daily quests (coins, kept with coin_transactions by CoinLedger) are not mapped at all; both go to 0 in this
+                UPDATE tag_requests
+                SET reject_reason = CASE WHEN status = 'PENDING' THEN ? ELSE reject_reason END,
+                    reviewed_at   = CASE WHEN status = 'PENDING' THEN ? ELSE reviewed_at END,
+                    revoked_at    = CASE WHEN status = 'APPROVED' THEN ? ELSE revoked_at END,
+                    status        = CASE status WHEN 'PENDING' THEN 'REJECTED' WHEN 'APPROVED' THEN 'REVOKED' END
+                WHERE user_id = ? AND status IN ('PENDING', 'APPROVED')""",
+                DELETED_ACCOUNT_REASON, Timestamp.from(now), Timestamp.from(now), userId);
+        // points is read-only in User (kept in step with point_transactions by PointService): it goes to 0 in this
         // one statement. Area and stage are cleared here too: the entity was read before this statement locked the
         // row, so an area saved meanwhile ("Điều chỉnh" on the Home, Tôi) is not in it, and User.anonymize alone
-        // (@DynamicUpdate: only what changed from that read is written) would leave it on the deleted account
-        jdbc.update("UPDATE users SET points = 0, coins = 0, area_id = NULL, stage = NULL WHERE id = ?", userId);
+        // (@DynamicUpdate: only what changed from that read is written) would leave it on the deleted account. The
+        // Google/Facebook links go the same way (a link written meanwhile included), so the person can sign up again
+        // with the same account
+        jdbc.update("""
+                UPDATE users SET points = 0, area_id = NULL, stage = NULL, google_id = NULL, facebook_id = NULL
+                WHERE id = ?""", userId);
+        // No browser gets the account's chat notifications any more. After the users row is locked: a browser that
+        // subscribes locks this users row before push_subscriptions (NotifyRepository.lockSettings), so the two wait
+        // for each other instead of deadlocking
+        jdbc.update("DELETE FROM push_subscriptions WHERE user_id = ?", userId);
         // "Chủ đề quan tâm" go with the area and stage (User.anonymize). After the users row is locked, the order of
         // InterestService.update, so a save of the topics at the same moment waits instead of deadlocking
-        jdbc.update("DELETE FROM user_interest_topics WHERE user_id = ?", userId);
-        // "Nhiệm vụ hằng ngày": the quests (their counted entries go by cascade), the done days of the streak and the
-        // log of flash card answers. The account is never deleted for good, so ON DELETE CASCADE never runs; after the
-        // users row is locked, the order of every quest and xu write (MemberGuard). The book of xu stays, as the
-        // point history does
+        jdbc.update("DELETE FROM interactions WHERE user_id = ? AND kind = 'INTEREST'", userId);
+        // "Nhiệm vụ hằng ngày": the quests (their counted entries are a list on the quest row), the done days of the
+        // streak and the times of the flash card answers (answered_at of the CARD rows; a CARD row that held nothing
+        // else goes, the "Chưa thuộc" / "Đã thuộc" marks stay as before). The account is never deleted for good, so
+        // ON DELETE CASCADE never runs; after the users row is locked, the order of every quest and quest point write
+        // (MemberGuard). The quest point lines stay, as the rest of the point history does
         jdbc.update("DELETE FROM user_daily_quests WHERE user_id = ?", userId);
         jdbc.update("DELETE FROM user_quest_days WHERE user_id = ?", userId);
-        jdbc.update("DELETE FROM phrase_answer_log WHERE user_id = ?", userId);
+        jdbc.update("DELETE FROM interactions WHERE user_id = ? AND kind = 'CARD' AND value IS NULL", userId);
+        jdbc.update("""
+                UPDATE interactions SET answered_at = NULL
+                WHERE user_id = ? AND kind = 'CARD' AND answered_at IS NOT NULL""", userId);
         // "Trợ lý Senpai": the conversations (their messages go by cascade) and the daily counters; after the users row
         // is locked, the order of every assistant write (AssistantService)
         jdbc.update("DELETE FROM assistant_conversations WHERE user_id = ?", userId);
-        jdbc.update("DELETE FROM assistant_daily_usage WHERE user_id = ?", userId);
+        // the assistant's daily counters only; never DAY / POSTS / PINS / VIDEOS (a post in flight holds DAY and waits
+        // for this users row; those numbers are kept, as before). Skipped on a database without V40
+        if (UsageCounters.tableExists(jdbc)) {
+            UsageCounters.deleteMember(jdbc, userId, UsageCounters.ASSISTANT_DOCUMENTS,
+                    UsageCounters.ASSISTANT_QUESTIONS);
+        }
         // "Đánh giá từ cộng đồng" (RT-10): the stars the account gave. They no longer count (deleted is not active)
         // and can never count again, so nothing is kept. After the users row is locked: a rating locks the post (and
         // comment) row, then this users row FOR SHARE before it writes (BlogActionService.lockRater), so a rating sent
         // at this moment is either written before the lock above is granted (and deleted here) or waits for this
         // commit and is then refused, holding no rating row these statements need (no deadlock)
-        jdbc.update("DELETE FROM blog_ratings WHERE user_id = ?", userId);
-        jdbc.update("DELETE FROM comment_ratings WHERE user_id = ?", userId);
+        jdbc.update("DELETE FROM interactions WHERE user_id = ? AND kind = 'RATING'", userId);
         // "Sổ làm thêm": shifts, templates, pay records, wages, alert marks, settings, long vacations and work places
         // (private to the member, nothing is kept). After the users row is locked, the order of every work write
         // (MemberGuard.lockMember), so a shift saved at this moment waits and is then refused. The tables holding the

@@ -22,10 +22,25 @@ public final class ProfileDtos {
     }
 
     /**
+     * Rank points the daily quests pay ({@code app.quests.*}, block K2), so the point rules on "Tôi" show the values
+     * the server pays instead of numbers written into the page.
+     *
+     * @param perQuest     points of each completed quest ({@code points-per-quest})
+     * @param dayBonus     points when every quest of the day is done ({@code bonus-points})
+     * @param streakEvery  every this many days in a row ({@code streak-every}) ...
+     * @param streakPoints ... gives these points ({@code streak-points})
+     * @param monthCap     quest points in one Japan month, at most ({@code points-month-cap})
+     */
+    public record QuestPointRule(int perQuest, int dayBonus, int streakEvery, int streakPoints, int monthCap) {
+    }
+
+    /**
      * @param points     rank points (users.points)
-     * @param coins      balance of "xu" earned by the daily quests (users.coins); never part of the rank until the
-     *                   Member exchanges them (POST /api/me/coins/exchange)
+     * @param coins      always 0: the "xu" of the daily quests are gone (block K2, quests pay rank points); kept for
+     *                   the mobile app builds that still read it (mobile-quest-changes.md)
+     * @param ranks      the three ranks, lowest first ({@link Ranks})
      * @param savedCount places, posts, questions, guides and phrases listed on "Đã lưu" (/saved)
+     * @param questPointRule what the daily quests pay (added at the end, so the other keys keep their order)
      */
     public record ProfileResponse(
             Long id,
@@ -50,7 +65,8 @@ public final class ProfileDtos {
             Instant reportMutedUntil,
             boolean hasPassword,
             List<String> linkedProviders,
-            int savedCount) {
+            int savedCount,
+            QuestPointRule questPointRule) {
     }
 
     public record UpdateProfileRequest(

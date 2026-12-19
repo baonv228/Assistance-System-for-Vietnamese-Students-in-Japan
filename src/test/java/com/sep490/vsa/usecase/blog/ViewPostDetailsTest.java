@@ -41,7 +41,7 @@ class ViewPostDetailsTest extends UseCaseTestBase {
         long post = insertBlog(author, "POST", "Kinh nghiệm làm thẻ cư trú " + tk, "Mang theo hộ chiếu và ảnh 3x4.",
                 "PUBLISHED", Instant.now(), topic("Thủ tục giấy tờ"), topic("Visa và cư trú"));
         long place = place("Phòng hành chính quận " + tk);
-        jdbc.update("INSERT INTO blog_place_links (blog_id, place_id) VALUES (?, ?)", post, place);
+        jdbc.update("INSERT INTO content_links (blog_id, place_id) VALUES (?, ?)", post, place);
         long passed = media(author, post, "PASSED", 0);
         long scanning = media(author, post, "PROCESSING", 1);
         long rejected = media(author, post, "REJECTED", 2);
@@ -172,7 +172,7 @@ class ViewPostDetailsTest extends UseCaseTestBase {
         long removed = place("Nơi bị gỡ " + tk);
         jdbc.update("UPDATE places SET status = 'MERGED', merged_into_id = ? WHERE id = ?", kept, merged);
         jdbc.update("UPDATE places SET status = 'REMOVED', removed_reason = 'test' WHERE id = ?", removed);
-        jdbc.update("INSERT INTO blog_place_links (blog_id, place_id) VALUES (?, ?), (?, ?)", post, merged, post, removed);
+        jdbc.update("INSERT INTO content_links (blog_id, place_id) VALUES (?, ?), (?, ?)", post, merged, post, removed);
 
         JsonNode places = data(getAs(null, "/api/blogs/{id}", post).andExpect(status().isOk())).get("places");
 
@@ -337,7 +337,7 @@ class ViewPostDetailsTest extends UseCaseTestBase {
         JsonNode d = data(getAs(reader, "/api/blogs/{id}", post).andExpect(status().isOk()));
         assertThat(d.get("likeCount").asInt()).isEqualTo(2);
         assertThat(d.get("viewer").get("liked").asBoolean()).isTrue();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM blog_likes WHERE blog_id = ?", Integer.class, post)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE blog_id = ? AND kind = 'LIKE'", Integer.class, post)).isEqualTo(2);
 
         deleteAs(reader, "/api/blogs/{id}/like", post)
                 .andExpect(status().isOk())
@@ -393,8 +393,8 @@ class ViewPostDetailsTest extends UseCaseTestBase {
         }
         assertThat(jdbc.queryForMap("SELECT like_count, comment_count, updated_at, is_edited FROM blogs WHERE id = ?", post))
                 .isEqualTo(before);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM blog_likes WHERE blog_id = ?", Integer.class, post)).isZero();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM saved_blogs WHERE blog_id = ?", Integer.class, post)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE blog_id = ? AND kind = 'LIKE'", Integer.class, post)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE blog_id = ? AND kind = 'SAVE'", Integer.class, post)).isZero();
 
         for (String state : List.of("PROCESSING", "HIDDEN")) {
             long unpublished = insertBlog(author, "POST", "Chưa đăng " + token(), "x", state, Instant.now(),
@@ -414,7 +414,7 @@ class ViewPostDetailsTest extends UseCaseTestBase {
                 INSERT INTO media (owner_id, media_type, storage_key, mime_type, size_bytes, width, height, scan_status)
                 VALUES (?, 'IMAGE', ?, 'image/jpeg', 1024, 64, 48, ?)""", owner, key, scanStatus);
         long id = jdbc.queryForObject("SELECT id FROM media WHERE storage_key = ?", Long.class, key);
-        jdbc.update("INSERT INTO blog_media (blog_id, media_id, sort_order) VALUES (?, ?, ?)", blogId, id, sortOrder);
+        jdbc.update("UPDATE media SET blog_id = ?, sort_order = ? WHERE id = ?", blogId, sortOrder, id);
         return id;
     }
 

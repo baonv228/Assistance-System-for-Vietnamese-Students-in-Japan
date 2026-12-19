@@ -81,8 +81,8 @@ public class DevSampleMarks {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public int markLibrary(long userId) {
         jdbc.queryForList("SELECT id FROM users WHERE id = ? FOR UPDATE", Long.class, userId);
-        Integer marks = jdbc.queryForObject("SELECT COUNT(*) FROM user_phrase_marks WHERE user_id = ?", Integer.class,
-                userId);
+        Integer marks = jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE user_id = ? AND kind = 'CARD'",
+                Integer.class, userId);
         if (marks != null && marks > 0) {
             return 0;
         }
@@ -91,12 +91,13 @@ public class DevSampleMarks {
         for (int i = 0; i < library.size(); i++) {
             int hand = i % 3;
             if (hand < 2) {                       // 0 = "Đã thuộc", 1 = "Chưa thuộc", 2 = no mark ("Chưa luyện")
-                rows.add(new Object[] {userId, library.get(i), hand == 0, hand == 1});
+                rows.add(new Object[] {userId, library.get(i), hand == 0 ? 1 : 0});
             }
         }
         if (!rows.isEmpty()) {
             jdbc.batchUpdate("""
-                    INSERT INTO user_phrase_marks (user_id, phrase_id, is_learned, is_learning) VALUES (?, ?, ?, ?)""",
+                    INSERT INTO interactions (user_id, phrase_id, kind, value, updated_at)
+                    VALUES (?, ?, 'CARD', ?, CURRENT_TIMESTAMP)""",
                     rows);
         }
         return rows.size();

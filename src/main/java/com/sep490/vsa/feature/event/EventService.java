@@ -20,13 +20,13 @@ import com.sep490.vsa.feature.event.EventDtos.TabCount;
 import com.sep490.vsa.feature.event.EventDtos.Viewer;
 import com.sep490.vsa.feature.event.EventRepository.EventRow;
 import com.sep490.vsa.feature.event.EventRepository.OwnRow;
-import com.sep490.vsa.feature.event.EventRepository.RankRow;
 import com.sep490.vsa.feature.event.EventRepository.ReviewRow;
 import com.sep490.vsa.feature.event.EventRules.CleanEvent;
 import com.sep490.vsa.feature.media.InvalidMediaException;
 import com.sep490.vsa.feature.media.MediaService;
 import com.sep490.vsa.feature.media.MediaService.Prepared;
 import com.sep490.vsa.feature.report.ContentReportService;
+import com.sep490.vsa.feature.user.Ranks;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -158,11 +158,10 @@ public class EventService {
         List<ReviewRow> rows = repository.reviews(eventId, viewerId);
         Map<Long, List<Media>> mediaByReview = repository.mediaOf(rows.stream().map(ReviewRow::id).toList(), viewerId);
         Map<Long, List<Tag>> tags = repository.tagsOf(rows.stream().map(ReviewRow::authorId).distinct().toList());
-        List<RankRow> ranks = repository.ranks();
         Set<Long> liked = viewerId == null ? Set.of() : repository.likedReviews(eventId, viewerId);
         List<ReviewItem> reviews = rows.stream().map(r -> new ReviewItem(r.id(),
                 new Author(r.authorId(), r.authorName(), r.avatarUrl(), tags.getOrDefault(r.authorId(), List.of()),
-                        rankName(ranks, r.authorPoints())),
+                        rankName(r.authorPoints())),
                 r.rating(), r.content(), r.year(), r.status(), r.edited(), r.createdAt(), r.likeCount(),
                 mediaByReview.getOrDefault(r.id(), List.of()), viewerId != null && viewerId.equals(r.authorId()),
                 liked.contains(r.id()))).toList();
@@ -317,8 +316,9 @@ public class EventService {
                 !"UPCOMING".equals(state), avg, count);
     }
 
-    static String rankName(List<RankRow> ranksHighFirst, int points) {
-        return ranksHighFirst.stream().filter(r -> points >= r.minPoints()).map(RankRow::name).findFirst().orElse(null);
+    /** The rank name next to a reviewer ({@link Ranks}); null below every rank, as with the table before. */
+    static String rankName(int points) {
+        return Ranks.nameOf(points);
     }
 
     static ApiException notFound() {

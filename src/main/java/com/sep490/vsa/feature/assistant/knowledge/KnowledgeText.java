@@ -45,8 +45,9 @@ public final class KnowledgeText {
      * question word only when it is one of these ("người", "làm", "đâu"), so "thẻ", "vé", "đau", "nhà", "đăng",
      * "vay", "thời" typed with accents are words of the subject although they fold to common words ("the", "ve",
      * "dau", "nha", "dang", "vay", "thoi"). The second line: fillers of a question typed with accents ("cả… lẫn", "cùng
-     * lúc", "xem", "hơn", "khoảng") whose letters without accents are words of a subject ("cá", "lần", "lục"), so only
-     * {@link #COMMON} keeps them for text typed without accents. Compared by {@link #accentKey}.
+     * lúc", "xem", "hơn", "khoảng", "đầy" of "đầy đủ ra") whose letters without accents are words of a subject ("cá",
+     * "lần", "lục"), so only {@link #COMMON} keeps them for text typed without accents. Compared by
+     * {@link #accentKey}.
      */
     static final Set<String> ACCENTED_COMMON = Set.of(
             "ah", "ai", "anh", "bạn", "bao", "bị", "biết", "bn", "các", "cần", "chỉ", "chị", "chi", "cho", "chứ",
@@ -57,7 +58,7 @@ public final class KnowledgeText {
             "ơi", "phải", "ra", "rồi", "sang", "sao", "sẽ", "sinh", "thế", "thì", "thôi", "tôi", "tới", "từ", "tự",
             "và", "vào", "vậy", "về", "vì", "việt", "viết", "với", "cách", "mấy", "muốn", "hả", "vâng", "ấy", "kia",
             "cả", "lẫn", "cùng", "lúc", "hẳn", "xem", "hơn", "khoảng", "lắm", "rất", "quá", "nữa", "luôn", "thật",
-            "đều", "vừa", "hết", "gồm");
+            "đều", "vừa", "hết", "gồm", "đầy");
     private static final Set<String> ACCENTED_COMMON_KEYS = ACCENTED_COMMON.stream().map(KnowledgeText::accentKey)
             .collect(Collectors.toUnmodifiableSet());
     /** The five tone marks (NFD): moved to the end by {@link #accentKey}. */

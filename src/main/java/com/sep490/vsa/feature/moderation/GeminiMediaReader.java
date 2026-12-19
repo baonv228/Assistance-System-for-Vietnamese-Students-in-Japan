@@ -63,7 +63,7 @@ import java.util.regex.Pattern;
  * of an uploaded video uses that reservation, so for large videos the limit is approximate: their request really
  * starts only after the upload and Google's processing (up to {@link #FILE_ACTIVE_WAIT}). No lock is held while a
  * request runs. Every {@code generateContent} request and every upload sent, answered or not, is counted in
- * {@code api_usage} ({@link #GENERATE_USAGE}, {@link #UPLOAD_USAGE}) through {@link ApiUsageCounter}; polling and
+ * {@code usage_counters} ({@link #GENERATE_USAGE}, {@link #UPLOAD_USAGE}) through {@link ApiUsageCounter}; polling and
  * deleting an uploaded file are not counted, nor is a BUSY reading. The key travels in the {@code x-goog-api-key}
  * header, never in a URL, and is never logged. On Windows the client also trusts the Windows certificate store
  * ({@link WindowsTrust}), for antivirus software that scans HTTPS.
@@ -75,9 +75,9 @@ public class GeminiMediaReader implements MediaReader {
 
     private static final Logger log = LoggerFactory.getLogger(GeminiMediaReader.class);
 
-    /** {@code api_usage.service} of a {@code generateContent} request. */
+    /** {@code usage_counters.counter} of a {@code generateContent} request. */
     public static final String GENERATE_USAGE = "GEMINI_GENERATE";
-    /** {@code api_usage.service} of a file upload through the Files API (start + upload/finalize count as one). */
+    /** {@code usage_counters.counter} of a file upload through the Files API (start + upload/finalize count as one). */
     public static final String UPLOAD_USAGE = "GEMINI_FILE_UPLOAD";
 
     /** Sent with every file as {@code systemInstruction}. */
@@ -169,7 +169,7 @@ public class GeminiMediaReader implements MediaReader {
 
     /**
      * @param baseUrl e.g. https://generativelanguage.googleapis.com
-     * @param usage   counts the generateContent requests and uploads sent ({@code api_usage})
+     * @param usage   counts the generateContent requests and uploads sent ({@code usage_counters})
      */
     public GeminiMediaReader(String apiKey, String model, String baseUrl, int requestsPerMinute, ObjectMapper json,
                              ApiUsageCounter usage) {
@@ -810,7 +810,7 @@ public class GeminiMediaReader implements MediaReader {
         try {
             usage.count(service);
         } catch (RuntimeException e) {
-            log.warn("Could not count a {} request in api_usage: {}", service, e.getMessage());
+            log.warn("Could not count a {} request in usage_counters: {}", service, e.getMessage());
         }
     }
 

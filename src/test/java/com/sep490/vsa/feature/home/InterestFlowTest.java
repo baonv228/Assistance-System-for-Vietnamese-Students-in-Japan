@@ -51,7 +51,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * "Chủ đề quan tâm" a Member chooses ({@code /api/me/interests}, table {@code user_interest_topics}), end to end
+ * "Chủ đề quan tâm" a Member chooses ({@code /api/me/interests}, the INTEREST rows of {@code interactions}), end to end
  * against MySQL ({@code asvsj_test}). Not one transaction: the saves commit, as two saves at once must; every test
  * deletes its members (their choices go with them) and posts afterwards. How the choice ranks "Dành cho bạn" is
  * checked in HomeFeedFlowTest.
@@ -91,7 +91,7 @@ class InterestFlowTest {
 
     @AfterEach
     void cleanUp() {
-        jdbc.update("UPDATE blog_topics SET is_active = TRUE WHERE name IN ('Nhà ở', 'Y tế')");
+        jdbc.update("UPDATE catalog_items SET is_active = TRUE WHERE scope = 'BLOG_TOPIC' AND name IN ('Nhà ở', 'Y tế')");
         for (long id : users) {
             jdbc.update("DELETE FROM blogs WHERE author_id = ?", id);
         }
@@ -108,7 +108,7 @@ class InterestFlowTest {
         List<String> names = JsonPath.read(body, "$.data.topics[*].name");
         // Every active topic but "Khác", in the Blog's order
         assertThat(names).isEqualTo(jdbc.queryForList(
-                "SELECT name FROM blog_topics WHERE is_active AND NOT is_other ORDER BY sort_order, name", String.class));
+                "SELECT name FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND is_active AND NOT is_other ORDER BY sort_order, name", String.class));
         assertThat(names).doesNotContain("Khác").contains("Nhà ở", "Học tiếng Nhật");
         assertThat((List<?>) JsonPath.read(body, "$.data.topics[?(@.chosen == true)]")).isEmpty();
         assertThat((List<?>) JsonPath.read(body, "$.data.topics[?(@.learnt == true)]")).isEmpty();
@@ -131,10 +131,10 @@ class InterestFlowTest {
 
         // DATETIME keeps whole seconds
         Timestamp first = Timestamp.from(Instant.now().minus(Duration.ofDays(3)).truncatedTo(ChronoUnit.SECONDS));
-        jdbc.update("UPDATE user_interest_topics SET created_at = ? WHERE user_id = ?", first, member);
+        jdbc.update("UPDATE interactions SET created_at = ? WHERE user_id = ? AND kind = 'INTEREST'", first, member);
         putInterests(member, List.of(housing, health)).andExpect(status().isOk());
         assertThat(chosenIds(member)).containsExactlyInAnyOrder(housing, health);
-        assertThat(jdbc.queryForObject("SELECT created_at FROM user_interest_topics WHERE user_id = ? AND topic_id = ?",
+        assertThat(jdbc.queryForObject("SELECT created_at FROM interactions WHERE user_id = ? AND topic_id = ? AND kind = 'INTEREST'",
                 Timestamp.class, member, housing)).isEqualTo(first);
 
         String body = getInterests(member).andExpect(status().isOk()).andReturn().getResponse()
@@ -151,7 +151,7 @@ class InterestFlowTest {
     @Test
     void atMostFiveOfferedTopicsAndNothingChangesOnARefusal() throws Exception {
         List<Long> offered = jdbc.queryForList(
-                "SELECT id FROM blog_topics WHERE is_active AND NOT is_other ORDER BY sort_order LIMIT 6", Long.class);
+                "SELECT id FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND is_active AND NOT is_other ORDER BY sort_order LIMIT 6", Long.class);
         assertThat(offered).hasSize(6);
         putInterests(member, offered.subList(0, 2)).andExpect(status().isOk());
 
@@ -166,12 +166,22 @@ class InterestFlowTest {
         putInterests(member, offered.subList(0, 2)).andExpect(status().isOk());
 
         // "Khác", a switched-off topic and an id that does not exist are never offered
-        long other = jdbc.queryForObject("SELECT id FROM blog_topics WHERE is_other LIMIT 1", Long.class);
-        long missing = jdbc.queryForObject("SELECT MAX(id) + 1000 FROM blog_topics", Long.class);
-        jdbc.update("UPDATE blog_topics SET is_active = FALSE WHERE name = 'Y tế'");
-        for (long bad : List.of(other, missing, topic("Y tế"))) {
-            putInterests(member, List.of(offered.get(0), bad)).andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.message").value(InterestService.NOT_OFFERED));
+        long other = jdbc.queryForObject("SELECT id FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND is_other LIMIT 1", Long.class);
+        long missing = jdbc.queryForObject("SELECT MAX(id) + 1000 FROM catalog_items", Long.class);
+        jdbc.update("UPDATE catalog_items SET is_active = FALSE WHERE scope = 'BLOG_TOPIC' AND name = 'Y tế'");
+        // and a topic of another list in catalog_items (a learning topic of "Nhật ngữ") is no blog topic
+        String learningCode = "k7" + UUID.randomUUID().toString().substring(0, 8);
+        jdbc.update("INSERT INTO catalog_items (scope, code, name, icon) VALUES ('LEARNING_TOPIC', ?, 'Chủ đề học K7', 'label')",
+                learningCode);
+        long learning = jdbc.queryForObject("SELECT id FROM catalog_items WHERE scope = 'LEARNING_TOPIC' AND code = ?",
+                Long.class, learningCode);
+        try {
+            for (long bad : List.of(other, missing, topic("Y tế"), learning)) {
+                putInterests(member, List.of(offered.get(0), bad)).andExpect(status().isBadRequest())
+                        .andExpect(jsonPath("$.message").value(InterestService.NOT_OFFERED));
+            }
+        } finally {
+            jdbc.update("DELETE FROM catalog_items WHERE id = ?", learning);
         }
         // No list, or a hole in it
         for (String json : List.of("{}", "{\"topicIds\":null}", "{\"topicIds\":[" + offered.get(0) + ",null]}")) {
@@ -188,17 +198,17 @@ class InterestFlowTest {
         long japanese = topic("Học tiếng Nhật");
         putInterests(member, List.of(housing, japanese)).andExpect(status().isOk());
 
-        jdbc.update("UPDATE blog_topics SET is_active = FALSE WHERE name = 'Nhà ở'");
+        jdbc.update("UPDATE catalog_items SET is_active = FALSE WHERE scope = 'BLOG_TOPIC' AND name = 'Nhà ở'");
         String body = getInterests(member).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
         assertThat((List<String>) JsonPath.read(body, "$.data.topics[*].name")).doesNotContain("Nhà ở");
         assertThat(interests.interests(member)).extracting(Interest::name).containsExactly("Học tiếng Nhật");
         assertThat(home.member(member).chosenInterests()).containsExactly("Học tiếng Nhật");
 
-        jdbc.update("UPDATE blog_topics SET is_active = TRUE WHERE name = 'Nhà ở'");
+        jdbc.update("UPDATE catalog_items SET is_active = TRUE WHERE scope = 'BLOG_TOPIC' AND name = 'Nhà ở'");
         assertThat(interests.interests(member)).extracting(Interest::name).containsExactly("Nhà ở", "Học tiếng Nhật");
 
         // Saving while it is off drops it: the page no longer showed it
-        jdbc.update("UPDATE blog_topics SET is_active = FALSE WHERE name = 'Nhà ở'");
+        jdbc.update("UPDATE catalog_items SET is_active = FALSE WHERE scope = 'BLOG_TOPIC' AND name = 'Nhà ở'");
         putInterests(member, List.of(japanese)).andExpect(status().isOk());
         assertThat(chosenIds(member)).containsExactly(japanese);
     }
@@ -357,11 +367,11 @@ class InterestFlowTest {
     }
 
     private long topic(String name) {
-        return jdbc.queryForObject("SELECT id FROM blog_topics WHERE name = ?", Long.class, name);
+        return jdbc.queryForObject("SELECT id FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND name = ?", Long.class, name);
     }
 
     private List<Long> chosenIds(long userId) {
-        return jdbc.queryForList("SELECT topic_id FROM user_interest_topics WHERE user_id = ?", Long.class, userId);
+        return jdbc.queryForList("SELECT topic_id FROM interactions WHERE user_id = ? AND kind = 'INTEREST'", Long.class, userId);
     }
 
     private static List<String> flagged(InterestSettings settings, boolean chosen) {
@@ -379,17 +389,17 @@ class InterestFlowTest {
                 INSERT INTO blogs (author_id, blog_type, title, content, status, created_at)
                 VALUES (?, 'POST', ?, 'Nội dung', 'PUBLISHED', ?)""", author, title, Timestamp.from(at));
         long id = jdbc.queryForObject("SELECT id FROM blogs WHERE title = ?", Long.class, title);
-        jdbc.update("INSERT INTO blog_topic_links (blog_id, topic_id) VALUES (?, ?)", id, topic(topicName));
+        jdbc.update("INSERT INTO content_links (blog_id, topic_id) VALUES (?, ?)", id, topic(topicName));
         return id;
     }
 
     private void save(long userId, long blogId, Instant at) {
-        jdbc.update("INSERT INTO saved_blogs (blog_id, user_id, created_at) VALUES (?, ?, ?)", blogId, userId,
+        jdbc.update("INSERT INTO interactions (blog_id, user_id, kind, created_at) VALUES (?, ?, 'SAVE', ?)", blogId, userId,
                 Timestamp.from(at));
     }
 
     private void like(long userId, long blogId, Instant at) {
-        jdbc.update("INSERT INTO blog_likes (blog_id, user_id, created_at) VALUES (?, ?, ?)", blogId, userId,
+        jdbc.update("INSERT INTO interactions (blog_id, user_id, kind, created_at) VALUES (?, ?, 'LIKE', ?)", blogId, userId,
                 Timestamp.from(at));
     }
 

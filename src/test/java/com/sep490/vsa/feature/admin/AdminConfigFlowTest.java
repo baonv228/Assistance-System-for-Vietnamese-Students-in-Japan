@@ -152,7 +152,7 @@ class AdminConfigFlowTest {
             jdbc.update("DELETE FROM users WHERE id = ?", id);
         }
         jdbc.update("DELETE FROM activity_logs WHERE description LIKE ?", "%" + tag + "%");
-        jdbc.update("DELETE FROM email_verification_codes WHERE email LIKE ?", "%" + tag + "%");
+        jdbc.update("DELETE FROM user_tokens WHERE email LIKE ?", "%" + tag + "%");
         contentFilter.keywordsChanged();
     }
 
@@ -493,7 +493,19 @@ class AdminConfigFlowTest {
         long codeOpen = code("codeopen", eightDays, later, null, null);
         long youngUsed = code("young", now.minus(Duration.ofDays(6)), now.minus(Duration.ofDays(6)), null,
                 now.minus(Duration.ofDays(6)));
+        // Block K3: the reset links of accounts share user_tokens (rows without an email); the clean-up of sign-up
+        // codes never deletes them, used or expired
+        long owner = user("USER", "ACTIVE");
+        String link = """
+                INSERT INTO user_tokens (user_id, purpose, token_hash, expires_at, used_at, created_at)
+                VALUES (?, 'RESET_PASSWORD', ?, ?, ?, ?)""";
+        jdbc.update(link, owner, "1".repeat(64), Timestamp.from(eightDays.plus(Duration.ofMinutes(30))),
+                Timestamp.from(eightDays.plusSeconds(60)), Timestamp.from(eightDays));
+        jdbc.update(link, owner, "2".repeat(64), Timestamp.from(eightDays.plus(Duration.ofMinutes(30))), null,
+                Timestamp.from(eightDays));
         codeCleanup.purgeOldCodes();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_tokens WHERE user_id = ?", Long.class, owner))
+                .as("reset links").isEqualTo(2);
         assertThat(codeExists(used)).as("used").isFalse();
         assertThat(codeExists(expired)).as("expired").isFalse();
         assertThat(codeExists(ticketOver)).as("ticket expired").isFalse();
@@ -533,6 +545,32 @@ class AdminConfigFlowTest {
                 prefix + "retained")).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM activity_logs WHERE description = ?", Long.class,
                 prefix + "exact")).isEqualTo(1);
+    }
+
+    /** Rows of a place (its "Lịch sử" tab since block K5) are never purged, whatever their age. */
+    @Test
+    void logRetentionKeepsPlaceRowsForGood() {
+        jdbc.update("UPDATE system_settings SET setting_value = '30' WHERE setting_key = 'log_keep_days'");
+        Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        Timestamp old = Timestamp.from(now.minus(Duration.ofDays(400)));
+        String prefix = "PLACE_RETENTION_" + tag + "_";
+        jdbc.update("INSERT INTO activity_logs (action, target_type, target_id, history_detail, description, created_at) "
+                + "VALUES ('PLACE_RESTORED', 'PLACE', 1, JSON_OBJECT(), ?, ?)", prefix + "place", old);
+        jdbc.update("INSERT INTO activity_logs (action, target_type, target_id, description, created_at) "
+                + "VALUES ('CLOSED_REPORTS_DISMISSED', 'PLACE', 1, ?, ?)", prefix + "place-no-history", old);
+        jdbc.update("INSERT INTO activity_logs (action, target_type, description, created_at) "
+                + "VALUES ('TEST_RETENTION', 'TEST', ?, ?)", prefix + "test", old);
+        jdbc.update("INSERT INTO activity_logs (action, target_type, description, created_at) "
+                + "VALUES ('TEST_RETENTION', NULL, ?, ?)", prefix + "no-target", old);
+        try {
+            new ActivityLogService(logRepository, jdbc, json, systemSettings, transactionManager,
+                    Clock.fixed(now, ZoneOffset.UTC)).purgeOldLogs();
+
+            assertThat(jdbc.queryForList("SELECT description FROM activity_logs WHERE description LIKE ? ORDER BY id",
+                    String.class, prefix + "%")).containsExactly(prefix + "place", prefix + "place-no-history");
+        } finally {
+            jdbc.update("DELETE FROM activity_logs WHERE description LIKE ?", prefix + "%");
+        }
     }
 
     // ---------------------------------------------------------------- helpers
@@ -590,19 +628,19 @@ class AdminConfigFlowTest {
     private long code(String name, Instant createdAt, Instant expiresAt, Instant ticketExpiresAt, Instant usedAt) {
         String email = name + tag + "@cleanup.test";
         jdbc.update("""
-                INSERT INTO email_verification_codes (email, purpose, code_hash, expires_at, verified_at, ticket_hash,
-                                                      ticket_expires_at, used_at, created_at)
+                INSERT INTO user_tokens (email, purpose, token_hash, expires_at, verified_at, ticket_hash,
+                                         ticket_expires_at, used_at, created_at)
                 VALUES (?, 'REGISTER', ?, ?, ?, ?, ?, ?, ?)""",
                 email, "0".repeat(64), Timestamp.from(expiresAt),
                 ticketExpiresAt == null ? null : Timestamp.from(createdAt.plusSeconds(30)),
                 ticketExpiresAt == null ? null : (name + tag + "0".repeat(64)).substring(0, 64),
                 ticketExpiresAt == null ? null : Timestamp.from(ticketExpiresAt),
                 usedAt == null ? null : Timestamp.from(usedAt), Timestamp.from(createdAt));
-        return jdbc.queryForObject("SELECT id FROM email_verification_codes WHERE email = ?", Long.class, email);
+        return jdbc.queryForObject("SELECT id FROM user_tokens WHERE email = ?", Long.class, email);
     }
 
     private boolean codeExists(long id) {
-        return jdbc.queryForObject("SELECT COUNT(*) FROM email_verification_codes WHERE id = ?", Long.class, id) == 1;
+        return jdbc.queryForObject("SELECT COUNT(*) FROM user_tokens WHERE id = ?", Long.class, id) == 1;
     }
 
     private long user(String role, String status) {

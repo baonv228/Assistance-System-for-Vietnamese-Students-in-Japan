@@ -395,7 +395,7 @@ class MapServiceSaveTest {
 
             Invocation call = onlyStatement();
             assertThat((String) call.getArgument(0))
-                    .contains("INSERT IGNORE INTO saved_places (user_id, place_id, saved_at)");
+                    .contains("INSERT IGNORE INTO interactions (user_id, place_id, kind, created_at)");
             assertThat(Arrays.copyOfRange(call.getArguments(), 1, 4))
                     .containsExactly(MEMBER_ID, PLACE_ID, Timestamp.from(NOW));
         }
@@ -407,7 +407,7 @@ class MapServiceSaveTest {
 
             Invocation call = onlyStatement();
             assertThat((String) call.getArgument(0))
-                    .contains("DELETE FROM saved_places WHERE user_id = ? AND place_id = ?");
+                    .contains("DELETE FROM interactions WHERE user_id = ? AND place_id = ? AND kind = 'SAVE'");
             assertThat(Arrays.copyOfRange(call.getArguments(), 1, 3)).containsExactly(MEMBER_ID, PLACE_ID);
         }
     }

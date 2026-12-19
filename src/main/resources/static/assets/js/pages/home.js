@@ -356,7 +356,7 @@ function eventWidget(events) {
         headLink("/events", events.length ? "Tất cả" : "Lịch sự kiện", "Xem tất cả sự kiện"));
 }
 
-/** "Bài nổi bật tuần này / tháng này" (FeaturedSnapshotService), when there is one. */
+/** "Bài nổi bật tuần này / tháng này" (FeaturedPostService), when there is one. */
 function featuredWidget(f) {
     if (!f) {
         return "";
@@ -638,9 +638,10 @@ function bindSpeak(afterSpeak = null) {
  * "Nhiệm vụ hằng ngày": "Nghe" on "Câu tiếng Nhật hôm nay" tells the server, which counts it for "Nghe 3 câu tiếng
  * Nhật" (LISTEN_PHRASES) when the phrase happens to be one of the Member's 3 phrases of the day, or, on a day made
  * before 30/11/2026, completes PHRASE_OF_DAY ("Nghe câu tiếng Nhật hôm nay"). Members only (role USER), never guests
- * or staff (null). Errors are ignored; a quest just completed shows "Xong nhiệm vụ “…” · +10 xu." in the header's
- * notice box (and the day's bonus, when this was the last quest). The server counts a phrase once a day, so one call
- * per page is enough; a failed one is sent again on the next press.
+ * or staff (null). Errors are ignored; a quest just completed shows "Xong nhiệm vụ “…” · +1 điểm." in the header's
+ * notice box (without the points when the month's cap of quest points left none), and the day's bonus when this was
+ * the last quest. The server counts a phrase once a day, so one call per page is enough; a failed one is sent again
+ * on the next press.
  */
 function listenQuest(phrase) {
     if (user?.role !== "USER" || phrase?.id == null) {
@@ -655,9 +656,10 @@ function listenQuest(phrase) {
         apiClient.questEvent({ type: "LISTEN", phraseId: phrase.id }).then((change) => {
             (change?.justCompleted ?? []).forEach((quest) =>
                 showSiteNotice(`Xong nhiệm vụ${quest.title.includes("“") ? `: ${quest.title}` : ` “${quest.title}”`}`
-                    + ` · +${quest.coins} xu.`, "task_alt"));
+                    + (quest.points > 0 ? ` · +${quest.points} điểm.` : "."), "task_alt"));
             if (change?.bonusJustCompleted) {
-                showSiteNotice(`Xong mọi nhiệm vụ hôm nay · +${change.bonusCoins} xu.`, "celebration");
+                showSiteNotice(change.bonusPoints > 0 ? `Xong mọi nhiệm vụ hôm nay · +${change.bonusPoints} điểm.`
+                    : "Xong mọi nhiệm vụ hôm nay.", "celebration");
             }
         }).catch(() => {
             sent = false;

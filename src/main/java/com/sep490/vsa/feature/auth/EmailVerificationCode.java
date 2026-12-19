@@ -11,11 +11,14 @@ import java.time.Duration;
 import java.time.Instant;
 
 /**
- * A 6-digit code emailed during sign-up (table email_verification_codes).
+ * A 6-digit code emailed during sign-up (table user_tokens, the rows that belong to an email without an account: they
+ * have an email and no user_id, which is not mapped here, so an insert leaves it NULL). The reset and verification
+ * links of accounts share the table (user_id, no email); every query of {@link EmailVerificationCodeRepository} filters
+ * by email or ticket, or by {@code email is not null}, so it never sees them.
  * Lifecycle: created → verified (a one-time ticket is issued) → used when the account is created.
  */
 @Entity
-@Table(name = "email_verification_codes")
+@Table(name = "user_tokens")
 public class EmailVerificationCode {
 
     public static final String PURPOSE_REGISTER = "REGISTER";
@@ -30,7 +33,7 @@ public class EmailVerificationCode {
     @Column(nullable = false)
     private String purpose;
 
-    @Column(name = "code_hash", nullable = false)
+    @Column(name = "token_hash", nullable = false)
     private String codeHash;
 
     @Column(nullable = false)

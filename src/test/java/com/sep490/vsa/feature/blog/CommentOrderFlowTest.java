@@ -57,7 +57,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * <p>
  * Ratings are given with {@code PUT /api/comments/{id}/rating} by distinct ACTIVE members, so the rules of
  * {@link Ratings} and the SQL of {@link BlogDetailRepository#commentRatings} (COUNT, SUM of the stars and
- * {@code SUM(r.stars >= 4)} over ACTIVE raters) run as they do on the server. Comments are inserted with SQL one second
+ * {@code SUM(r.value >= 4)} over ACTIVE raters) run as they do on the server. Comments are inserted with SQL one second
  * apart, oldest first, so their time order is fixed. Runs on its own database; every row carries a word only that test
  * uses, and the posts, comments, accounts and the setting a test changes are removed or restored afterwards.
  */
@@ -180,7 +180,7 @@ class CommentOrderFlowTest {
 
         send(delete("/api/me"), raters.get(0), status().isOk());
 
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM comment_ratings WHERE user_id = ?", Integer.class,
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE user_id = ? AND kind = 'RATING' AND comment_id IS NOT NULL", Integer.class,
                 raters.get(0))).isZero();
         String page = view(post);
         assertThat(ids(comments(page))).containsExactly(c1, c2);
@@ -334,7 +334,7 @@ class CommentOrderFlowTest {
         assertPlaceholder(node(nodes, hidden));
         assertThat(ids(replies(node(nodes, hidden)))).containsExactly(reply);
         // the stars are still stored, they only stop counting
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM comment_ratings WHERE comment_id = ?", Integer.class,
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE comment_id = ? AND kind = 'RATING'", Integer.class,
                 hidden)).isEqualTo(3);
 
         long question = blog(member(), "QA");

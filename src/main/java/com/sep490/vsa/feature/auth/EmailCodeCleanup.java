@@ -12,9 +12,10 @@ import java.time.Duration;
 import java.time.Instant;
 
 /**
- * Removes old sign-up codes every day at 03:30 Japan time, so email_verification_codes does not grow forever. Only rows
- * older than {@link #KEEP_FOR} that are used, replaced or expired go (see
- * {@link EmailVerificationCodeRepository#deleteFinishedBefore}); the sending limits look back 24 hours only.
+ * Removes old sign-up codes every day at 03:30 Japan time, so user_tokens does not grow forever. Only sign-up codes (rows
+ * with an email) older than {@link #KEEP_FOR} that are used, replaced or expired go (see
+ * {@link EmailVerificationCodeRepository#deleteFinishedBefore}); the reset links of accounts are never touched; the
+ * sending limits look back 24 hours only.
  */
 @Component
 public class EmailCodeCleanup {

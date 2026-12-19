@@ -3,8 +3,6 @@ package com.sep490.vsa.feature.quest;
 import com.sep490.vsa.common.exception.ApiException;
 import com.sep490.vsa.common.live.LiveEvents;
 import com.sep490.vsa.common.security.AppUserPrincipal;
-import com.sep490.vsa.feature.coin.CoinDtos.Wallet;
-import com.sep490.vsa.feature.coin.CoinLedger;
 import com.sep490.vsa.feature.notification.NotificationService;
 import com.sep490.vsa.feature.quest.QuestDtos.Action;
 import com.sep490.vsa.feature.quest.QuestDtos.Bonus;
@@ -35,7 +33,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -53,16 +50,17 @@ import java.util.stream.Collectors;
  * Member (role USER) gets a few small study quests, made on first need ({@link QuestGenerator}; since 30/11/2026 two:
  * "Ôn 10 thẻ ghi nhớ" and "Nghe 3 câu tiếng Nhật", their entries chosen from the Member's interests); flash card
  * answers ({@code POST /api/phrases/{id}/flash}, through {@link #recordFlash}) and events ({@code LISTEN} of a phrase)
- * move them; a completed quest pays xu at once ({@link CoinLedger}, never rank points), and so does a day with every
- * quest done (bonus, a streak milestone every {@code streak-every} days).
+ * move them; a completed quest pays rank points at once ({@link QuestPoints}; block K2, the "xu" are gone), and so
+ * does a day with every quest done (bonus, a streak milestone every {@code streak-every} days).
  * <ul>
- *   <li><b>Counting</b>: each entry once per quest (key of {@code user_quest_items}); an answer given less than
+ *   <li><b>Counting</b>: each entry once per quest (the quest's list {@code counted_phrase_ids}); an answer given less than
  *       {@code min-answer-interval-ms} after the Member's previous one is kept as a mark but counts for nothing
- *       ({@code phrase_answer_log}); "Bỏ đánh dấu" never changes a quest; progress never passes the target.</li>
- *   <li><b>Xu</b>: a quest pays {@code coins-per-quest}, the day {@code bonus-coins}, together at most
- *       {@code daily-cap} a Japan day (what passes the cap is not paid, the quest is still completed with what it
- *       actually gave); the milestone is outside the cap. Each quest, bonus and milestone pays once (unique key of
- *       {@code coin_transactions}).</li>
+ *       ({@code answered_at} of the entry's CARD row); "Bỏ đánh dấu" never changes a quest; progress never passes
+ *       the target.</li>
+ *   <li><b>Points</b>: a quest pays {@code points-per-quest}, the day {@code bonus-points}, every
+ *       {@code streak-every}th day in a row {@code streak-points}, together at most {@code points-month-cap} a Japan
+ *       month (what passes the cap is not paid, the quest is still completed with what it actually gave). Each quest,
+ *       bonus and milestone pays once ({@link QuestPoints}, unique key {@code uq_points_quest_reward}).</li>
  *   <li><b>Locks</b>: every write locks the Member's {@code users} row first, then the quest rows (READ COMMITTED), like
  *       "Chủ đề quan tâm" and "Xóa tài khoản"; two answers, two devices or a double tap run one after the other.
  *       {@code GET today} only locks while the day has no quests yet; the Home only reads.</li>
@@ -79,14 +77,13 @@ public class QuestService {
     /** Labels of {@code quests[].reason}, the same words as the reasons of "Dành cho bạn". */
     static final String REASON_INTEREST = "Chủ đề bạn quan tâm";
     static final String REASON_STAGE = "Hợp giai đoạn của bạn";
-    private static final DateTimeFormatter DAY_MONTH = DateTimeFormatter.ofPattern("dd/MM");
 
     private final QuestRepository repository;
     private final QuestGenerator generator;
     private final QuestInterests interests;
     private final Map<String, QuestRule> rules;
     private final QuestSettings settings;
-    private final CoinLedger coins;
+    private final QuestPoints questPoints;
     private final MemberGuard guard;
     private final NotificationService notifications;
     private final LiveEvents live;
@@ -95,14 +92,14 @@ public class QuestService {
     private final Map<Long, Deque<Long>> recentEvents = new ConcurrentHashMap<>();
 
     public QuestService(QuestRepository repository, QuestGenerator generator, QuestInterests interests,
-                        List<QuestRule> rules, QuestSettings settings, CoinLedger coins, MemberGuard guard,
+                        List<QuestRule> rules, QuestSettings settings, QuestPoints questPoints, MemberGuard guard,
                         NotificationService notifications, LiveEvents live, Clock clock) {
         this.repository = repository;
         this.generator = generator;
         this.interests = interests;
         this.rules = QuestRules.byCode(rules);
         this.settings = settings;
-        this.coins = coins;
+        this.questPoints = questPoints;
         this.guard = guard;
         this.notifications = notifications;
         this.live = live;
@@ -130,8 +127,8 @@ public class QuestService {
         }
         StreakState streak = streak(userId, day);
         Bonus bonus = streak.todayDone()
-                ? new Bonus(repository.bonusReceived(userId, day), true)
-                : new Bonus(settings.getBonusCoins(), false);
+                ? new Bonus(0, true, questPoints.bonusPaidOn(userId, day))
+                : new Bonus(0, false, settings.getBonusPoints());
         List<Day> recent = new ArrayList<>();
         for (int back = 6; back >= 0; back--) {
             LocalDate date = day.minusDays(back);
@@ -141,8 +138,8 @@ public class QuestService {
                 .map(i -> new InterestRef(i.name(), i.chosen())).toList();
         return new Today(day, resetAt(day), rows.stream().map(row -> quest(userId, row)).toList(), bonus,
                 new Streak(streak.current(), repository.bestStreak(userId), streak.todayDone(),
-                        settings.getStreakEvery(), settings.getStreakCoins()),
-                recent, coins.questCoinsOn(userId, day), settings.getDailyCap(), coins.wallet(userId), interestRefs);
+                        settings.getStreakEvery(), 0, settings.getStreakPoints()),
+                recent, 0, 0, questPoints.compatWallet(userId), interestRefs, questPoints.summary(userId));
     }
 
     // ---------------------------------------------------------------- flash card answers
@@ -159,10 +156,10 @@ public class QuestService {
         LocalDate day = dayOf(now);
         QuestGenerator.Day made = generator.ensure(userId, day);
         Instant previous = repository.lastAnswerAt(userId);
-        repository.logAnswer(userId, phraseId, learned, now);
+        repository.logAnswer(userId, phraseId, now);
         boolean spaced = previous == null || !now.isBefore(previous.plusMillis(settings.getMinAnswerIntervalMs()));
         Answer answer = new Answer(userId, phraseId, learned, wasLearning, wasLearned);
-        // completed_at / counted_at are DATETIME in seconds: cut, never rounded by MySQL into the next second (or day)
+        // completed_at is DATETIME in seconds: cut, never rounded by MySQL into the next second (or day)
         Counted counted = spaced
                 ? count(userId, day, made.rows(), now.truncatedTo(ChronoUnit.SECONDS),
                         (rule, row) -> rule.countsAnswer(answer, row.params()), phraseId)
@@ -217,8 +214,8 @@ public class QuestService {
     }
 
     /**
-     * What a message adds for the quests just completed: " Xong nhiệm vụ “…” · +10 xu." for each (the app reads the
-     * data, not this text). A title quoting a topic already ("Ôn 5 thẻ chủ đề “Thanh toán”") follows a colon instead,
+     * What a message adds for the quests just completed: " Xong nhiệm vụ “…” · +1 điểm." for each, without the points
+     * when the monthly cap left none (the app reads the data, not this text). A title quoting a topic already ("Ôn 5 thẻ chủ đề “Thanh toán”") follows a colon instead,
      * so the quotes never nest.
      */
     public static String completionNote(QuestChange change) {
@@ -226,7 +223,7 @@ public class QuestService {
             return "";
         }
         return change.justCompleted().stream()
-                .map(q -> " Xong nhiệm vụ" + quoted(q.title()) + " · +" + q.coins() + " xu.")
+                .map(q -> " Xong nhiệm vụ" + quoted(q.title()) + (q.points() > 0 ? " · +" + q.points() + " điểm." : "."))
                 .collect(Collectors.joining());
     }
 
@@ -246,14 +243,14 @@ public class QuestService {
         LocalDate day = dayOf(clock.instant());
         List<QuestRow> rows = repository.quests(userId, day);
         StreakState streak = streak(userId, day);
-        Wallet wallet = coins.wallet(userId);
+        // coinsToday, dailyCap, coins, exchangeableNow: 0 since K2 (the xu are gone), kept for the mobile app
         if (rows.isEmpty()) {
             return new HomeQuests(false, 0, settings.questsPerDay(), false, streak.current(), streak.todayDone(), 0,
-                    settings.getDailyCap(), wallet.coins(), wallet.exchangeableNow());
+                    0, 0, 0, questPoints.summary(userId));
         }
         int done = (int) rows.stream().filter(QuestRow::completed).count();
         return new HomeQuests(true, done, rows.size(), streak.todayDone(), streak.current(), streak.todayDone(),
-                coins.questCoinsOn(userId, day), settings.getDailyCap(), wallet.coins(), wallet.exchangeableNow());
+                0, 0, 0, 0, questPoints.summary(userId));
     }
 
     // ---------------------------------------------------------------- the test-only API and tests
@@ -287,37 +284,42 @@ public class QuestService {
     }
 
     private record Counted(List<ChangedQuest> changed, List<CompletedQuest> justCompleted, boolean bonusJustCompleted,
-                           int bonusCoins, StreakMilestone milestone, int coinsAwarded) {
+                           int bonusPoints, StreakMilestone milestone, int pointsAwarded) {
 
         static final Counted NOTHING = new Counted(List.of(), List.of(), false, 0, null, 0);
     }
 
     /**
      * Counts one entry ({@code phraseId}) for every quest of the day not completed yet that takes it, once per quest;
-     * pays the quests it completes and, when it completes the day, the bonus and the streak milestone. The users row
-     * is locked by the caller.
+     * pays the quests it completes and, when it completes the day, the bonus and the streak milestone, all within the
+     * month's room ({@link QuestPoints}, read once the first reward is due). The users row is locked by the caller.
      */
     private Counted count(long userId, LocalDate day, List<QuestRow> rows, Instant now, Counts counts, long phraseId) {
         List<ChangedQuest> changed = new ArrayList<>();
         List<CompletedQuest> completed = new ArrayList<>();
         int awarded = 0;
         int open = 0;
+        int room = -1;   // points left this month under the cap; read when the first reward is due
         for (QuestRow row : rows) {
             QuestRule rule = rules.get(row.code());
             if (row.completed()) {
                 continue;
             }
-            if (rule == null || !counts.test(rule, row) || !repository.countItem(row.id(), phraseId, now)) {
+            if (rule == null || !counts.test(rule, row) || !repository.countItem(row.id(), phraseId)) {
                 open++;
                 continue;
             }
             int progress = repository.addProgress(row.id());
             boolean done = progress >= row.target();
             if (done) {
-                int paid = Math.min(settings.getCoinsPerQuest(), roomUnderCap(userId, day));
-                coins.add(userId, paid, CoinLedger.DAILY_QUEST, row.title(), CoinLedger.REF_QUEST, row.id(), day);
+                if (room < 0) {
+                    room = questPoints.roomThisMonth(userId);
+                }
+                int paid = questPoints.pay(userId, settings.getPointsPerQuest(), QuestPoints.QUEST_DONE,
+                        QuestPoints.REF_QUEST, row.id(), room);
+                room -= paid;
                 repository.complete(row.id(), paid, now);
-                completed.add(new CompletedQuest(row.id(), row.code(), row.title(), paid));
+                completed.add(new CompletedQuest(row.id(), row.code(), row.title(), 0, paid));
                 awarded += paid;
             } else {
                 open++;
@@ -331,37 +333,36 @@ public class QuestService {
         List<DoneDay> yesterday = repository.doneDays(userId, day.minusDays(1), day.minusDays(1));
         int streak = yesterday.isEmpty() ? 1 : yesterday.get(0).streak() + 1;
         DoneDay today = repository.markDayDone(userId, day, streak, now);
-        int bonus = Math.min(settings.getBonusCoins(), roomUnderCap(userId, day));
-        Long bonusLine = coins.add(userId, bonus, CoinLedger.DAILY_QUEST_ALL, "Nhiệm vụ ngày " + DAY_MONTH.format(day),
-                CoinLedger.REF_QUEST_DAY, today.id(), day);
-        int bonusPaid = bonusLine == null ? 0 : bonus;
+        if (room < 0) {
+            room = questPoints.roomThisMonth(userId);
+        }
+        int bonusPaid = questPoints.pay(userId, settings.getBonusPoints(), QuestPoints.QUEST_DAY_DONE,
+                QuestPoints.REF_QUEST_DAY, today.id(), room);
+        room -= bonusPaid;
         awarded += bonusPaid;
         StreakMilestone milestone = null;
         int every = settings.getStreakEvery();
+        // The day is done by this answer only (its quests were open until now, and only markDayDone writes today's
+        // row), so the milestone is reached and told once, paid or not; its points share the month's room with the
+        // quests and the bonus (0 when the cap left nothing: the notification then names no points)
         if (every > 0 && today.streak() % every == 0) {
-            int milestoneCoins = settings.getStreakCoins();
-            Long line = coins.add(userId, milestoneCoins, CoinLedger.QUEST_STREAK,
-                    "Học " + today.streak() + " ngày liên tiếp", CoinLedger.REF_QUEST_DAY, today.id(), day);
-            if (line != null) {
-                milestone = new StreakMilestone(today.streak(), milestoneCoins);
-                awarded += milestoneCoins;
-                notifications.send(userId, STREAK_NOTIFICATION, "Bạn đã học " + today.streak()
-                        + " ngày liên tiếp. +" + milestoneCoins + " xu.", CoinLedger.REF_QUEST, today.id());
-            }
+            int milestonePaid = questPoints.pay(userId, settings.getStreakPoints(), QuestPoints.QUEST_STREAK,
+                    QuestPoints.REF_QUEST_DAY, today.id(), room);
+            milestone = new StreakMilestone(today.streak(), 0, milestonePaid);
+            awarded += milestonePaid;
+            notifications.send(userId, STREAK_NOTIFICATION, "Bạn đã học " + today.streak() + " ngày liên tiếp."
+                    + (milestonePaid > 0 ? " +" + milestonePaid + " điểm." : ""), QuestPoints.REF_QUEST, today.id());
         }
         return new Counted(changed, completed, true, bonusPaid, milestone, awarded);
     }
 
-    /** Xu of quests and bonus still allowed today under the daily cap. */
-    private int roomUnderCap(long userId, LocalDate day) {
-        return Math.max(0, settings.getDailyCap() - coins.questCoinsOn(userId, day));
-    }
-
     private QuestChange change(long userId, LocalDate day, Counted counted) {
         StreakState streak = streak(userId, day);
+        // bonusCoins, coinsAwarded, coinsToday, dailyCap: 0 since K2 (the xu are gone), kept for the mobile app
         return new QuestChange(counted.changed(), counted.justCompleted(), counted.bonusJustCompleted(),
-                counted.bonusCoins(), new StreakBrief(streak.current(), streak.todayDone()), counted.milestone(),
-                counted.coinsAwarded(), coins.questCoinsOn(userId, day), settings.getDailyCap(), coins.wallet(userId));
+                0, new StreakBrief(streak.current(), streak.todayDone()), counted.milestone(),
+                0, 0, 0, questPoints.compatWallet(userId), counted.bonusPoints(), counted.pointsAwarded(),
+                questPoints.summary(userId));
     }
 
     // ---------------------------------------------------------------- reading
@@ -377,14 +378,14 @@ public class QuestService {
         Long phraseId = rule == null ? null : rule.phraseId(row.params(), phrases);
         PhraseRef phrase = phraseId == null ? null : repository.phrase(phraseId).orElse(null);
         return new Quest(row.id(), row.code(), row.title(), description, row.target(), row.progress(),
-                row.completed() ? row.coins() : settings.getCoinsPerQuest(), row.completed(), row.completedAt(),
-                action, phrase, reason(row.params()), phrases);
+                0, row.completed(), row.completedAt(), action, phrase, reason(row.params()), phrases,
+                row.completed() ? row.points() : settings.getPointsPerQuest());
     }
 
     /**
      * The entries chosen for the quest when its day was made ({@code params.phraseIds}), in that order, the deleted
      * ones left out (they cannot be counted any more), each {@code done} once it counted for this quest (the same
-     * {@code user_quest_items} rows that keep it from counting twice); empty for a quest without entries of its own.
+     * {@code counted_phrase_ids} list that keeps it from counting twice); empty for a quest without entries of its own.
      */
     private List<QuestPhrase> phrases(QuestRow row) {
         List<Long> deck = QuestRule.deck(row.params());

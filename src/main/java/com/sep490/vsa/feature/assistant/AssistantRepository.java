@@ -1,24 +1,27 @@
 package com.sep490.vsa.feature.assistant;
 
+import com.sep490.vsa.common.usage.UsageCounters;
 import com.sep490.vsa.feature.assistant.AssistantDtos.ConversationSummary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Repository;
 
-import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
- * Plain SQL over {@code assistant_conversations}, {@code assistant_messages} and {@code assistant_daily_usage} (V28).
- * Writes run inside {@link AssistantService}'s READ COMMITTED transactions, after the Member's users row is locked:
- * users → usage row → conversation row, the order of "Xóa tài khoản".
+ * Plain SQL over {@code assistant_conversations}, {@code assistant_messages} (V30) and the assistant's daily counters
+ * in {@code usage_counters} (ASSISTANT_QUESTIONS, ASSISTANT_DOCUMENTS; {@link UsageCounters}). Writes run inside
+ * {@link AssistantService}'s READ COMMITTED transactions, after the Member's users row is locked: users → the
+ * assistant's counter rows → conversation row, the order of "Xóa tài khoản". Never the member's shared DAY row: a
+ * post holds it and then needs the users row, so waiting for it here, with the users row locked, would deadlock.
  */
 @Repository
 class AssistantRepository {
@@ -48,35 +51,32 @@ class AssistantRepository {
         this.jdbc = jdbc;
     }
 
-    // ---------------------------------------------------------------- daily usage
+    // ---------------------------------------------------------------- daily counters (usage_counters)
 
     Usage usage(long userId, LocalDate day) {
-        return jdbc.query("SELECT questions, documents FROM assistant_daily_usage WHERE user_id = ? AND usage_date = ?",
-                        (rs, i) -> new Usage(rs.getInt(1), rs.getInt(2)), userId, Date.valueOf(day))
-                .stream().findFirst().orElse(Usage.NONE);
+        return usage(UsageCounters.read(jdbc, userId, day, UsageCounters.ASSISTANT_DOCUMENTS,
+                UsageCounters.ASSISTANT_QUESTIONS));
     }
 
-    /** The day's row, made when missing, locked until the transaction ends. */
+    /** The day's two counters, made at 0 when missing, locked until the transaction ends (never the DAY row). */
     Usage lockUsage(long userId, LocalDate day) {
-        jdbc.update("""
-                INSERT INTO assistant_daily_usage (user_id, usage_date) VALUES (?, ?)
-                ON DUPLICATE KEY UPDATE user_id = user_id""", userId, Date.valueOf(day));
-        return jdbc.queryForObject("""
-                        SELECT questions, documents FROM assistant_daily_usage
-                        WHERE user_id = ? AND usage_date = ? FOR UPDATE""",
-                (rs, i) -> new Usage(rs.getInt(1), rs.getInt(2)), userId, Date.valueOf(day));
+        return usage(UsageCounters.lockOwnCounters(jdbc, userId, day, UsageCounters.ASSISTANT_DOCUMENTS,
+                UsageCounters.ASSISTANT_QUESTIONS));
     }
 
+    /** Changes the day's questions counter made by {@link #lockUsage}; never below 0, never makes a row. */
     void addQuestions(long userId, LocalDate day, int delta) {
-        jdbc.update("""
-                UPDATE assistant_daily_usage SET questions = GREATEST(questions + ?, 0)
-                WHERE user_id = ? AND usage_date = ?""", delta, userId, Date.valueOf(day));
+        UsageCounters.adjust(jdbc, userId, day, UsageCounters.ASSISTANT_QUESTIONS, delta);
     }
 
+    /** Changes the day's letters counter made by {@link #lockUsage}; never below 0, never makes a row. */
     void addDocuments(long userId, LocalDate day, int delta) {
-        jdbc.update("""
-                UPDATE assistant_daily_usage SET documents = GREATEST(documents + ?, 0)
-                WHERE user_id = ? AND usage_date = ?""", delta, userId, Date.valueOf(day));
+        UsageCounters.adjust(jdbc, userId, day, UsageCounters.ASSISTANT_DOCUMENTS, delta);
+    }
+
+    private static Usage usage(Map<String, Integer> counters) {
+        return new Usage(counters.get(UsageCounters.ASSISTANT_QUESTIONS),
+                counters.get(UsageCounters.ASSISTANT_DOCUMENTS));
     }
 
     // ---------------------------------------------------------------- conversations
@@ -157,6 +157,14 @@ class AssistantRepository {
                 (rs, i) -> message(rs), conversationId, limit);
     }
 
+    /** The latest reading of a letter in the conversation (an ANSWERED DOCUMENT answer), however far back. */
+    Optional<MessageRow> latestReading(long conversationId) {
+        return jdbc.query("SELECT " + MESSAGE_COLUMNS + " FROM assistant_messages WHERE conversation_id = ?"
+                        + " AND role = 'ASSISTANT' AND kind = 'DOCUMENT' AND answer_type = 'ANSWERED'"
+                        + " ORDER BY id DESC LIMIT 1",
+                (rs, i) -> message(rs), conversationId).stream().findFirst();
+    }
+
     long insertMessage(NewMessage row) {
         KeyHolder key = new GeneratedKeyHolder();
         jdbc.update(connection -> {
@@ -204,7 +212,9 @@ class AssistantRepository {
                 Timestamp.from(before), batch);
     }
 
+    /** The assistant's daily counters older than {@code before}, of every member (never DAY, POSTS, PINS, VIDEOS). */
     int deleteUsageBefore(LocalDate before) {
-        return jdbc.update("DELETE FROM assistant_daily_usage WHERE usage_date < ?", Date.valueOf(before));
+        return UsageCounters.deleteBefore(jdbc, before, UsageCounters.ASSISTANT_DOCUMENTS,
+                UsageCounters.ASSISTANT_QUESTIONS);
     }
 }

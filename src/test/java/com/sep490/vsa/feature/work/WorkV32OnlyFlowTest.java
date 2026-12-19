@@ -3,15 +3,19 @@ package com.sep490.vsa.feature.work;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.flyway.FlywayMigrationStrategy;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.context.annotation.Bean;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
@@ -35,14 +39,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 /**
  * The code of Phase 2–3 on a database that has run V32 but not V33/V34 yet (the shared server database keeps Flyway
- * off, so this happens until someone applies them): its own database {@code asvsj_work_v32_20261216}, migrated only up
- * to V32. A missing table of V33 (1146) or a missing column V33 added to a V32 table (1054) answers 503 WMSG-11, the
- * log names it once with the migrations to apply and never anything of a member, and "Xóa tài khoản" still deletes the
- * account and its V32 book.
+ * off, so this happens until someone applies them): its own database {@code asvsj_work_v32_test_20261218}, with V32 but
+ * not V33/V34. A missing table of V33 (1146) or a missing column V33 added to a V32 table (1054) answers 503 WMSG-11,
+ * the log names it once with the migrations to apply and never anything of a member, and "Xóa tài khoản" still deletes
+ * the account and its V32 book.
  */
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:mysql://localhost:3306/asvsj_work_v32_20261216?createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=utf8&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true",
-        "spring.flyway.target=32",
+        "spring.datasource.url=jdbc:mysql://localhost:3306/asvsj_work_v32_test_20261218?createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=utf8&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true",
         "spring.datasource.hikari.maximum-pool-size=3",
         "app.media.local-dir=target/test-uploads",
         "app.moderation.retry-initial-delay-ms=3600000",
@@ -67,10 +70,39 @@ class WorkV32OnlyFlowTest {
 
     private final List<Long> users = new ArrayList<>();
 
+    /**
+     * Block K3 (V37) gave users columns the code reads on every request (the Google / Facebook ids), so this database
+     * cannot simply stop before the work migrations any more: it is migrated to the latest version, then the work
+     * tables and the history rows of V32–V34 are dropped again and V32 alone is applied (DECISIONS G5 of the database
+     * refactor). The next start applies V33–V34 again out of order, and this undoes it again.
+     */
+    @TestConfiguration
+    static class WithoutTheWorkMigrations {
+
+        @Bean
+        FlywayMigrationStrategy migrateThenDropTheWorkTables() {
+            return flyway -> {
+                Flyway.configure().configuration(flyway.getConfiguration()).target("latest").load().migrate();
+                JdbcTemplate db = new JdbcTemplate(flyway.getConfiguration().getDataSource());
+                List<String> tables = db.queryForList("""
+                        SELECT table_name FROM information_schema.tables
+                        WHERE table_schema = DATABASE() AND table_name LIKE 'work\\_%'""", String.class);
+                if (!tables.isEmpty()) {
+                    db.execute("DROP TABLE " + String.join(", ", tables));   // one statement: no foreign key order
+                }
+                db.update("DELETE FROM " + flyway.getConfiguration().getTable()
+                        + " WHERE version IN ('32', '33', '34')");
+                // ... and V32 alone again
+                Flyway.configure().configuration(flyway.getConfiguration()).target("32").load().migrate();
+            };
+        }
+    }
+
     @BeforeEach
     void theDatabaseStopsAtV32() {
-        assertThat(jdbc.queryForObject("SELECT MAX(CAST(version AS UNSIGNED)) FROM flyway_schema_history",
-                Integer.class)).isEqualTo(32);
+        assertThat(jdbc.queryForList("""
+                SELECT version FROM flyway_schema_history WHERE version IN ('32', '33', '34')""", String.class))
+                .containsExactly("32");
         assertThat(tableExists("work_shifts")).isTrue();
         assertThat(tableExists("work_places")).isTrue();
         for (String table : List.of("work_place_wages", "work_shift_templates", "work_pay_records", "work_min_wages",

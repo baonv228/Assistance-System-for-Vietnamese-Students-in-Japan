@@ -11,10 +11,10 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.Optional;
 
 /**
- * What a Member does on a guide page ("Cẩm nang"): "Lưu" (the guide is then listed in "Đã lưu", {@code saved_guides})
- * and "Đánh dấu đã xong" for a guide without a checklist ({@code user_guide_progress}). Whether a guide is done is the
- * rule of {@link GuideProgressService}: a guide with a checklist is done when every task is ticked, so it cannot be
- * marked by hand.
+ * What a Member does on a guide page ("Cẩm nang"): "Lưu" (the guide is then listed in "Đã lưu"; a SAVE row of
+ * {@code interactions}) and "Đánh dấu đã xong" for a guide without a checklist (a DONE row with {@code guide_id}).
+ * Whether a guide is done is the rule of {@link GuideProgressService}: a guide with a checklist is done when every task
+ * is ticked, so it cannot be marked by hand.
  * <p>
  * Only published guides that are not deleted can be read or acted on; any other id answers 404. Actions are for
  * Members (role USER, account ACTIVE): guests get 401, staff and locked accounts MSG18. Each action locks the guide
@@ -88,7 +88,7 @@ public class GuideMemberService {
         }
         boolean member = account(me.id()).map(Account::member).orElse(false);
         boolean saved = member && Boolean.TRUE.equals(jdbc.queryForObject(
-                "SELECT EXISTS (SELECT 1 FROM saved_guides WHERE user_id = ? AND guide_id = ?)",
+                "SELECT EXISTS (SELECT 1 FROM interactions WHERE user_id = ? AND guide_id = ? AND kind = 'SAVE')",
                 Boolean.class, me.id(), guideId));
         return new Viewer(true, member, saved, Progress.of(progress.state(me.id(), guideId)));
     }
@@ -99,10 +99,11 @@ public class GuideMemberService {
         visible(guideId, true);
         if (on) {
             jdbc.update("""
-                    INSERT INTO saved_guides (user_id, guide_id) VALUES (?, ?)
+                    INSERT INTO interactions (user_id, guide_id, kind) VALUES (?, ?, 'SAVE')
                     ON DUPLICATE KEY UPDATE created_at = created_at""", userId, guideId);
         } else {
-            jdbc.update("DELETE FROM saved_guides WHERE user_id = ? AND guide_id = ?", userId, guideId);
+            jdbc.update("DELETE FROM interactions WHERE user_id = ? AND guide_id = ? AND kind = 'SAVE'",
+                    userId, guideId);
         }
         return new SaveState(on);
     }
@@ -120,10 +121,11 @@ public class GuideMemberService {
         }
         if (on) {
             jdbc.update("""
-                    INSERT INTO user_guide_progress (user_id, item_id) VALUES (?, ?)
-                    ON DUPLICATE KEY UPDATE done_at = done_at""", userId, guideId);
+                    INSERT INTO interactions (user_id, guide_id, kind) VALUES (?, ?, 'DONE')
+                    ON DUPLICATE KEY UPDATE created_at = created_at""", userId, guideId);
         } else {
-            jdbc.update("DELETE FROM user_guide_progress WHERE user_id = ? AND item_id = ?", userId, guideId);
+            jdbc.update("DELETE FROM interactions WHERE user_id = ? AND guide_id = ? AND kind = 'DONE'",
+                    userId, guideId);
         }
         return Progress.of(progress.state(userId, guideId));
     }

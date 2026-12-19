@@ -85,16 +85,16 @@ SET @b_week    = (SELECT id FROM blogs WHERE title = 'Năm điều mình ước 
 SET @b_rac     = (SELECT id FROM blogs WHERE title = 'Phân loại rác ở khu Nippori');
 SET @b_ve      = (SELECT id FROM blogs WHERE title = 'Checklist một tháng trước khi về nước');
 
-INSERT INTO blog_topic_links (blog_id, topic_id)
-SELECT b.id, t.id FROM blogs b JOIN blog_topics t ON
+INSERT INTO content_links (blog_id, topic_id)
+SELECT b.id, t.id FROM blogs b JOIN catalog_items t ON t.scope = 'BLOG_TOPIC' AND (
    (b.title LIKE 'Năm điều%' AND t.name IN ('Kinh nghiệm', 'Thủ tục giấy tờ', 'Đi lại'))
 OR (b.title LIKE 'Tin nhắn tuyển%' AND t.name IN ('Cảnh báo lừa đảo', 'Việc làm thêm'))
 OR (b.title LIKE 'Hai quán ăn%' AND t.name = 'Ăn uống')
 OR (b.title LIKE 'Phân loại rác%' AND t.name IN ('Kinh nghiệm', 'Nhà ở'))
 OR (b.title LIKE 'Checklist%' AND t.name IN ('Sau khi về nước', 'Thủ tục giấy tờ'))
-OR (b.title LIKE 'Mua SIM%' AND t.name IN ('Mua sắm', 'Ngân hàng và tiền'));
+OR (b.title LIKE 'Mua SIM%' AND t.name IN ('Mua sắm', 'Ngân hàng và tiền')));
 
-INSERT INTO blog_place_links (blog_id, place_id)
+INSERT INTO content_links (blog_id, place_id)
 SELECT b.id, p.id FROM blogs b JOIN places p ON
    (b.title LIKE 'Năm điều%' AND p.name_vi IN ('Ga Nippori', 'Văn phòng quận Arakawa'))
 OR (b.title LIKE 'Tin nhắn tuyển%' AND p.name_vi = 'Ga Nippori')
@@ -141,17 +141,19 @@ SELECT 'HOME', 'Hợp pháp hóa lãnh sự bằng cấp nếu cần đi làm', 
 INSERT INTO guide_items (stage_code, title, due_note, place_id, blog_id, sort_order, created_by)
 SELECT 'HOME', 'Xin tag Mentor để giúp các bạn đi sau', NULL, NULL, NULL, 4, @mod WHERE NOT EXISTS (SELECT 1 FROM guide_items WHERE stage_code='HOME' AND title='Xin tag Mentor để giúp các bạn đi sau');
 
--- Minh already ticked the first two "before leaving" items
-INSERT INTO user_guide_progress (user_id, item_id)
-SELECT @minh, id FROM guide_items WHERE stage_code = 'PRE' AND sort_order IN (1, 2);
+-- Minh already ticked the first two "before leaving" items ("Đánh dấu đã xong": DONE rows of interactions, V42)
+INSERT INTO interactions (user_id, guide_id, kind)
+SELECT @minh, id, 'DONE' FROM guide_items WHERE stage_code = 'PRE' AND sort_order IN (1, 2);
 
 -- ---------------------------------------------------------------- Japanese phrases (Academic Manager)
 -- One topic per icon of AcademicService.ICONS (label/payments/help/restaurant_menu/train/medical_services/
 -- description), plus two more for the categories added below (shopping and leisure).
-INSERT INTO learning_topics (id, name, icon) VALUES
- ('pay', 'Thanh toán', 'payments'), ('ask', 'Hỏi đường, hỏi đồ', 'help'), ('order', 'Gọi món', 'restaurant_menu'),
- ('train', 'Đi tàu', 'train'), ('health', 'Khám bệnh, mua thuốc', 'medical_services'),
- ('paper', 'Giấy tờ, thủ tục', 'description'), ('shop', 'Mua sắm', 'shopping_cart'), ('leisure', 'Giải trí, nghỉ ngơi', 'park');
+INSERT INTO catalog_items (scope, code, name, icon) VALUES
+ ('LEARNING_TOPIC', 'pay', 'Thanh toán', 'payments'), ('LEARNING_TOPIC', 'ask', 'Hỏi đường, hỏi đồ', 'help'),
+ ('LEARNING_TOPIC', 'order', 'Gọi món', 'restaurant_menu'), ('LEARNING_TOPIC', 'train', 'Đi tàu', 'train'),
+ ('LEARNING_TOPIC', 'health', 'Khám bệnh, mua thuốc', 'medical_services'),
+ ('LEARNING_TOPIC', 'paper', 'Giấy tờ, thủ tục', 'description'), ('LEARNING_TOPIC', 'shop', 'Mua sắm', 'shopping_cart'),
+ ('LEARNING_TOPIC', 'leisure', 'Giải trí, nghỉ ngơi', 'park');
 
 -- Every place_categories row (V1) gets at least one phrase and one vocabulary entry, so "Địa điểm" on the
 -- start page never shows an empty category.
@@ -206,8 +208,8 @@ INSERT INTO phrases (category_id, kind, japanese, romaji, meaning_vi, created_by
  ('housing', 'VOCAB', '家賃', 'yachin', 'Tiền thuê nhà.', @acad);
 
 -- Topic links: a phrase may belong to more than one topic (e.g. asking about price is both "pay" and "ask").
-INSERT INTO phrase_topic_links (phrase_id, topic_id)
-SELECT ph.id, t.topic FROM phrases ph JOIN (
+INSERT INTO content_links (phrase_id, topic_id)
+SELECT ph.id, c.id FROM phrases ph JOIN (
            SELECT '袋はいりません。' AS ja, 'pay' AS topic UNION ALL SELECT 'カードで払えますか。', 'pay'
  UNION ALL SELECT 'レシートはいりません。', 'pay'     UNION ALL SELECT '袋', 'pay'
  UNION ALL SELECT 'レジ', 'pay'
@@ -242,7 +244,8 @@ SELECT ph.id, t.topic FROM phrases ph JOIN (
  UNION ALL SELECT 'SIMカードを買いたいです。', 'shop' UNION ALL SELECT 'SIMカードを買いたいです。', 'paper'
  UNION ALL SELECT '契約', 'paper'
  UNION ALL SELECT '部屋を見たいです。', 'paper'      UNION ALL SELECT '家賃', 'pay'
-) t ON t.ja = ph.japanese;
+) t ON t.ja = ph.japanese
+JOIN catalog_items c ON c.scope = 'LEARNING_TOPIC' AND c.code = t.topic;
 
 -- ---------------------------------------------------------------- Admin: audit trail sample
 -- A short, plausible history so Tổng quan and Nhật ký hoạt động are not empty on a fresh database. Values match

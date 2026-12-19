@@ -3,7 +3,6 @@ package com.sep490.vsa.feature.quest;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.sep490.vsa.feature.coin.CoinLedger;
 import com.sep490.vsa.feature.quest.QuestDtos.PhraseRef;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -31,8 +30,11 @@ import java.util.Set;
 
 /**
  * Plain SQL of "Nhiệm vụ hằng ngày": the day's quests ({@code user_daily_quests}), the entries counted for them
- * ({@code user_quest_items}), the days done ({@code user_quest_days}) and the answer log ({@code phrase_answer_log}).
- * The library of "Nhật ngữ" ({@code phrases}, {@code phrase_topic_links}, {@code user_phrase_marks}) is only read:
+ * (the JSON list {@code user_daily_quests.counted_phrase_ids}, V36: phrase ids as JSON integers, each once), the days
+ * done ({@code user_quest_days}) and the time of the Member's last flash card answer of each entry
+ * ({@code answered_at} of the CARD rows of {@code interactions}, V42; written here, its {@code value} by "Nhật ngữ").
+ * The library of "Nhật ngữ" ({@code phrases}, their learning topics: {@code content_links} to LEARNING_TOPIC rows of
+ * {@code catalog_items}, the Member's marks: {@code value} of the CARD rows) is only read:
  * an entry counts while {@code deleted_at IS NULL}, of both kinds (Mẫu câu and Từ vựng), as the "Luyện tập" dialog.
  */
 @Repository
@@ -40,9 +42,12 @@ class QuestRepository {
 
     private static final TypeReference<LinkedHashMap<String, Object>> PARAMS = new TypeReference<>() {
     };
+    private static final TypeReference<List<Long>> PHRASE_IDS = new TypeReference<>() {
+    };
 
     /** The Member's flash card answer of an entry ({@code m}): "Đã thuộc", "Chưa thuộc", or none ("Chưa luyện"). */
-    private static final String MARK_JOIN = "LEFT JOIN user_phrase_marks m ON m.phrase_id = ph.id AND m.user_id = ?";
+    private static final String MARK_JOIN =
+            "LEFT JOIN interactions m ON m.phrase_id = ph.id AND m.user_id = ? AND m.kind = 'CARD'";
 
     private final JdbcTemplate jdbc;
     private final ObjectMapper json;
@@ -52,9 +57,9 @@ class QuestRepository {
         this.json = json;
     }
 
-    /** One quest of one day. {@code completedAt} null while not completed; {@code coins} = xu received. */
+    /** One quest of one day. {@code completedAt} null while not completed; {@code points} = rank points received. */
     record QuestRow(long id, String code, int sortOrder, Map<String, Object> params, String title, int target,
-                    int progress, int coins, Instant completedAt) {
+                    int progress, int points, Instant completedAt) {
 
         boolean completed() {
             return completedAt != null;
@@ -87,7 +92,7 @@ class QuestRepository {
 
     List<QuestRow> quests(long userId, LocalDate day) {
         return jdbc.query("""
-                SELECT id, code, sort_order, params, title, target, progress, coins, completed_at
+                SELECT id, code, sort_order, params, title, target, progress, points, completed_at
                 FROM user_daily_quests WHERE user_id = ? AND quest_date = ? ORDER BY sort_order, id""",
                 (rs, i) -> new QuestRow(rs.getLong(1), rs.getString(2), rs.getInt(3), params(rs.getString(4)),
                         rs.getString(5), rs.getInt(6), rs.getInt(7), rs.getInt(8), instant(rs, 9)),
@@ -143,11 +148,10 @@ class QuestRepository {
         return count("""
                 SELECT COUNT(*) FROM phrases ph
                 %s
-                WHERE ph.deleted_at IS NULL AND NOT COALESCE(m.is_learned, FALSE)
-                  AND NOT EXISTS (SELECT 1 FROM user_quest_items i
-                                  JOIN user_daily_quests q ON q.id = i.user_daily_quest_id
-                                  WHERE i.phrase_id = ph.id AND q.user_id = ? AND q.code = ?)""".formatted(MARK_JOIN),
-                userId, userId, code);
+                WHERE ph.deleted_at IS NULL AND NOT COALESCE((m.value = 1), FALSE)
+                  AND NOT EXISTS (SELECT 1 FROM user_daily_quests q
+                                  WHERE q.user_id = ? AND q.code = ? AND ph.id MEMBER OF (q.counted_phrase_ids))"""
+                .formatted(MARK_JOIN), userId, userId, code);
     }
 
     /** Reads the phrase row FOR SHARE (nothing when it does not exist), before the users row is locked. */
@@ -169,19 +173,20 @@ class QuestRepository {
         String inGroup = "";
         if (group != null) {
             inGroup = group.isTopic()
-                    ? " AND EXISTS (SELECT 1 FROM phrase_topic_links l WHERE l.phrase_id = ph.id AND l.topic_id = ?)"
+                    ? " AND EXISTS (SELECT 1 FROM content_links l"
+                            + " JOIN catalog_items t ON t.id = l.topic_id AND t.scope = 'LEARNING_TOPIC'"
+                            + " WHERE l.phrase_id = ph.id AND t.code = ?)"
                     : " AND ph.category_id = ?";
             args.add(group.id());
         }
         return count("""
                 SELECT COUNT(*) FROM phrases ph
                 %s
-                WHERE ph.deleted_at IS NULL AND NOT COALESCE(m.is_learned, FALSE)
-                  AND COALESCE(m.is_learning, FALSE) = ?
-                  AND NOT EXISTS (SELECT 1 FROM user_quest_items i
-                                  JOIN user_daily_quests q ON q.id = i.user_daily_quest_id
-                                  WHERE i.phrase_id = ph.id AND q.user_id = ? AND q.code = ?)%s""".formatted(MARK_JOIN,
-                inGroup), args.toArray());
+                WHERE ph.deleted_at IS NULL AND NOT COALESCE((m.value = 1), FALSE)
+                  AND COALESCE((m.value = 0), FALSE) = ?
+                  AND NOT EXISTS (SELECT 1 FROM user_daily_quests q
+                                  WHERE q.user_id = ? AND q.code = ? AND ph.id MEMBER OF (q.counted_phrase_ids))%s"""
+                .formatted(MARK_JOIN, inGroup), args.toArray());
     }
 
     /**
@@ -192,25 +197,26 @@ class QuestRepository {
     Map<QuestGroup, GroupStat> groupStats(long userId) {
         String counts = """
                 COUNT(*),
-                SUM(CASE WHEN COALESCE(m.is_learning, FALSE) THEN 1 ELSE 0 END),
-                SUM(CASE WHEN NOT COALESCE(m.is_learning, FALSE) AND NOT COALESCE(m.is_learned, FALSE)
+                SUM(CASE WHEN COALESCE((m.value = 0), FALSE) THEN 1 ELSE 0 END),
+                SUM(CASE WHEN NOT COALESCE((m.value = 0), FALSE) AND NOT COALESCE((m.value = 1), FALSE)
                           AND ln.phrase_id IS NULL THEN 1 ELSE 0 END),
-                SUM(CASE WHEN COALESCE(m.is_learning, FALSE) AND NOT COALESCE(m.is_learned, FALSE)
+                SUM(CASE WHEN COALESCE((m.value = 0), FALSE) AND NOT COALESCE((m.value = 1), FALSE)
                           AND ln.phrase_id IS NULL THEN 1 ELSE 0 END)""";
         String marks = MARK_JOIN + """
 
-                LEFT JOIN (SELECT DISTINCT i.phrase_id FROM user_quest_items i
-                           JOIN user_daily_quests q ON q.id = i.user_daily_quest_id
+                LEFT JOIN (SELECT DISTINCT j.phrase_id FROM user_daily_quests q
+                           JOIN JSON_TABLE(q.counted_phrase_ids, '$[*]' COLUMNS (phrase_id BIGINT PATH '$')) j
                            WHERE q.user_id = ? AND q.code = 'LEARN_NEW') ln ON ln.phrase_id = ph.id""";
         Map<QuestGroup, GroupStat> stats = new LinkedHashMap<>();
         jdbc.query("""
-                SELECT t.id, t.name, %s
-                FROM learning_topics t
-                JOIN phrase_topic_links l ON l.topic_id = t.id
+                SELECT t.code, t.name, %s
+                FROM catalog_items t
+                JOIN content_links l ON l.topic_id = t.id
                 JOIN phrases ph ON ph.id = l.phrase_id AND ph.deleted_at IS NULL
                 %s
-                GROUP BY t.id, t.name
-                ORDER BY t.id""".formatted(counts, marks),
+                WHERE t.scope = 'LEARNING_TOPIC'
+                GROUP BY t.id, t.code, t.name
+                ORDER BY t.code""".formatted(counts, marks),
                 (ResultSet rs) -> {
                     QuestGroup group = new QuestGroup(QuestGroup.TOPIC, rs.getString(1));
                     stats.put(group, groupStat(group, rs));
@@ -236,9 +242,11 @@ class QuestRepository {
     Map<QuestGroup, Integer> groupEntries() {
         Map<QuestGroup, Integer> entries = new LinkedHashMap<>();
         jdbc.query("""
-                SELECT l.topic_id, COUNT(*) FROM phrase_topic_links l
+                SELECT t.code, COUNT(*) FROM content_links l
+                JOIN catalog_items t ON t.id = l.topic_id AND t.scope = 'LEARNING_TOPIC'
                 JOIN phrases ph ON ph.id = l.phrase_id AND ph.deleted_at IS NULL
-                GROUP BY l.topic_id""",
+                GROUP BY t.id, t.code
+                ORDER BY t.code""",
                 (ResultSet rs) -> {
                     entries.put(new QuestGroup(QuestGroup.TOPIC, rs.getString(1)), rs.getInt(2));
                 });
@@ -258,14 +266,14 @@ class QuestRepository {
     /** Entries the Member keeps as "Chưa thuộc" (status "learning" of "Luyện tập"). */
     int learningCount(long userId) {
         return count("SELECT COUNT(*) FROM phrases ph " + MARK_JOIN
-                + " WHERE ph.deleted_at IS NULL AND COALESCE(m.is_learning, FALSE)", userId);
+                + " WHERE ph.deleted_at IS NULL AND COALESCE((m.value = 0), FALSE)", userId);
     }
 
-    /** Entries without any answer: no row or both marks off (status "new", "Chưa luyện", of "Luyện tập"). */
+    /** Entries without any answer: no CARD row or its value NULL (status "new", "Chưa luyện", of "Luyện tập"). */
     int unansweredCount(long userId) {
         return count("SELECT COUNT(*) FROM phrases ph " + MARK_JOIN
-                + " WHERE ph.deleted_at IS NULL AND NOT COALESCE(m.is_learning, FALSE)"
-                + " AND NOT COALESCE(m.is_learned, FALSE)", userId);
+                + " WHERE ph.deleted_at IS NULL AND NOT COALESCE((m.value = 0), FALSE)"
+                + " AND NOT COALESCE((m.value = 1), FALSE)", userId);
     }
 
     /**
@@ -277,14 +285,15 @@ class QuestRepository {
     List<QuestDeck.Entry> libraryEntries(long userId) {
         Map<Long, Set<QuestGroup>> topics = new HashMap<>();
         jdbc.query("""
-                SELECT l.phrase_id, l.topic_id FROM phrase_topic_links l
+                SELECT l.phrase_id, t.code FROM content_links l
+                JOIN catalog_items t ON t.id = l.topic_id AND t.scope = 'LEARNING_TOPIC'
                 JOIN phrases ph ON ph.id = l.phrase_id AND ph.deleted_at IS NULL""",
                 (ResultSet rs) -> {
                     topics.computeIfAbsent(rs.getLong(1), k -> new LinkedHashSet<>())
                             .add(new QuestGroup(QuestGroup.TOPIC, rs.getString(2)));
                 });
         return jdbc.query("""
-                SELECT ph.id, ph.kind, ph.category_id, COALESCE(m.is_learned, FALSE), COALESCE(m.is_learning, FALSE)
+                SELECT ph.id, ph.kind, ph.category_id, COALESCE((m.value = 1), FALSE), COALESCE((m.value = 0), FALSE)
                 FROM phrases ph
                 %s
                 WHERE ph.deleted_at IS NULL
@@ -306,39 +315,51 @@ class QuestRepository {
     /** Learning topics holding at least one entry, with their counts for this Member. */
     List<TopicStat> topicStats(long userId) {
         return jdbc.query("""
-                SELECT t.id, t.name, COUNT(ph.id), SUM(CASE WHEN COALESCE(m.is_learned, FALSE) THEN 0 ELSE 1 END)
-                FROM learning_topics t
-                JOIN phrase_topic_links l ON l.topic_id = t.id
+                SELECT t.code, t.name, COUNT(ph.id), SUM(CASE WHEN COALESCE((m.value = 1), FALSE) THEN 0 ELSE 1 END)
+                FROM catalog_items t
+                JOIN content_links l ON l.topic_id = t.id
                 JOIN phrases ph ON ph.id = l.phrase_id AND ph.deleted_at IS NULL
                 %s
-                GROUP BY t.id, t.name""".formatted(MARK_JOIN),
+                WHERE t.scope = 'LEARNING_TOPIC'
+                GROUP BY t.id, t.code, t.name
+                ORDER BY t.code""".formatted(MARK_JOIN),
                 (rs, i) -> new TopicStat(rs.getString(1), rs.getString(2), rs.getInt(3), rs.getInt(4)), userId);
     }
 
     // ---------------------------------------------------------------- counting
 
-    /** When the Member's previous flash card answer was logged (null for none). */
+    /** When the Member's previous flash card answer was given (null for none): the latest of every entry. */
     Instant lastAnswerAt(long userId) {
-        Timestamp at = jdbc.queryForObject("SELECT MAX(answered_at) FROM phrase_answer_log WHERE user_id = ?",
-                Timestamp.class, userId);
+        Timestamp at = jdbc.queryForObject(
+                "SELECT MAX(answered_at) FROM interactions WHERE user_id = ? AND kind = 'CARD'", Timestamp.class, userId);
         return at == null ? null : at.toInstant();
     }
 
-    void logAnswer(long userId, long phraseId, boolean learned, Instant at) {
-        jdbc.update("INSERT INTO phrase_answer_log (user_id, phrase_id, learned, answered_at) VALUES (?, ?, ?, ?)",
-                userId, phraseId, learned, Timestamp.from(at));
+    /**
+     * Keeps the time of this answer on the entry's CARD row (made without a mark when missing; the mark itself is
+     * written by "Nhật ngữ" right after). Only the latest time of each entry is kept: an earlier time never replaces
+     * a later one.
+     */
+    void logAnswer(long userId, long phraseId, Instant at) {
+        Timestamp ts = Timestamp.from(at);
+        jdbc.update("""
+                INSERT INTO interactions (user_id, phrase_id, kind, answered_at) VALUES (?, ?, 'CARD', ?)
+                ON DUPLICATE KEY UPDATE answered_at = GREATEST(COALESCE(answered_at, ?), ?)""",
+                userId, phraseId, ts, ts, ts);
     }
 
     /** Whether this entry ever counted for a quest of this code of the Member, on any day. */
     boolean everCounted(long userId, String code, long phraseId) {
         return count("""
-                SELECT COUNT(*) FROM user_quest_items i JOIN user_daily_quests q ON q.id = i.user_daily_quest_id
-                WHERE i.phrase_id = ? AND q.user_id = ? AND q.code = ?""", phraseId, userId, code) > 0;
+                SELECT COUNT(*) FROM user_daily_quests q
+                WHERE q.user_id = ? AND q.code = ? AND ? MEMBER OF (q.counted_phrase_ids)""", userId, code, phraseId) > 0;
     }
 
     boolean inTopic(long phraseId, String topicId) {
-        return count("SELECT COUNT(*) FROM phrase_topic_links WHERE phrase_id = ? AND topic_id = ?",
-                phraseId, topicId) > 0;
+        return count("""
+                SELECT COUNT(*) FROM content_links l
+                JOIN catalog_items t ON t.id = l.topic_id AND t.scope = 'LEARNING_TOPIC'
+                WHERE l.phrase_id = ? AND t.code = ?""", phraseId, topicId) > 0;
     }
 
     /** Whether the entry belongs to the group: linked to the learning topic, or of the place category. */
@@ -352,17 +373,33 @@ class QuestRepository {
         return count("SELECT COUNT(*) FROM phrases WHERE id = ? AND deleted_at IS NULL", phraseId) > 0;
     }
 
-    /** The entries counted for a quest so far (each once). */
+    /** The entries counted for a quest so far (each once): its {@code counted_phrase_ids}, empty while NULL. */
     Set<Long> countedItems(long questId) {
-        return new HashSet<>(jdbc.queryForList(
-                "SELECT phrase_id FROM user_quest_items WHERE user_daily_quest_id = ?", Long.class, questId));
+        List<String> lists = jdbc.queryForList(
+                "SELECT counted_phrase_ids FROM user_daily_quests WHERE id = ?", String.class, questId);
+        String list = lists.isEmpty() ? null : lists.get(0);
+        if (list == null || list.isBlank()) {
+            return new HashSet<>();
+        }
+        try {
+            return new HashSet<>(json.readValue(list, PHRASE_IDS));
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Unreadable counted_phrase_ids of quest " + questId, e);
+        }
     }
 
-    /** Counts the entry for the quest; false when it was counted already (each entry once per quest). */
-    boolean countItem(long questId, long phraseId, Instant at) {
+    /**
+     * Counts the entry for the quest: appends its id to {@code counted_phrase_ids} unless it is there already; false
+     * when it was counted already (each entry once per quest). The id is bound as a number, so the list keeps JSON
+     * integers ({@code ck_udq_counted_ids} refuses anything else). Callers hold the Member's users row lock, so two
+     * appends to one quest never race.
+     */
+    boolean countItem(long questId, long phraseId) {
         return jdbc.update("""
-                INSERT IGNORE INTO user_quest_items (user_daily_quest_id, phrase_id, counted_at) VALUES (?, ?, ?)""",
-                questId, phraseId, Timestamp.from(at)) == 1;
+                UPDATE user_daily_quests
+                SET counted_phrase_ids = JSON_ARRAY_APPEND(COALESCE(counted_phrase_ids, JSON_ARRAY()), '$', ?)
+                WHERE id = ? AND NOT (? MEMBER OF (COALESCE(counted_phrase_ids, JSON_ARRAY())))""",
+                phraseId, questId, phraseId) == 1;
     }
 
     /** One more step, never above the target; the progress after it. */
@@ -373,9 +410,10 @@ class QuestRepository {
         return progress == null ? 0 : progress;
     }
 
-    void complete(long questId, int coins, Instant at) {
-        jdbc.update("UPDATE user_daily_quests SET coins = ?, completed_at = ? WHERE id = ? AND completed_at IS NULL",
-                coins, Timestamp.from(at), questId);
+    /** Completes the quest with the rank points it paid (0 when the monthly cap left nothing). */
+    void complete(long questId, int points, Instant at) {
+        jdbc.update("UPDATE user_daily_quests SET points = ?, completed_at = ? WHERE id = ? AND completed_at IS NULL",
+                points, Timestamp.from(at), questId);
     }
 
     // ---------------------------------------------------------------- days done, streak, bonus
@@ -405,14 +443,6 @@ class QuestRepository {
                 SELECT id, quest_date, COALESCE(streak, 1) FROM user_quest_days WHERE user_id = ? AND quest_date = ?""",
                 (rs, i) -> new DoneDay(rs.getLong(1), rs.getObject(2, LocalDate.class), rs.getInt(3)),
                 userId, Date.valueOf(day));
-    }
-
-    /** Xu of the all-done bonus received for a day (0 under the daily cap). */
-    int bonusReceived(long userId, LocalDate day) {
-        return count("""
-                SELECT COALESCE(SUM(delta), 0) FROM coin_transactions
-                WHERE user_id = ? AND reason = ? AND quest_date = ?""",
-                userId, CoinLedger.DAILY_QUEST_ALL, Date.valueOf(day));
     }
 
     /** A phrase as the quest shows it, even when it was deleted later that day. */

@@ -20,7 +20,8 @@ import {
     loadLocalIdentity, PASSPHRASE_MIN_LENGTH, safetyNumber, saveLocalIdentity, unlockIdentity, UnreadableMessageError,
     WrongPassphraseError
 } from "../lib/chat-crypto.js";
-import { linkify, oneLine, snippet } from "../lib/chat-text.js";
+import { findMatch, linkify, oneLine, snippet } from "../lib/chat-text.js";
+import { closePostMenu, openMenu as openPopupMenu } from "../lib/post-menu.js";
 import { appleMobile, homeScreenApp, IN_APP_ADVICE, inAppBrowser, touchOnly } from "../lib/device.js";
 import { liveOpen, onLive } from "../lib/live.js";
 
@@ -57,8 +58,8 @@ const FILES_NEED_E2EE = "Chỉ gửi được ảnh, video, ghi âm trong cuộc
 const $ = (selector) => document.querySelector(selector);
 const els = {
     list: $("#list"), note: $("#list-note"), more: $("#more"), requests: $("#count-REQUESTS"),
-    blocksToggle: $("#blocks-toggle"), blocks: $("#blocks"), keyBanner: $("#key-banner"),
-    notifyBtn: $("#notify-settings"),
+    blocksToggle: $("#blocks-toggle"), blocks: $("#blocks"), blocksPanel: $("#blocks-panel"), keyBanner: $("#key-banner"),
+    notifyBtn: $("#notify-settings"), find: $("#find"),
     empty: $("#empty"), room: $("#room"), head: $("#room-head"), thread: $("#thread"), older: $("#older"),
     msgs: $("#msgs"), notice: $("#notice"), typing: $("#typing"), compose: $("#compose"), text: $("#text"),
     send: $("#send"), counter: $("#counter"), sendError: $("#send-error"), progress: $("#progress"),
@@ -75,13 +76,21 @@ const setupDlg = $("#key-setup-dlg");
 const unlockDlg = $("#key-unlock-dlg");
 const safetyDlg = $("#safety-dlg");
 const SETUP_INTRO = $("#key-setup-intro").textContent;
-// The bubble of a message: quote, attachments and text, then reactions and the line with time and tools. Each part is
-// redrawn on its own, so the attachments of a message stay in place while its reactions change.
-const MSG_SLOTS = `<div class="msg-body"><div data-slot="quote"></div><div class="msg-attach" data-slot="files"></div>`
-    + `<div class="msg-text" data-slot="text"></div></div><div class="msg-reacts" data-slot="reacts"></div>`
-    + `<div class="msg-meta" data-slot="meta"></div>`;
+// A message as in Messenger: the other member's picture beside the last message of their run, the bubble (quote,
+// attachments, text), the tools (react, reply, "…") beside it on hover, the reactions over its lower edge, then the
+// line with the time (shown only where it says more). Each part is redrawn on its own, so the attachments of a message
+// stay in place while its reactions change.
+const MSG_SLOTS = `<div class="msg-row"><div class="msg-face" data-slot="face"></div>`
+    + `<div class="msg-body"><div data-slot="quote"></div><div class="msg-attach" data-slot="files"></div>`
+    + `<div class="msg-text" data-slot="text"></div></div><div class="msg-tools-slot" data-slot="tools"></div></div>`
+    + `<div class="msg-reacts" data-slot="reacts"></div><div class="msg-meta" data-slot="meta"></div>`;
+const GAP_MS = 20 * 60000;                  // a pause this long puts the time between two messages and starts a new run
+// One to three emoji and nothing else (bubbleHtml)
+const EMOJI_ONLY = /^(?:\p{Extended_Pictographic}(?:️|\p{Emoji_Modifier})?(?:‍\p{Extended_Pictographic}(?:️|\p{Emoji_Modifier})?)*\s*){1,3}$/u;
 
 let box = "INBOX";
+let view = "ALL";           // tab of the list: ALL and UNREAD show the inbox (UNREAD only its unread rows), REQUESTS
+let findText = "";          // "Tìm theo tên": the rows loaded whose member's name holds it (accents ignored)
 let counts = { unread: 0, requests: 0 };
 let items = [];             // rows of the list shown
 let listPage = 0;
@@ -178,6 +187,7 @@ if (user && user.role === "USER") {
     // Staff accounts do not chat (the API answers MSG18); guests are sent to sign in by the server
     els.note.textContent = "Tin nhắn chỉ dành cho thành viên.";
     document.querySelector(".chat-tabs").hidden = true;
+    document.querySelector(".chat-find").hidden = true;
     els.blocksToggle.hidden = true;
 }
 
@@ -719,36 +729,59 @@ function refreshList() {
 
 function renderList() {
     document.querySelectorAll(".chat-tabs [role=tab]").forEach((tab) => {
-        tab.setAttribute("aria-selected", String(tab.dataset.box === box));
+        tab.setAttribute("aria-selected", String(tab.dataset.view === view));
     });
-    els.list.setAttribute("aria-labelledby", `tab-${box}`);
-    els.list.innerHTML = items.map(itemHtml).join("");
-    els.note.textContent = items.length ? "" : listLoading ? "Đang tải…" : emptyText();
+    els.list.setAttribute("aria-labelledby", `tab-${view}`);
+    const shown = items.filter((c) => (view !== "UNREAD" || c.unread || room?.id === c.id)
+        && (!findText || findMatch(c.peer.displayName, findText)));
+    els.list.innerHTML = shown.map(itemHtml).join("");
+    els.note.textContent = shown.length ? "" : listLoading ? "Đang tải…" : emptyText();
 }
 
 function emptyText() {
+    if (findText && items.length) {
+        return `Không có cuộc trò chuyện nào với tên có “${findText.trim()}”${els.more.hidden ? "" : " trong các cuộc đã tải. Bấm “Xem thêm” để tìm tiếp"}.`;
+    }
     if (box === "REQUESTS") {
         return "Không có lời mời nhắn tin nào. Tin nhắn đầu tiên của người chưa từng trò chuyện với bạn sẽ nằm ở đây.";
     }
+    if (view === "UNREAD" && items.length) return "Bạn đã đọc hết tin nhắn.";
     return counts.requests
         ? `Chưa có cuộc trò chuyện nào. Bạn có ${counts.requests} lời mời nhắn tin đang chờ ở mục “Lời mời”.`
         : "Chưa có cuộc trò chuyện nào. Muốn hỏi thêm ai đó, bấm “Nhắn tin” cạnh tên họ ở Blog hoặc Hỏi-Đáp.";
 }
 
+/** One row as in Messenger: big avatar, the name, then the last message and how long ago on one line; a dot when unread. */
 function itemHtml(c) {
     const last = c.lastMessage;
     const current = room?.id === c.id;
+    const hit = findText ? findMatch(c.peer.displayName, findText) : null;
+    const name = c.peer.displayName;
+    const nameHtml = hit ? `${esc(name.slice(0, hit.start))}<mark>${esc(name.slice(hit.start, hit.end))}</mark>${esc(name.slice(hit.end))}`
+        : esc(name);
     return `<li><a class="chat-item${c.unread ? " unread" : ""}" href="/messages/${c.id}" data-id="${c.id}"
             ${current ? 'aria-current="true"' : ""}>
         ${avatar(c.peer)}
         <span class="chat-item-txt">
-            <span class="chat-item-top"><b>${esc(c.peer.displayName)}</b>
-                ${c.blockedByMe ? `<span class="badge crit">Đã chặn</span>` : ""}
-                ${last ? `<time class="note" datetime="${esc(last.createdAt)}" title="${esc(fullDate(last.createdAt))}">${timeAgo(last.createdAt)}</time>` : ""}</span>
-            <span class="chat-preview">${last ? previewHtml(c, last) : ""}</span>
+            <span class="chat-item-top"><b>${nameHtml}</b>
+                ${c.blockedByMe ? `<span class="badge crit">Đã chặn</span>` : ""}</span>
+            <span class="chat-item-line">${last ? `<span class="chat-preview">${previewHtml(c, last)}</span>
+                <span class="chat-item-when"><span aria-hidden="true">·</span>
+                <time datetime="${esc(last.createdAt)}" title="${esc(fullDate(last.createdAt))}">${esc(shortAgo(last.createdAt))}</time></span>` : ""}</span>
         </span>
-        ${c.unread ? `<span class="chat-unread" title="${c.unread} tin chưa đọc">${c.unread > 99 ? "99+" : c.unread}</span>` : ""}
+        ${c.unread ? `<span class="chat-unread" title="${c.unread} tin chưa đọc"><span class="sr-only">${c.unread > 99 ? "99+" : c.unread} tin chưa đọc</span></span>` : ""}
     </a></li>`;
+}
+
+/** "3 phút", "4 giờ", "2 ngày", "1 tuần" as in Messenger's list; older ones as a date. */
+function shortAgo(iso) {
+    const seconds = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
+    if (seconds < 60) return "Vừa xong";
+    if (seconds < 3600) return `${Math.floor(seconds / 60)} phút`;
+    if (seconds < 86400) return `${Math.floor(seconds / 3600)} giờ`;
+    if (seconds < 7 * 86400) return `${Math.floor(seconds / 86400)} ngày`;
+    if (seconds < 30 * 86400) return `${Math.floor(seconds / (7 * 86400))} tuần`;
+    return timeAgo(iso);
 }
 
 /** The last message on one line: decrypted here when it is encrypted, a summary for files, a word when recalled. */
@@ -770,8 +803,24 @@ function applyCounts(next) {
     if (!items.length && box === "INBOX" && !listLoading) els.note.textContent = emptyText();
 }
 
+/** A tab of the list: "Tất cả" and "Chưa đọc" read the same inbox, "Lời mời" the requests. */
+async function switchView(next) {
+    if (next === view) return;
+    view = next;
+    if ((next === "REQUESTS") === (box === "REQUESTS")) {
+        renderList();
+        return;
+    }
+    await switchBox(next === "REQUESTS" ? "REQUESTS" : "INBOX");
+}
+
 async function switchBox(next) {
-    if (next === box) return;
+    if (next === "REQUESTS") view = "REQUESTS";
+    else if (view === "REQUESTS") view = "ALL";
+    if (next === box) {
+        renderList();
+        return;
+    }
     box = next;
     items = [];
     listLoading = true;
@@ -836,7 +885,7 @@ async function openConversation(load, toUserId = null) {
         leaveRoom();
         room = null;
         showRoom();
-        els.head.innerHTML = `<button class="btn sm ghost chat-back" type="button" data-act="back" title="Về danh sách">${ic("arrow_back")}<span class="sr-only">Về danh sách</span></button>`;
+        els.head.innerHTML = `<button class="chat-round brand chat-back" type="button" data-act="back" title="Về danh sách">${ic("arrow_back")}<span class="sr-only">Về danh sách</span></button>`;
         els.msgs.innerHTML = `<li class="chat-day">${esc(error.message)}</li>`;
         els.older.hidden = true;
         els.notice.hidden = true;
@@ -901,17 +950,20 @@ function renderHead() {
     const p = room.peer;
     const s = room.status;
     const code = s.notice?.code;
+    const round = (act, icon, label, extra = "") => `<button class="chat-round brand${extra}" type="button" data-act="${act}"
+        title="${esc(label)}"${act === "search" ? ' aria-controls="search"' : ""}>${ic(icon)}<span class="sr-only">${esc(label)}</span></button>`;
     els.head.innerHTML = `
-        <button class="btn sm ghost chat-back" type="button" data-act="back" title="Về danh sách">${ic("arrow_back")}<span class="sr-only">Về danh sách</span></button>
+        <button class="chat-round brand chat-back" type="button" data-act="back" title="Về danh sách">${ic("arrow_back")}<span class="sr-only">Về danh sách</span></button>
         ${avatar(p)}
         <div class="chat-peer"><b>${esc(p.displayName)}</b>
             ${isE2ee(room) ? `<button class="chat-lock" type="button" data-act="safety" title="Xem mã an toàn">${ic("lock")}Đã mã hóa đầu cuối</button>` : ""}
             ${p.tags.length ? `<div class="row">${tagChips(p.tags)}</div>` : ""}</div>
-        ${room.id ? `<button class="btn sm ghost" type="button" data-act="search" title="Tìm trong cuộc trò chuyện" aria-controls="search">${ic("search")}<span class="sr-only">Tìm trong cuộc trò chuyện</span></button>` : ""}
+        <div class="chat-head-tools">
+        ${room.id ? round("search", "search", "Tìm trong cuộc trò chuyện") : ""}
         ${code === "DELETED" ? "" : s.blockedByMe
-            ? `<button class="btn sm ghost" type="button" data-act="unblock" title="Bỏ chặn ${esc(p.displayName)}">${ic("lock_open")}<span class="lbl">Bỏ chặn</span></button>`
-            : `<button class="btn sm ghost" type="button" data-act="block" title="Chặn ${esc(p.displayName)}">${ic("block")}<span class="lbl">Chặn</span></button>`}
-        ${room.id ? `<button class="btn sm ghost dan" type="button" data-act="clear" title="Xóa cuộc trò chuyện">${ic("delete")}<span class="sr-only">Xóa cuộc trò chuyện</span></button>` : ""}`;
+            ? round("unblock", "lock_open", `Bỏ chặn ${p.displayName}`)
+            : round("block", "block", `Chặn ${p.displayName}`)}
+        ${room.id ? round("clear", "delete", "Xóa cuộc trò chuyện", " dan") : ""}</div>`;
 }
 
 /**
@@ -999,9 +1051,9 @@ function renderComposer() {
     if (!room) return;
     const block = composeBlock();
     els.text.disabled = Boolean(block);
-    els.text.placeholder = block || (editing ? "Sửa tin nhắn…" : "Nhập tin nhắn…");
+    els.text.placeholder = block || (editing ? "Sửa tin nhắn…" : "Tin nhắn");
     els.send.disabled = Boolean(block) || sendingFiles;
-    els.send.title = (editing ? "Lưu" : "Gửi") + (touchOnly() ? "" : " (Enter)");
+    sendLook();
     const attach = !block && Boolean(media) && room.status.canAttach && isE2ee(room) && keyState === "ready" && !editing;
     els.attachTools.hidden = !attach;
     els.attach.disabled = sending || Boolean(recorder);
@@ -1016,7 +1068,9 @@ function renderTyping() {
     if (text === typingShown) return;
     typingShown = text;
     els.typing.hidden = !text;
-    els.typing.innerHTML = text ? `<span class="chat-typing-dots" aria-hidden="true"><i></i><i></i><i></i></span>${esc(text)}` : "";
+    // As in Messenger: the other member's picture and a bubble with three dots (the words for screen readers)
+    els.typing.innerHTML = text ? `${avatar(room.peer)}<span class="chat-typing-bubble" aria-hidden="true">`
+        + `<span class="chat-typing-dots"><i></i><i></i><i></i></span></span><span class="sr-only">${esc(text)}</span>` : "";
 }
 
 /**
@@ -1064,66 +1118,94 @@ function renderMessages(mode = "keep") {
     }
 }
 
-/** What the list should hold: day separators and messages, each with a key and a signature of what it shows. */
+/**
+ * What the list should hold: time separators and messages, each with a key and a signature of what it shows. As in
+ * Messenger, the time stands between messages (at a new day, with the day; after a pause of GAP_MS, the time alone) and
+ * the messages of one member in a row form a run: their bubbles join, the other member's picture sits beside the
+ * last one.
+ */
 function messageNodes() {
-    const nodes = [];
     const messages = room.messages;
     const lastMine = messages.findLast((m) => m.mine);
     const lastTheirs = messages.findLast((m) => !m.mine);
     // "Đã xem" / "Đã gửi" under the member's own newest message, when nothing came back after it
     const showState = room.id && lastMine && (!lastTheirs || lastMine.id > lastTheirs.id);
-    let day = null;
-    for (const m of messages) {
-        const date = new Date(m.createdAt).toDateString();
-        if (date !== day) {
-            day = date;
-            const label = dayLabel(m.createdAt);
-            nodes.push({ key: `d${date}`, day: label, sig: label });
+    const now = Date.now();
+    const rows = messages.map((m) => ({ m, mine: m.mine, at: Date.parse(m.createdAt) }))
+        .concat((room.outbox ?? []).map((o) => ({ o, mine: true, at: now })));
+    const seps = rows.map((row, i) => separatorOf(rows[i - 1], row));
+    const runStarts = rows.map((row, i) => i === 0 || Boolean(seps[i]) || rows[i - 1].mine !== row.mine);
+    const nodes = [];
+    rows.forEach((row, i) => {
+        if (seps[i]) nodes.push(seps[i]);
+        const pos = { first: runStarts[i], last: i === rows.length - 1 || runStarts[i + 1] };
+        if (row.o) {
+            nodes.push(outboxNode(row.o, pos));
+        } else {
+            const state = showState && row.m === lastMine ? (row.m.id <= room.status.peerReadUpTo ? "seen" : "sent") : "";
+            nodes.push(messageNode(row.m, state, pos));
         }
-        const state = showState && m === lastMine ? (m.id <= room.status.peerReadUpTo ? "seen" : "sent") : "";
-        nodes.push(messageNode(m, state));
-    }
-    const outbox = room.outbox ?? [];
-    if (outbox.length) {
-        const now = new Date();
-        if (now.toDateString() !== day) {
-            const label = dayLabel(now.toISOString());
-            nodes.push({ key: `d${now.toDateString()}`, day: label, sig: label });
-        }
-        outbox.forEach((o) => nodes.push(outboxNode(o)));
-    }
+    });
     return nodes;
 }
 
+/** The time line before `row`: a new day ("Hôm nay 21:05") or a long pause ("21:05"); null otherwise. */
+function separatorOf(prev, row) {
+    const iso = new Date(row.at).toISOString();
+    const date = new Date(row.at).toDateString();
+    if (!prev || new Date(prev.at).toDateString() !== date) {
+        const label = `${dayLabel(iso)} ${clock(iso)}`;
+        return { key: `d${date}`, day: label, sig: label };
+    }
+    if (row.at - prev.at < GAP_MS) return null;
+    const label = clock(iso);
+    return { key: `t${row.o ? row.o.key : `m${row.m.id}`}`, day: label, sig: label };
+}
+
+/** The classes of a message's place in its run: the bubbles' corners and the picture beside it follow them. */
+function runClass(pos) {
+    return `${pos.first ? " run-first" : ""}${pos.last ? " run-last" : ""}`;
+}
+
 /** A message on its way ("Đang gửi…"): its text and quote, no tools until the server has it. */
-function outboxNode(o) {
+function outboxNode(o, pos) {
     const quote = o.replyToId ? quoteView(o.replyToId) : null;
     const parts = {
-        quote: { sig: quote ? JSON.stringify(quote) : "", html: () => (quote ? quoteHtml(quote) : "") },
+        face: { sig: "", html: () => "" },
+        quote: { sig: quote ? JSON.stringify(quote) : "", html: () => (quote ? quoteHtml(quote, true) : "") },
         files: { sig: "", files: [] },
-        text: { sig: o.text, html: () => `<div class="bubble">${linkify(o.text)}</div>` },
+        text: { sig: o.text, html: () => bubbleHtml(o.text) },
+        tools: { sig: "", html: () => "" },
         reacts: { sig: "", html: () => "" },
         meta: { sig: "sending", html: () => `<span class="msg-sending">${ic("schedule")}Đang gửi…</span>` }
     };
-    const cls = "msg mine sending";
+    const cls = `msg mine sending with-meta${runClass(pos)}`;
     return { key: o.key, id: "", cls, parts, sig: cls + Object.values(parts).map((p) => p.sig).join("\u0001") };
 }
 
-function messageNode(m, state) {
+function messageNode(m, state, pos) {
     const view = messageView(m);
     const quote = m.replyToId && !m.recalled ? quoteView(m.replyToId) : null;
     const tools = toolFlags(m, view);
     const mineEmoji = m.reactions?.find((r) => r.mine)?.emoji ?? null;
     const canReact = Boolean(room.status.canReact);
+    const face = !m.mine && pos.last;
     const parts = {
-        quote: { sig: quote ? JSON.stringify(quote) : "", html: () => (quote ? quoteHtml(quote) : "") },
+        face: { sig: face ? JSON.stringify([room.peer.avatarUrl, room.peer.displayName]) : "", html: () => (face ? avatar(room.peer) : "") },
+        quote: { sig: quote ? JSON.stringify(quote) : "", html: () => (quote ? quoteHtml(quote, m.mine) : "") },
         files: { sig: view.kind === "ok" ? view.filesSig : "", files: view.kind === "ok" ? view.files : [] },
         text: { sig: JSON.stringify([view.kind, view.text ?? view.label ?? "", view.files?.length ?? 0]), html: () => textHtml(m, view) },
+        tools: { sig: JSON.stringify([tools, mineEmoji]), html: () => toolsHtml(m, tools, mineEmoji) },
         reacts: { sig: m.recalled ? "" : JSON.stringify([m.reactions, canReact]), html: () => reactsHtml(m, canReact) },
-        meta: { sig: JSON.stringify([m.createdAt, m.edited, m.recalled, state, tools, mineEmoji]), html: () => metaHtml(m, state, tools, mineEmoji) }
+        meta: { sig: JSON.stringify([m.createdAt, m.edited, m.recalled, state]), html: () => metaHtml(m, state) }
     };
-    const cls = `msg ${m.mine ? "mine" : "theirs"}${m.recalled ? " recalled" : ""}`;
-    return { key: `m${m.id}`, id: m.id, cls, parts, sig: cls + Object.values(parts).map((p) => p.sig).join("\u0001") };
+    // The time line shows under an edited message and under the member's newest one ("Đã xem"); the others show their
+    // time on hover (title) and while their tools are open
+    const withMeta = state || (m.edited && !m.recalled);
+    const cls = `msg ${m.mine ? "mine" : "theirs"}${m.recalled ? " recalled" : ""}${withMeta ? " with-meta" : ""}`
+        + `${m.reactions?.length && !m.recalled ? " reacted" : ""}${runClass(pos)}`;
+    return { key: `m${m.id}`, id: m.id, cls, parts, sig: cls + Object.values(parts).map((p) => p.sig).join("\u0001"),
+        title: fullDate(m.createdAt) };
 }
 
 /** Puts the nodes into the list: existing elements are kept (and patched when their signature changed), in order. */
@@ -1159,6 +1241,7 @@ function patch(el, node) {
     if (!el.querySelector("[data-slot]")) el.innerHTML = MSG_SLOTS;
     el.className = node.cls + menuClass(node.id);
     el.dataset.id = node.id;
+    el.querySelector(".msg-body").title = node.title ?? "";
     for (const [name, part] of Object.entries(node.parts)) {
         const slot = el.querySelector(`[data-slot="${name}"]`);
         if (slot.dataset.sig === part.sig) continue;
@@ -1192,14 +1275,26 @@ function textHtml(m, view) {
         const icon = { pending: "progress_activity", failed: "sync_problem", unreadable: "error" }[view.kind] ?? "lock";
         return `<div class="bubble muted${view.kind === "pending" ? " pending" : ""}">${ic(icon)}${esc(view.label)}</div>`;
     }
-    if (view.text) return `<div class="bubble">${linkify(view.text)}</div>`;
+    if (view.text) return bubbleHtml(view.text);
     if (!view.files.length) return `<div class="bubble muted">${ic("hide_image")}Tệp đính kèm không còn nữa</div>`;
     return "";
 }
 
-function quoteHtml(q) {
+/** A text bubble; one to three emoji alone (the 👍 of the like button) are drawn big without a bubble, as in Messenger. */
+function bubbleHtml(text) {
+    return `<div class="bubble${EMOJI_ONLY.test(text.trim()) ? " emoji" : ""}">${linkify(text)}</div>`;
+}
+
+/** The message answered, above the bubble: who answered whom, then its text in a pale bubble (a press goes to it). */
+function quoteHtml(q, mine) {
+    const peer = room?.peer.displayName ?? "";
+    let line = "Trả lời một tin nhắn";
+    if (q.who) {
+        line = mine ? `Bạn đã trả lời ${q.who === "Bạn" ? "chính mình" : q.who}`
+            : `${peer} đã trả lời ${q.who === "Bạn" ? "bạn" : "chính mình"}`;
+    }
     return `<button class="msg-quote" type="button" data-act="jump" data-target="${q.id}" ${q.missing ? "disabled" : ""}
-        title="Xem tin nhắn được trả lời"><b>${esc(q.who || "Tin nhắn")}</b><span>${esc(q.text)}</span></button>`;
+        title="Xem tin nhắn được trả lời"><span class="msg-quote-who">${ic("reply")}${esc(line)}</span><span class="msg-quote-txt">${esc(q.text)}</span></button>`;
 }
 
 function reactsHtml(m, canReact) {
@@ -1209,24 +1304,62 @@ function reactsHtml(m, canReact) {
         title="${r.mine ? "Bỏ cảm xúc của bạn" : `Thả ${esc(r.emoji)}`}">${esc(r.emoji)}<span>${r.count}</span></button>`).join("");
 }
 
-function metaHtml(m, state, tools, mineEmoji) {
+/** The line under a message: time, "đã sửa", and "Đã gửi" / "Đã xem" under the member's newest one. */
+function metaHtml(m, state) {
     const stateHtml = state === "seen" ? `<span class="msg-seen">· Đã xem</span>` : state === "sent" ? `<span>· Đã gửi</span>` : "";
-    const tool = (act, icon, label, extra = "") => `<button class="msg-tool${extra}" type="button" data-act="${act}"
-        data-id="${m.id}" title="${label}">${ic(icon)}<span class="sr-only">${label}</span></button>`;
+    return `<time datetime="${esc(m.createdAt)}" title="${esc(fullDate(m.createdAt))}">${esc(clock(m.createdAt))}</time>`
+        + `${m.edited && !m.recalled ? `<span>· đã sửa</span>` : ""}${stateHtml}`;
+}
+
+/**
+ * The tools beside the bubble, as in Messenger: "Thả cảm xúc" (with the emoji above it), "Trả lời" and "…" for the
+ * rest (Sao chép, Sửa, Thu hồi, Báo cáo; {@link moreItems}).
+ */
+function toolsHtml(m, tools, mineEmoji) {
+    const tool = (act, icon, label, extra = "") => `<button class="msg-tool" type="button" data-act="${act}"
+        data-id="${m.id}" title="${label}"${extra}>${ic(icon)}<span class="sr-only">${label}</span></button>`;
     const emojis = (room.limits?.reactions ?? []).map((e) => `<button class="msg-emoji${e === mineEmoji ? " on" : ""}"
         type="button" data-act="react-pick" data-id="${m.id}" data-emoji="${esc(e)}" aria-pressed="${e === mineEmoji}"
         title="${esc(e)}">${esc(e)}</button>`).join("");
-    const toolsHtml = [
+    const html = [
         tools.react && emojis ? `<span class="msg-react-wrap">${tool("react-open", "add_reaction", "Thả cảm xúc")}<span class="msg-picker" role="group" aria-label="Chọn cảm xúc">${emojis}</span></span>` : "",
         tools.reply ? tool("reply", "reply", "Trả lời") : "",
-        tools.copy ? tool("copy", "content_copy", "Sao chép") : "",
-        tools.edit ? tool("edit", "edit", "Sửa") : "",
-        tools.recall ? tool("recall", "undo", "Thu hồi", " dan") : ""
+        moreItems(tools).length ? tool("more", "more_vert", "Xem thêm", ' aria-haspopup="menu" aria-expanded="false"') : ""
     ].join("");
-    return `<time datetime="${esc(m.createdAt)}" title="${esc(fullDate(m.createdAt))}">${esc(clock(m.createdAt))}</time>`
-        + `${m.edited && !m.recalled ? `<span>· đã sửa</span>` : ""}${stateHtml}`
-        + `${toolsHtml ? `<span class="msg-tools">${toolsHtml}</span>` : ""}`
-        + `${tools.report ? `<button class="msg-report" type="button" data-act="report" data-id="${m.id}" title="Báo cáo tin nhắn này">${ic("flag")}<span>Báo cáo</span></button>` : ""}`;
+    return html ? `<span class="msg-tools">${html}</span>` : "";
+}
+
+/** What "…" of a message offers now. */
+function moreItems(tools) {
+    return [
+        tools.copy && { act: "copy", icon: "content_copy", label: "Sao chép" },
+        tools.edit && { act: "edit", icon: "edit", label: "Sửa" },
+        tools.recall && { act: "recall", icon: "undo", label: "Thu hồi" },
+        tools.report && { act: "report", icon: "flag", label: "Báo cáo" }
+    ].filter(Boolean);
+}
+
+/** Opens the menu of "…" under it; the message's tools stay shown while it is open. */
+function openMoreMenu(button, id) {
+    const m = room?.messages.find((x) => x.id === id);
+    if (!m) return;
+    const items = moreItems(toolFlags(m, messageView(m)));
+    if (!items.length) return;
+    openMenu(id, false);
+    const html = `<div class="pmenu chat-more-menu" id="pmenu" role="menu" aria-label="Tùy chọn cho tin nhắn này">${items.map((it) =>
+        `<button class="pmenu-item${it.act === "recall" || it.act === "report" ? " dan" : ""}" type="button" role="menuitem"
+            data-pmenu="${it.act}">${ic(it.icon)}<span>${esc(it.label)}</span></button>`).join("")}</div>`;
+    openPopupMenu(button, html, (act) => {
+        if (act === "copy") copyText(id);
+        else if (act === "edit") startEdit(id);
+        else if (act === "recall") {
+            closeMenu();
+            recall(id);
+        } else if (act === "report") {
+            closeMenu();
+            openReport(id);
+        }
+    }, { align: m.mine ? "end" : "start" });
 }
 
 /** What can be done with a message now; the server checks the same again. */
@@ -1869,9 +2002,28 @@ function saveDraft() {
 
 function grow() {
     els.text.style.height = "auto";
-    els.text.style.height = `${Math.min(els.text.scrollHeight + 2, TEXT_MAX_HEIGHT)}px`;
+    els.text.style.height = `${Math.min(els.text.scrollHeight, TEXT_MAX_HEIGHT)}px`;
     const n = els.text.value.length;
-    els.counter.textContent = n >= COUNTER_FROM ? `${n}/${room?.limits?.messageMax ?? 2000} ·` : "";
+    els.counter.textContent = n >= COUNTER_FROM ? `${n}/${room?.limits?.messageMax ?? 2000} ký tự` : "";
+    els.counter.hidden = !els.counter.textContent;
+    sendLook();
+}
+
+/** Nothing typed or chosen: the button sends 👍 (as Messenger's like); else it sends ("Lưu" while editing). */
+function likeNow() {
+    return !editing && !els.text.value.trim() && !pending.length && !recorder;
+}
+
+function sendLook() {
+    const like = likeNow();
+    const label = editing ? "Lưu" : like ? "Gửi 👍" : "Gửi";
+    const icon = editing ? "check" : like ? "thumb_up" : "send";
+    const keys = like || touchOnly() ? "" : " (Enter)";
+    if (els.send.dataset.look === icon + keys) return;
+    els.send.dataset.look = icon + keys;
+    els.send.classList.toggle("like", like);
+    els.send.title = label + keys;
+    els.send.innerHTML = `${ic(icon)}<span class="sr-only">${label}</span>`;
 }
 
 function showError(message) {
@@ -1993,6 +2145,7 @@ function removePending(index) {
 function renderPending() {
     els.pending.innerHTML = pending.length && media ? media.pendingHtml(pending) : "";
     els.pending.hidden = !pending.length;
+    sendLook();
 }
 
 /** "Ghi âm": a voice message is the only attachment of its message, so it starts only when none is chosen. */
@@ -2271,8 +2424,21 @@ async function openSafety() {
 
 function wire() {
     document.querySelectorAll(".chat-tabs [role=tab]").forEach((tab) => {
-        tab.addEventListener("click", () => switchBox(tab.dataset.box));
+        tab.addEventListener("click", () => switchView(tab.dataset.view));
     });
+    els.find.addEventListener("input", () => {
+        findText = els.find.value;
+        renderList();
+    });
+    els.find.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && els.find.value) {
+            event.preventDefault();
+            els.find.value = "";
+            findText = "";
+            renderList();
+        }
+    });
+    if (touchOnly()) $("#compose-hint").textContent = "Bấm nút Gửi để gửi; Enter để xuống dòng.";
     els.more.addEventListener("click", () => loadList(listPage + 1));
     els.list.addEventListener("click", (event) => {
         const link = event.target.closest("a.chat-item");
@@ -2285,6 +2451,11 @@ function wire() {
         event.preventDefault();
         // only the send button sends: another button inside the form (e.g. removing an attachment) must not
         if (event.submitter && event.submitter !== els.send) return;
+        // the button of an empty box is the like (Enter in an empty box sends nothing)
+        if (event.submitter === els.send && likeNow() && room && !composeBlock()) {
+            els.text.value = "👍";
+            grow();
+        }
         send();
     });
     els.text.addEventListener("keydown", (event) => {
@@ -2323,6 +2494,7 @@ function wire() {
     els.thread.addEventListener("scroll", () => {
         const t = els.thread;
         stick = t.scrollHeight - t.scrollTop - t.clientHeight < 80;
+        if (document.querySelector(".chat-more-menu")) closePostMenu();      // the "…" menu would stay behind
     }, { passive: true });
     // Photos and videos finish loading after the drawing: a reader at the bottom stays at the bottom
     if (typeof ResizeObserver === "function") {
@@ -2431,6 +2603,7 @@ async function onRoomAction(event) {
             if (menu?.id === id && menu.picking) closeMenu();
             else openMenu(id, true);
             return;
+        case "more": openMoreMenu(button, id); return;
         case "react-pick": react(id, button.dataset.emoji); return;
         case "react-chip": react(id, button.dataset.emoji); return;
         case "reply": startReply(id); return;
@@ -2497,7 +2670,7 @@ async function afterBlockChange() {
 async function toggleBlocks() {
     const open = els.blocksToggle.getAttribute("aria-expanded") !== "true";
     els.blocksToggle.setAttribute("aria-expanded", String(open));
-    els.blocks.hidden = !open;
+    els.blocksPanel.hidden = !open;
     if (open) await loadBlocks();
 }
 

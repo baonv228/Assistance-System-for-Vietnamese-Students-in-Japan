@@ -41,8 +41,9 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * The Moderator's report queue (UC-M03) and decisions (UC-M04). There are no appeals (user decision): removed content
- * is kept {@code removed_keep_days} (30) days, for the team to look it up, and then deleted for good.
+ * The Moderator's report queue (UC-M03) and decisions (UC-M04). Removed content cannot be contested (user decision,
+ * no "Khiếu nại"): it is kept {@code removed_keep_days} (30) days, for the team to look it up, and then deleted for
+ * good.
  * <p>
  * Locks: the reported row first (post, then comment; review; conversation), then the case, then users, the same order as
  * a Member's report, so a report and a decision on one item queue up instead of deadlocking.

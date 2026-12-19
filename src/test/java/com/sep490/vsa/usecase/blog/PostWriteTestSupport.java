@@ -78,15 +78,15 @@ abstract class PostWriteTestSupport extends UseCaseTestBase {
 
     /** The first {@code n} active topics in the Blog's order. */
     List<Long> activeTopics(int n) {
-        return jdbc.queryForList("SELECT id FROM blog_topics WHERE is_active = TRUE ORDER BY sort_order, id LIMIT ?",
+        return jdbc.queryForList("SELECT id FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND is_active = TRUE ORDER BY sort_order, id LIMIT ?",
                 Long.class, n);
     }
 
     /** A topic switched off by the team, created for this test. */
     long inactiveTopic() {
         String name = "UC tắt " + token();
-        jdbc.update("INSERT INTO blog_topics (name, is_active, sort_order) VALUES (?, FALSE, 999)", name);
-        return jdbc.queryForObject("SELECT id FROM blog_topics WHERE name = ?", Long.class, name);
+        jdbc.update("INSERT INTO catalog_items (scope, name, is_active, sort_order) VALUES ('BLOG_TOPIC', ?, FALSE, 999)", name);
+        return jdbc.queryForObject("SELECT id FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND name = ?", Long.class, name);
     }
 
     /** An ACTIVE place that came from OpenStreetMap: it has an {@code osm_id} such as "N123…". */
@@ -156,26 +156,27 @@ abstract class PostWriteTestSupport extends UseCaseTestBase {
         return jdbc.queryForObject("SELECT COUNT(*) FROM blogs WHERE author_id = ?", Long.class, userId);
     }
 
-    /** posts / videos of today (Japan date) in user_daily_usage; 0 when there is no row. */
+    /** "posts" / "videos" of today (Japan date): the POSTS / VIDEOS counter of usage_counters; 0 when there is none. */
     int usage(long userId, String column) {
-        List<Integer> rows = jdbc.queryForList("SELECT " + column + " FROM user_daily_usage WHERE user_id = ? "
-                + "AND usage_date = ?", Integer.class, userId, java.sql.Date.valueOf(japanToday()));
+        List<Integer> rows = jdbc.queryForList("SELECT amount FROM usage_counters WHERE owner_key = ? "
+                        + "AND usage_date = ? AND counter = ?", Integer.class, userId,
+                java.sql.Date.valueOf(japanToday()), column.toUpperCase(java.util.Locale.ROOT));
         return rows.isEmpty() ? 0 : rows.get(0);
     }
 
     List<Long> topicsOf(long blogId) {
-        return jdbc.queryForList("SELECT topic_id FROM blog_topic_links WHERE blog_id = ? ORDER BY topic_id",
+        return jdbc.queryForList("SELECT topic_id FROM content_links WHERE blog_id = ? AND topic_id IS NOT NULL ORDER BY topic_id",
                 Long.class, blogId);
     }
 
     List<Long> placesOf(long blogId) {
-        return jdbc.queryForList("SELECT place_id FROM blog_place_links WHERE blog_id = ? ORDER BY place_id",
+        return jdbc.queryForList("SELECT place_id FROM content_links WHERE blog_id = ? AND place_id IS NOT NULL ORDER BY place_id",
                 Long.class, blogId);
     }
 
     /** The media attached to a post, in the order they show. */
     List<Long> mediaOf(long blogId) {
-        return jdbc.queryForList("SELECT media_id FROM blog_media WHERE blog_id = ? ORDER BY sort_order", Long.class,
+        return jdbc.queryForList("SELECT id FROM media WHERE blog_id = ? ORDER BY sort_order, id", Long.class,
                 blogId);
     }
 

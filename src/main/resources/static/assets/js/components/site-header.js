@@ -308,7 +308,7 @@ const NOTICE_MS = 12000;
 const NOTICES_MAX = 3;
 /**
  * Pop up as a notice: the result of a photo/video scan and a streak milestone of "Nhiệm vụ hằng ngày" ("Bạn đã học 7
- * ngày liên tiếp. +50 xu."). The others only count on the bell.
+ * ngày liên tiếp. +3 điểm."). The others only count on the bell.
  */
 const NOTICE_TYPES = {
     CONTENT_PUBLISHED: ["check_circle", "ok"],
@@ -642,8 +642,8 @@ function showNotice(notification) {
 }
 
 /**
- * A short notice of the page itself in the same box (e.g. "Xong nhiệm vụ “Nghe câu tiếng Nhật hôm nay” · +10 xu." on
- * the Home), green by default; it closes by itself like the others.
+ * A short notice of the page itself in the same box (e.g. "Xong nhiệm vụ “Nghe 3 câu tiếng Nhật” · +1 điểm." on the
+ * Home), green by default; it closes by itself like the others.
  */
 export function showSiteNotice(text, icon = "check_circle", kind = "ok") {
     const notice = document.createElement("div");

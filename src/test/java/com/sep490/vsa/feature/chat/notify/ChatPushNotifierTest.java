@@ -461,8 +461,9 @@ class ChatPushNotifierTest {
         @DisplayName("UTC-225 Lần đẩy trước đủ cũ (cập nhật được 1 dòng): lấy được lượt, pushed_at = bây giờ")
         void utc225_repoClaim_trueWhenRowUpdated() {
             Instant lastAllowed = NOW.minusSeconds(30);
-            when(jdbc.update(contains("UPDATE chat_members SET pushed_at = ?"), eq(Timestamp.from(NOW)),
-                    eq(CONVERSATION), eq(MINH), eq(Timestamp.from(lastAllowed)))).thenReturn(1);
+            when(jdbc.update(contains("UPDATE chat_conversations"), eq(MINH), eq(Timestamp.from(NOW)), eq(MINH),
+                    eq(Timestamp.from(NOW)), eq(CONVERSATION), eq(MINH), eq(Timestamp.from(lastAllowed)), eq(MINH),
+                    eq(Timestamp.from(lastAllowed)))).thenReturn(1);
 
             assertThat(real.claimPush(CONVERSATION, MINH, NOW, lastAllowed)).isTrue();
         }
@@ -470,8 +471,8 @@ class ChatPushNotifierTest {
         @Test
         @DisplayName("UTC-226 Vừa đẩy trong 30 giây (không dòng nào cập nhật): không lấy được lượt")
         void utc226_repoClaim_falseWhenNoRowUpdated() {
-            when(jdbc.update(contains("UPDATE chat_members SET pushed_at = ?"), eq(Timestamp.from(NOW)),
-                    eq(CONVERSATION), eq(MINH), any())).thenReturn(0);
+            when(jdbc.update(contains("UPDATE chat_conversations"), eq(MINH), eq(Timestamp.from(NOW)), eq(MINH),
+                    eq(Timestamp.from(NOW)), eq(CONVERSATION), eq(MINH), any(), eq(MINH), any())).thenReturn(0);
 
             assertThat(real.claimPush(CONVERSATION, MINH, NOW, NOW.minusSeconds(30))).isFalse();
         }
@@ -483,8 +484,11 @@ class ChatPushNotifierTest {
 
             ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
             verify(jdbc, times(1)).update(sql.capture(), any(Object[].class));
+            // the member's side only (V44: low_* / high_* of chat_conversations), in the WHERE of the one UPDATE
             assertThat(sql.getValue())
-                    .contains("WHERE conversation_id = ? AND user_id = ? AND (pushed_at IS NULL OR pushed_at <= ?)");
+                    .contains("WHERE id = ?")
+                    .contains("(user_low_id = ? AND (low_pushed_at IS NULL OR low_pushed_at <= ?))")
+                    .contains("(user_high_id = ? AND (high_pushed_at IS NULL OR high_pushed_at <= ?))");
         }
     }
 }

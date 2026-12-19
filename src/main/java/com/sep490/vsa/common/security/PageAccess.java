@@ -57,13 +57,14 @@ public final class PageAccess {
             "/pages/event-review.html", "/pages/assistant.html", "/pages/work.html");
 
     /**
-     * APIs of Member features under /api/me (Home feed, "Dành cho bạn", Đã lưu, points, interests, guides, xu,
+     * APIs of Member features under /api/me (Home feed, "Dành cho bạn", Đã lưu, points, interests, guides,
      * quests, tags, chat; area and stage). The services refuse staff too; this answers before them, with MSG18.
+     * /api/me/coins is gone with the xu (block K2): 404 like any unknown path, for every signed-in role.
      * Sign-in data, password, notifications, the live stream and "Xóa tài khoản" stay open to every signed-in role.
      */
     static final RequestMatcher MEMBER_API = new OrRequestMatcher(
             any("/api/me/home", "/api/me/for-you", "/api/me/saved", "/api/me/points", "/api/me/interests",
-                    "/api/me/feed-preferences", "/api/me/guides/**", "/api/me/coins/**", "/api/me/quests/**",
+                    "/api/me/feed-preferences", "/api/me/guides/**", "/api/me/quests/**",
                     "/api/me/tag-requests/**", "/api/me/chats/**", "/api/me/assistant/**", "/api/me/work/**"),
             new AntPathRequestMatcher("/api/me/profile", HttpMethod.PUT.name()));
 

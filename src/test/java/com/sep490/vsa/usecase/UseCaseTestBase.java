@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sep490.vsa.common.security.AppUserPrincipal;
 import com.sep490.vsa.feature.moderation.ImageModerator;
 import com.sep490.vsa.feature.moderation.ImageModerator.Verdict;
+import com.sep490.vsa.feature.tag.TagTestSupport;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -144,7 +145,7 @@ public abstract class UseCaseTestBase {
     protected void grantMentorTag(long userId) {
         long tag = jdbc.queryForObject("SELECT id FROM tag_types WHERE name = 'Mentor'", Long.class);
         long granter = account("MODERATOR", 30);
-        jdbc.update("INSERT INTO user_tags (user_id, tag_type_id, granted_by) VALUES (?, ?, ?)", userId, tag, granter);
+        TagTestSupport.grant(jdbc, userId, tag, granter);
     }
 
     /** LOCKED or DELETED (an Admin lock or the user's own "Xóa tài khoản"), as the hidden-author rule reads it. */
@@ -160,7 +161,7 @@ public abstract class UseCaseTestBase {
 
     /** Id of an active Blog topic by its name ("Kinh nghiệm", "Cảnh báo lừa đảo", "Khác", …). */
     protected long topic(String name) {
-        return jdbc.queryForObject("SELECT id FROM blog_topics WHERE name = ?", Long.class, name);
+        return jdbc.queryForObject("SELECT id FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND name = ?", Long.class, name);
     }
 
     /** A new ACTIVE TEAM place in Tokyo (inside Japan, with coordinates), named with the given text. */
@@ -187,7 +188,7 @@ public abstract class UseCaseTestBase {
                 authorId, kind, title, content, status, Timestamp.from(createdAt), Timestamp.from(createdAt));
         long id = jdbc.queryForObject("SELECT MAX(id) FROM blogs WHERE author_id = ?", Long.class, authorId);
         for (long topicId : topicIds) {
-            jdbc.update("INSERT INTO blog_topic_links (blog_id, topic_id) VALUES (?, ?)", id, topicId);
+            jdbc.update("INSERT INTO content_links (blog_id, topic_id) VALUES (?, ?)", id, topicId);
         }
         return id;
     }

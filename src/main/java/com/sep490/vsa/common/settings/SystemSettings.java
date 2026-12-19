@@ -29,7 +29,7 @@ public class SystemSettings {
     public static final String PIN_AUTO_MIN_POINTS = "pin_auto_min_points";
     public static final String PIN_AUTO_PER_DAY = "pin_auto_per_day";
     public static final String VIDEOS_PER_DAY = "videos_per_day";
-    /** "Bài nổi bật": how many posts are featured and the minimum score (feature/blog FeaturedSnapshotService). */
+    /** "Bài nổi bật": how many posts are featured and the minimum score (feature/blog FeaturedPostService). */
     public static final String FEATURED_TOP_N = "featured_top_n";
     public static final String FEATURED_MIN_SCORE = "featured_min_score";
     /** "Đánh giá từ cộng đồng" (feature/blog Ratings): ratings an item needs before its average shows (3–20). */

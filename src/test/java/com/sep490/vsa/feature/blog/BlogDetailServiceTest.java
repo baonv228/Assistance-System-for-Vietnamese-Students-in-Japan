@@ -8,7 +8,6 @@ import com.sep490.vsa.feature.blog.BlogDetailDtos.Media;
 import com.sep490.vsa.feature.blog.BlogDetailDtos.Viewer;
 import com.sep490.vsa.feature.blog.BlogDetailRepository.BlogRow;
 import com.sep490.vsa.feature.blog.BlogDetailRepository.CommentRow;
-import com.sep490.vsa.feature.blog.BlogDetailRepository.RankRow;
 import com.sep490.vsa.feature.blog.BlogDtos.PlaceRef;
 import com.sep490.vsa.feature.blog.BlogDtos.Tag;
 import com.sep490.vsa.feature.blog.BlogDtos.TopicRef;
@@ -74,8 +73,6 @@ class BlogDetailServiceTest {
     private static final AppUserPrincipal ADMIN = principal(1L, "ADMIN");
     private static final AppUserPrincipal EDITOR = principal(3L, "ACADEMIC_MANAGER");
 
-    private static final List<RankRow> RANKS = List.of(new RankRow("Senpai tin cậy", 300),
-            new RankRow("Người chỉ đường", 100), new RankRow("Người mới", 0));
     private static final List<Reason> REASONS = List.of(new Reason(1, "Spam"), new Reason(2, "Lừa đảo"));
 
     private BlogDetailRepository repository;
@@ -89,7 +86,6 @@ class BlogDetailServiceTest {
         feed = mock(BlogFeedRepository.class);
         reports = mock(ContentReportService.class);
         service = new BlogDetailService(repository, feed, reports, BASE);
-        when(repository.ranks()).thenReturn(RANKS);
         when(reports.reasons()).thenReturn(REASONS);
     }
 
@@ -209,10 +205,10 @@ class BlogDetailServiceTest {
         }
 
         @Test
-        @DisplayName("UTC-065 Bảng hạng trống: mọi người là \"Người mới\"")
-        void utc065_emptyRankTableMeansNewcomer() {
-            when(repository.ranks()).thenReturn(List.of());
-            givenBlog(blog(POST_ID, "POST", "PUBLISHED", "ACTIVE", 999, null));
+        @DisplayName("UTC-065 Dưới hạng thấp nhất (điểm âm, không bao giờ lưu): \"Người mới\"")
+        void utc065_belowTheLowestRankMeansNewcomer() {
+            // The ranks are a code constant since K2 (feature/user/Ranks): an empty table cannot happen any more
+            givenBlog(blog(POST_ID, "POST", "PUBLISHED", "ACTIVE", -1, null));
 
             assertThat(service.detail(POST_ID, null, "POST").author().rankName()).isEqualTo("Người mới");
         }
@@ -709,8 +705,8 @@ class BlogDetailServiceTest {
         }
 
         @Test
-        @DisplayName("UTC-226 Bảng hạng trống không đổi thứ tự: hay nhất, rồi câu được chấm 4–5★, rồi cũ trước")
-        void utc226_emptyRankTableChangesNothing() {
+        @DisplayName("UTC-226 Hạng không đổi thứ tự: hay nhất, rồi câu được chấm 4–5★, rồi cũ trước")
+        void utc226_ranksChangeNothing() {
             when(feed.ratingMinCount()).thenReturn(3);
             when(repository.commentRatings(QUESTION_ID)).thenReturn(Map.of(303L, new Ratings.Sum(3, 14, 3)));
             List<CommentRow> rows = List.of(
@@ -719,12 +715,11 @@ class BlogDetailServiceTest {
                     comment(303, QUESTION_ID, null, 13, 0, "PUBLISHED", 3),
                     comment(304, QUESTION_ID, null, 14, 0, "PUBLISHED", 4));
 
-            List<CommentNode> withRanks = answersOf(question("PUBLISHED", 304L), rows);
-            when(repository.ranks()).thenReturn(List.of());
-            List<CommentNode> withoutRanks = answersOf(question("PUBLISHED", 304L), rows);
+            List<CommentNode> answers = answersOf(question("PUBLISHED", 304L), rows);
 
-            assertThat(ids(withRanks)).containsExactly(304L, 303L, 301L, 302L);
-            assertThat(ids(withoutRanks)).isEqualTo(ids(withRanks));
+            // 302's writer is "Senpai tin cậy" and still comes last
+            assertThat(ids(answers)).containsExactly(304L, 303L, 301L, 302L);
+            assertThat(answers.get(3).author().rankName()).isEqualTo("Senpai tin cậy");
         }
 
         @Test

@@ -13,6 +13,7 @@ import com.sep490.vsa.feature.blog.BlogDtos.Tag;
 import com.sep490.vsa.feature.blog.BlogDtos.TopicCount;
 import com.sep490.vsa.feature.blog.BlogDtos.TopicRef;
 import com.sep490.vsa.feature.blog.BlogDtos.Writer;
+import com.sep490.vsa.feature.blog.BlogFeedRepository.Candidate;
 import com.sep490.vsa.feature.blog.BlogFeedRepository.Row;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.ClassOrderer;
@@ -24,7 +25,6 @@ import org.junit.jupiter.api.TestClassOrder;
 import org.junit.jupiter.api.TestMethodOrder;
 import org.mockito.ArgumentCaptor;
 import org.springframework.http.HttpStatus;
-import org.springframework.transaction.PlatformTransactionManager;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -42,7 +42,6 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
@@ -57,9 +56,10 @@ import static org.mockito.Mockito.when;
  * page of post cards ({@link BlogFeedService#list}) and the parts of the Blog screen that do not depend on the filters
  * ({@link BlogFeedService#overview}: "Bài nổi bật", topics, "Chủ đề phổ biến", "Senpai viết nhiều").
  * <p>
- * The database is not used: {@link BlogFeedRepository} and {@link FeaturedSnapshotService} are mocks (a few tests
- * build a real {@link FeaturedSnapshotService} over a mocked {@link SystemSettings} to check the Admin settings
- * featured_top_n / featured_min_score); the clock is fixed at 20/11/2026 12:00 Japan time.
+ * The database is not used: {@link BlogFeedRepository} and {@link FeaturedPostService} are mocks (a few tests
+ * build a real {@link FeaturedPostService} over a mocked {@link SystemSettings} to check the Admin settings
+ * featured_top_n / featured_min_score); the clock is fixed at 20/11/2026 12:00 Japan time. "Bài nổi bật" is computed
+ * when read: the last 7 days ({@link #WEEK_SINCE}), else the last 30 ({@link #MONTH_SINCE}).
  */
 @TestClassOrder(ClassOrderer.DisplayName.class)
 @DisplayName("BlogFeedService – Duyệt bài viết: bộ lọc, danh sách bài, tổng quan Blog (UC 1.3)")
@@ -69,21 +69,30 @@ class BlogFeedServiceTest {
     private static final Instant NOW = Instant.parse("2026-11-20T03:00:00Z");
     private static final long MEMBER_ID = 10L;
     private static final String BASE = "/media/";
+    /** "Bài nổi bật tuần": posts since 7 days before now. */
+    private static final Instant WEEK_SINCE = NOW.minus(Duration.ofDays(7));
+    /** "Bài nổi bật tháng": posts since 30 days before now. */
+    private static final Instant MONTH_SINCE = NOW.minus(Duration.ofDays(30));
 
     private BlogFeedRepository repository;
-    private FeaturedSnapshotService featured;
+    private FeaturedPostService featured;
     private BlogFeedService service;
 
     @BeforeEach
     void setUp() {
         repository = mock(BlogFeedRepository.class);
-        featured = mock(FeaturedSnapshotService.class);
+        featured = mock(FeaturedPostService.class);
         when(featured.topN()).thenReturn(3);
         when(featured.minScore()).thenReturn(10);
         service = new BlogFeedService(repository, featured, Clock.fixed(NOW, ZoneOffset.UTC), BASE);
     }
 
     // ---------------------------------------------------------------- helpers
+
+    /** Featured candidates (computed ranking, best first) with these post ids; author and score do not matter here. */
+    private static List<Candidate> candidates(long... ids) {
+        return Arrays.stream(ids).mapToObj(id -> new Candidate(id, 100 + id, 20)).toList();
+    }
 
     /** A published post by {@code authorId}, written {@code id} minutes before now. */
     private static Row row(long id, long authorId) {
@@ -615,8 +624,7 @@ class BlogFeedServiceTest {
         void utc045_browsingWritesNothing() {
             listWith(query(), 2, List.of(row(2, 50), row(1, 51)));
 
-            verify(repository, never()).replaceFeatured(anyString(), any(), anyList());
-            verify(repository, never()).latestFeatured(anyString(), anyInt());
+            verify(repository, never()).featuredCandidates(any(), anyInt());
             verifyNoInteractions(featured);
         }
     }
@@ -674,22 +682,22 @@ class BlogFeedServiceTest {
         }
 
         @Test
-        @DisplayName("UTC-050 Bài nổi bật tuần: lấy ảnh chụp WEEK với điểm tối thiểu 10, không đọc ảnh chụp MONTH")
-        void utc050_weeklySnapshotIsUsedFirst() {
-            when(repository.latestFeatured("WEEK", 10)).thenReturn(List.of(5L, 6L));
+        @DisplayName("UTC-050 Bài nổi bật tuần: tính trong 7 ngày, không tính 30 ngày")
+        void utc050_weeklyPostsComeFirst() {
+            when(featured.featured(WEEK_SINCE)).thenReturn(candidates(5L, 6L));
             when(repository.findPublished(List.of(5L, 6L))).thenReturn(List.of(row(5, 50), row(6, 51)));
 
             Featured f = service.overview().featured();
 
             assertThat(f.period()).isEqualTo("WEEK");
             assertThat(f.posts()).extracting(BlogCard::id).containsExactly(5L, 6L);
-            verify(repository, never()).latestFeatured(eq("MONTH"), anyInt());
+            verify(featured, never()).featured(MONTH_SINCE);
         }
 
         @Test
-        @DisplayName("UTC-051 Tuần không có bài đạt điểm: dùng bài nổi bật tháng (MONTH)")
-        void utc051_monthlySnapshotWhenTheWeekHasNone() {
-            when(repository.latestFeatured("MONTH", 10)).thenReturn(List.of(8L));
+        @DisplayName("UTC-051 Tuần không có bài đạt điểm: dùng 30 ngày (MONTH)")
+        void utc051_monthlyPostsWhenTheWeekHasNone() {
+            when(featured.featured(MONTH_SINCE)).thenReturn(candidates(8L));
             when(repository.findPublished(List.of(8L))).thenReturn(List.of(row(8, 50)));
 
             Featured f = service.overview().featured();
@@ -710,17 +718,17 @@ class BlogFeedServiceTest {
         @Test
         @DisplayName("UTC-053 Mỗi tác giả một bài: 5 (tác giả 50), 6 (tác giả 50), 7 (tác giả 51) → 5 và 7")
         void utc053_onePostPerAuthor() {
-            when(repository.latestFeatured("WEEK", 10)).thenReturn(List.of(5L, 6L, 7L));
+            when(featured.featured(WEEK_SINCE)).thenReturn(candidates(5L, 6L, 7L));
             when(repository.findPublished(List.of(5L, 6L, 7L))).thenReturn(List.of(row(5, 50), row(6, 50), row(7, 51)));
 
             assertThat(service.overview().featured().posts()).extracting(BlogCard::id).containsExactly(5L, 7L);
         }
 
         @Test
-        @DisplayName("UTC-054 Tối đa featured_top_n = 3 bài dù ảnh chụp có 5 bài của 5 tác giả")
+        @DisplayName("UTC-054 Tối đa featured_top_n = 3 bài dù bảng xếp hạng có 5 bài của 5 tác giả")
         void utc054_atMostTopNPosts() {
             List<Long> ids = List.of(1L, 2L, 3L, 4L, 5L);
-            when(repository.latestFeatured("WEEK", 10)).thenReturn(ids);
+            when(featured.featured(WEEK_SINCE)).thenReturn(candidates(1L, 2L, 3L, 4L, 5L));
             when(repository.findPublished(ids)).thenReturn(List.of(row(1, 51), row(2, 52), row(3, 53), row(4, 54),
                     row(5, 55)));
 
@@ -731,29 +739,33 @@ class BlogFeedServiceTest {
         @DisplayName("UTC-055 featured_top_n = 1: chỉ bài hạng nhất")
         void utc055_topNOfOne() {
             when(featured.topN()).thenReturn(1);
-            when(repository.latestFeatured("WEEK", 10)).thenReturn(List.of(1L, 2L));
+            when(featured.featured(WEEK_SINCE)).thenReturn(candidates(1L, 2L));
             when(repository.findPublished(List.of(1L, 2L))).thenReturn(List.of(row(1, 51), row(2, 52)));
 
             assertThat(service.overview().featured().posts()).extracting(BlogCard::id).containsExactly(1L);
         }
 
         @Test
-        @DisplayName("UTC-056 featured_min_score = 15 được dùng khi đọc ảnh chụp tuần và tháng")
+        @DisplayName("UTC-056 featured_min_score = 15 được dùng khi tính bài nổi bật tuần và tháng")
         void utc056_minimumScoreIsPassedDown() {
-            when(featured.minScore()).thenReturn(15);
+            SystemSettings settings = mock(SystemSettings.class);
+            service = new BlogFeedService(repository, new FeaturedPostService(repository, settings),
+                    Clock.fixed(NOW, ZoneOffset.UTC), BASE);
+            when(settings.getInt(SystemSettings.FEATURED_TOP_N, 3)).thenReturn(3);
+            when(settings.getInt(SystemSettings.FEATURED_MIN_SCORE, 10)).thenReturn(15);
 
             service.overview();
 
-            verify(repository).latestFeatured("WEEK", 15);
-            verify(repository).latestFeatured("MONTH", 15);
+            verify(repository).featuredCandidates(WEEK_SINCE, 15);
+            verify(repository).featuredCandidates(MONTH_SINCE, 15);
         }
 
         @Test
-        @DisplayName("UTC-057 Bài trong ảnh chụp tuần không còn hiện (tác giả bị khóa sau ảnh chụp): chuyển sang tháng")
+        @DisplayName("UTC-057 Bài tuần không còn hiện (tác giả bị khóa giữa hai truy vấn): chuyển sang tháng")
         void utc057_weeklyPostsNoLongerShownFallBackToTheMonth() {
-            when(repository.latestFeatured("WEEK", 10)).thenReturn(List.of(5L));
+            when(featured.featured(WEEK_SINCE)).thenReturn(candidates(5L));
             when(repository.findPublished(List.of(5L))).thenReturn(List.of());
-            when(repository.latestFeatured("MONTH", 10)).thenReturn(List.of(8L));
+            when(featured.featured(MONTH_SINCE)).thenReturn(candidates(8L));
             when(repository.findPublished(List.of(8L))).thenReturn(List.of(row(8, 51)));
 
             Featured f = service.overview().featured();
@@ -767,7 +779,7 @@ class BlogFeedServiceTest {
         void utc058_featuredCardsAreShortAndNeverLiked() {
             Row long1 = new Row(5L, "POST", "PUBLISHED", false, false, "Bài 5", "y".repeat(400), 50L, "User 50", null,
                     20, 3, NOW);
-            when(repository.latestFeatured("WEEK", 10)).thenReturn(List.of(5L));
+            when(featured.featured(WEEK_SINCE)).thenReturn(candidates(5L));
             when(repository.findPublished(List.of(5L))).thenReturn(List.of(long1));
 
             BlogCard card = service.overview().featured().posts().get(0);
@@ -782,13 +794,13 @@ class BlogFeedServiceTest {
         @DisplayName("UTC-059 Cài đặt Admin featured_top_n = 5 bị giới hạn còn 3; = 0 thành 1 (2 lần)")
         void utc059_topNSettingIsKeptWithinOneToThree() {
             SystemSettings settings = mock(SystemSettings.class);
-            FeaturedSnapshotService real = new FeaturedSnapshotService(repository, settings,
-                    Clock.fixed(NOW, ZoneOffset.UTC), mock(PlatformTransactionManager.class));
+            FeaturedPostService real = new FeaturedPostService(repository, settings);
             service = new BlogFeedService(repository, real, Clock.fixed(NOW, ZoneOffset.UTC), BASE);
-            List<Long> ids = List.of(1L, 2L, 3L, 4L);
             when(settings.getInt(SystemSettings.FEATURED_MIN_SCORE, 10)).thenReturn(10);
-            when(repository.latestFeatured("WEEK", 10)).thenReturn(ids);
-            when(repository.findPublished(ids)).thenReturn(List.of(row(1, 51), row(2, 52), row(3, 53), row(4, 54)));
+            when(repository.featuredCandidates(WEEK_SINCE, 10)).thenReturn(List.of(new Candidate(1L, 51L, 20),
+                    new Candidate(2L, 52L, 19), new Candidate(3L, 53L, 18), new Candidate(4L, 54L, 17)));
+            when(repository.findPublished(anyList())).thenAnswer(inv -> inv.<List<Long>>getArgument(0).stream()
+                    .map(id -> row(id, 50 + id)).toList());
 
             when(settings.getInt(SystemSettings.FEATURED_TOP_N, 3)).thenReturn(5);
             assertThat(service.overview().featured().posts()).hasSize(3);
@@ -801,23 +813,24 @@ class BlogFeedServiceTest {
         @DisplayName("UTC-060 Cài đặt Admin featured_min_score âm (-4) được coi là 0")
         void utc060_negativeMinimumScoreBecomesZero() {
             SystemSettings settings = mock(SystemSettings.class);
-            FeaturedSnapshotService real = new FeaturedSnapshotService(repository, settings,
-                    Clock.fixed(NOW, ZoneOffset.UTC), mock(PlatformTransactionManager.class));
+            FeaturedPostService real = new FeaturedPostService(repository, settings);
             service = new BlogFeedService(repository, real, Clock.fixed(NOW, ZoneOffset.UTC), BASE);
             when(settings.getInt(SystemSettings.FEATURED_TOP_N, 3)).thenReturn(3);
             when(settings.getInt(SystemSettings.FEATURED_MIN_SCORE, 10)).thenReturn(-4);
 
             service.overview();
 
-            verify(repository).latestFeatured("WEEK", 0);
+            verify(repository).featuredCandidates(WEEK_SINCE, 0);
         }
 
         @Test
-        @DisplayName("UTC-061 Mở tổng quan không ghi gì (không tính lại ảnh chụp bài nổi bật)")
-        void utc061_overviewWritesNothing() {
+        @DisplayName("UTC-061 Mở tổng quan chỉ đọc: tính bài nổi bật tuần rồi tháng, không lưu gì")
+        void utc061_overviewOnlyReads() {
             service.overview();
 
-            verify(repository, never()).replaceFeatured(anyString(), any(), anyList());
+            verify(featured).featured(WEEK_SINCE);
+            verify(featured).featured(MONTH_SINCE);
+            verify(repository, times(2)).findPublished(List.of());
             verify(repository, never()).featuredCandidates(any(), anyInt());
         }
     }

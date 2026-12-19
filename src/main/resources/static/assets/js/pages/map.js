@@ -5,6 +5,7 @@
 import { apiClient } from "../api/client.js";
 import { checkNotificationsSoon, mountSiteHeader } from "../components/site-header.js";
 import { avatar, esc, googleDirectionsUrl, ic, stars, tagChips, timeAgo } from "../lib/ui.js";
+import { countStars, placeMatches, placeStars, STAR_CHOICES, starLabel, starRange } from "../lib/star-filter.js";
 import {
     BASEMAPS, distance, formatDistance, glOf, knownPlaceFor, poiAt, poiInfo, poisAround, rememberBasemap, setBaseLayer,
     storedBasemap, SUBCLASS_CATEGORY
@@ -30,6 +31,7 @@ const els = {
     app: $("#mapapp"), panel: $("#panel"), body: $("#panel-body"), handle: $("#sheet-handle"),
     form: $("#search-form"), q: $("#q"), clear: $("#q-clear"), suggest: $("#suggest"), evChips: $("#ev-chips"),
     catBtn: $("#cat-btn"), catPop: $("#cat-pop"), catLabel: $("#cat-label"), catIcon: $("#cat-icon"),
+    starsBtn: $("#stars-btn"), starsPop: $("#stars-pop"), starsLabel: $("#stars-label"),
     locate: $("#locate"), basemap: $("#basemap"), legend: $("#legend"), toast: $("#toast"),
     pinBtn: $("#pin-btn"), pickHint: $("#pick-hint"), pickCancel: $("#pick-cancel"),
     confirmDlg: $("#confirm-dlg"), confirmText: $("#confirm-text"), confirmOk: $("#confirm-ok"),
@@ -46,6 +48,7 @@ const state = {
     catByName: new Map(),
     places: new Map(),          // id → MapPlace
     filter: null,               // category id
+    stars: null,                // "Số sao": 1–5 = only places whose average rounds to it (lib/star-filter.js), null = all
     results: null,              // { q, title, sub, items: [PlaceOption] } after Enter in the search box
     searchAt: null,             // { center, zoom } of the map when the results were shown ("Tìm kiếm ở khu vực này")
     searchTicket: 0,            // the latest search sent: an older answer arriving late is ignored
@@ -215,7 +218,8 @@ function pinLabel(p) {
 function drawPins() {
     cluster.clearLayers();
     markers.clear();
-    const shown = [...state.places.values()].filter((p) => !state.filter || p.categoryId === state.filter);
+    const shown = [...state.places.values()].filter((p) => (!state.filter || p.categoryId === state.filter)
+        && placeMatches(p, state.stars));
     const list = shown.map((p) => {
         const m = L.marker([p.lat, p.lng], { icon: pinIcon(p), title: pinLabel(p), alt: pinLabel(p), keyboard: true });
         m.on("click", () => openPlace(p.id));
@@ -272,6 +276,29 @@ function renderChips() {
     els.catPop.innerHTML = [{ id: "", name: "Tất cả danh mục", icon: "apps", count: total }, ...active].map((c) =>
         `<button class="opt" type="button" role="option" data-cat="${esc(c.id)}" aria-selected="${(state.filter || "") === c.id}">
             ${ic(c.icon)}<span>${esc(c.name)}</span><span class="note">${c.count}</span></button>`).join("");
+    renderStarsPop();
+}
+
+/**
+ * "Số sao" (lib/star-filter.js): the places of the chosen category whose average of published reviews rounds half up
+ * to that many stars (4,5 → 5, 4,4 → 4); a place without a review counts as none. Counted over the pins on the map.
+ */
+function renderStarsPop() {
+    const inCategory = [...state.places.values()].filter((p) => !state.filter || p.categoryId === state.filter);
+    const counts = countStars(inCategory, placeStars);
+    const option = (value, label, detail, count) => {
+        const on = state.stars === value;
+        return `<button class="opt" type="button" role="option" data-stars="${value ?? ""}" aria-selected="${on}"
+            ${count === 0 && !on ? `aria-disabled="true"` : ""}>${ic(value ? "star" : "apps")}<span class="ot"><b>${
+            esc(label)}</b><small>${esc(detail)}</small></span><span class="note">${count}</span></button>`;
+    };
+    els.starsPop.innerHTML = option(null, "Tất cả số sao", "Cả nơi chưa có review", inCategory.length)
+        + STAR_CHOICES.map((n) => option(n, starLabel(n), `Trung bình ${starRange(n)}`, counts[n - 1])).join("");
+    // "4 sao"; phones keep only the number beside the star (the button's aria-label says it in full)
+    els.starsLabel.innerHTML = state.stars ? `${Number(state.stars)}<span class="sl-unit"> sao</span>` : "";
+    els.starsLabel.hidden = !state.stars;
+    els.starsBtn.classList.toggle("on", state.stars !== null);
+    els.starsBtn.setAttribute("aria-label", `Lọc theo số sao: ${state.stars ? starLabel(state.stars) : "tất cả"}`);
 }
 
 function toggleCatPop(open = els.catPop.hidden) {
@@ -279,7 +306,49 @@ function toggleCatPop(open = els.catPop.hidden) {
     els.catBtn.setAttribute("aria-expanded", String(open));
     if (open) {
         hideSuggest();
+        toggleStarsPop(false);
         (els.catPop.querySelector('[aria-selected="true"]') || els.catPop.querySelector(".opt"))?.focus();
+    }
+}
+
+function toggleStarsPop(open = els.starsPop.hidden) {
+    els.starsPop.hidden = !open;
+    els.starsBtn.setAttribute("aria-expanded", String(open));
+    if (open) {
+        hideSuggest();
+        toggleCatPop(false);
+        (els.starsPop.querySelector('[aria-selected="true"]') || els.starsPop.querySelector(".opt"))?.focus();
+    }
+}
+
+els.starsBtn.addEventListener("click", () => toggleStarsPop());
+els.starsPop.addEventListener("click", (event) => {
+    const opt = event.target.closest("[data-stars]");
+    if (!opt || opt.getAttribute("aria-disabled") === "true") return;
+    toggleStarsPop(false);
+    els.starsBtn.focus();
+    setStars(opt.dataset.stars ? Number(opt.dataset.stars) : null);
+});
+els.starsPop.addEventListener("keydown", (event) => {
+    const opts = [...els.starsPop.querySelectorAll(".opt")];
+    const i = opts.indexOf(document.activeElement);
+    if (event.key === "ArrowDown") opts[Math.min(i + 1, opts.length - 1)]?.focus();
+    if (event.key === "ArrowUp") opts[Math.max(i - 1, 0)]?.focus();
+    if (event.key === "Escape") { toggleStarsPop(false); els.starsBtn.focus(); }
+    if (["ArrowDown", "ArrowUp"].includes(event.key)) event.preventDefault();
+});
+
+/** Another number of stars (null = all): the pins are drawn again and the list shows the places in view. */
+function setStars(stars) {
+    state.stars = stars;
+    state.results = null;
+    renderStarsPop();
+    drawPins();
+    if (stars) {
+        showList();
+    } else if (state.panel === "list") {
+        if (state.filter) renderPanel();
+        else closePanel();
     }
 }
 
@@ -308,7 +377,8 @@ function setFilter(categoryId) {
     if (categoryId) {
         showList();
     } else if (state.panel === "list") {
-        closePanel();
+        if (state.stars) renderPanel();             // the star filter still lists the places in view
+        else closePanel();
     }
 }
 
@@ -357,6 +427,7 @@ els.form.addEventListener("submit", (event) => {
 document.addEventListener("click", (event) => {
     if (!event.target.closest(".map-top")) hideSuggest();
     if (!event.target.closest(".ddwrap") && !els.catPop.hidden) toggleCatPop(false);
+    if (!event.target.closest(".ddwrap") && !els.starsPop.hidden) toggleStarsPop(false);
 });
 // The legend is open on wide screens, a "Chú thích" button on phones
 if (matchMedia("(min-width: 861px)").matches && els.panel.hidden) els.legend.open = true;
@@ -574,7 +645,8 @@ function showList() {
 function placesInView() {
     const bounds = map.getBounds();
     const list = [...state.places.values()]
-        .filter((p) => (!state.filter || p.categoryId === state.filter) && p.status === "ACTIVE" && bounds.contains([p.lat, p.lng]));
+        .filter((p) => (!state.filter || p.categoryId === state.filter) && placeMatches(p, state.stars)
+            && p.status === "ACTIVE" && bounds.contains([p.lat, p.lng]));
     if (state.me) {
         list.sort((a, b) => distance(state.me, a) - distance(state.me, b));
     } else {
@@ -597,7 +669,8 @@ function renderList() {
         const cat = state.catById.get(state.filter);
         items = placesInView().map((p) => ({ id: p.id, name: p.name, category: cat?.name || state.catById.get(p.categoryId)?.name, lat: p.lat, lng: p.lng }));
         title = cat ? cat.name : "Địa điểm trong vùng đang xem";
-        sub = `${items.length} địa điểm · ${state.me ? "gần bạn nhất trước" : "nhiều review nhất trước"}`;
+        sub = `${items.length} địa điểm${state.stars ? ` ${starLabel(state.stars)} (trung bình ${starRange(state.stars)})` : ""}`
+            + ` · ${state.me ? "gần bạn nhất trước" : "nhiều review nhất trước"}`;
     }
     const body = items.length
         ? `<div class="list-items" role="list">${items.map(optionHtml).join("")}</div>`

@@ -56,12 +56,13 @@ class DeletePostTest extends PostWriteTestSupport {
                 .andExpect(jsonPath("$.message").value("Đã xóa bài viết."));
 
         assertThat(blogExists(id)).isFalse();
-        for (String table : List.of("comments", "blog_likes", "saved_blogs", "blog_topic_links", "blog_place_links",
-                "blog_media")) {
+        // interactions: the post's likes, saves and ratings (V42); media: its files are unlinked (V43, blog_id SET NULL)
+        for (String table : List.of("comments", "interactions", "content_links",
+                "media")) {
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM " + table + " WHERE blog_id = ?", Integer.class, id))
                     .as(table).isZero();
         }
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM comment_likes WHERE comment_id = ?", Integer.class,
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE comment_id = ? AND kind = 'LIKE'", Integer.class,
                 comment)).isZero();
         // Nobody can open it any more
         getAs(null, "/api/blogs/{id}", id).andExpect(status().isNotFound())

@@ -12,7 +12,8 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Plain SQL of UC-M09 "Gộp trùng lặp": the places the queue compares, the pairs marked "Không trùng", and the moves of
+ * Plain SQL of UC-M09 "Gộp trùng lặp": the places the queue compares, the pairs marked "Không trùng" (rows of
+ * {@code activity_logs}, written by {@code ActivityLogService#recordPlaceEvent}), and the moves of
  * a merge (reviews, saves, post links, guide items, "đã đóng cửa" reports, older merges) to the place that is kept.
  */
 @Repository
@@ -39,24 +40,40 @@ public class PlaceMergeRepository {
                         rs.getString(5), rs.getDouble(6), rs.getDouble(7), rs.getString(8), rs.getInt(9)));
     }
 
-    /** "a:b" keys (a &lt; b) of the pairs marked "Không trùng". */
+    /** The rows of a "Không trùng" pair: one PLACE_DUPLICATE_DISMISSED row on each place (block K5). */
+    private static final String DISMISSED_ROWS = """
+            action = 'PLACE_DUPLICATE_DISMISSED' AND target_type = 'PLACE' AND history_detail IS NOT NULL
+              AND JSON_EXTRACT(history_detail, '$.otherPlaceId') IS NOT NULL""";
+    /** The other place of such a row. */
+    private static final String OTHER_PLACE = "CAST(JSON_UNQUOTE(JSON_EXTRACT(history_detail, '$.otherPlaceId')) AS UNSIGNED)";
+
+    /**
+     * "a:b" keys (a &lt; b) of the pairs marked "Không trùng". A row without {@code otherPlaceId} (only hand SQL can
+     * write one) is left out instead of failing the whole queue.
+     */
     public Set<String> dismissed() {
-        return new HashSet<>(jdbc.query("SELECT CONCAT(place_a_id, ':', place_b_id) FROM duplicate_dismissals",
-                (rs, i) -> rs.getString(1)));
+        Set<String> keys = new HashSet<>();
+        jdbc.query("SELECT target_id, " + OTHER_PLACE + " FROM activity_logs WHERE " + DISMISSED_ROWS, rs -> {
+            long a = rs.getLong(1);
+            long b = rs.getLong(2);
+            keys.add(Math.min(a, b) + ":" + Math.max(a, b));
+        });
+        return keys;
     }
 
-    /** @return false when the pair was marked already */
-    public boolean dismiss(long a, long b, long moderatorId, Instant now) {
-        return jdbc.update("""
-                INSERT IGNORE INTO duplicate_dismissals (place_a_id, place_b_id, dismissed_by, dismissed_at)
-                VALUES (?, ?, ?, ?)""", Math.min(a, b), Math.max(a, b), moderatorId, Timestamp.from(now)) > 0;
+    /** Whether the pair was marked "Không trùng" already (a row on either place naming the other). */
+    public boolean isDismissed(long a, long b) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM activity_logs WHERE " + DISMISSED_ROWS
+                        + " AND ((target_id = ? AND " + OTHER_PLACE + " = ?) OR (target_id = ? AND " + OTHER_PLACE + " = ?))",
+                Integer.class, a, b, b, a);
+        return n != null && n > 0;
     }
 
     public MergeCounts counts(long placeId) {
         return jdbc.queryForObject("""
                 SELECT (SELECT COUNT(*) FROM reviews r WHERE r.place_id = ? AND r.status = 'PUBLISHED' AND %s),
-                       (SELECT COUNT(*) FROM saved_places WHERE place_id = ?),
-                       (SELECT COUNT(*) FROM blog_place_links WHERE place_id = ?),
+                       (SELECT COUNT(*) FROM interactions WHERE place_id = ? AND kind = 'SAVE'),
+                       (SELECT COUNT(*) FROM content_links WHERE place_id = ?),
                        (SELECT COUNT(*) FROM guide_items WHERE place_id = ?)""".formatted(ActiveAuthors.of("r")),
                 (rs, i) -> new MergeCounts(rs.getInt(1), rs.getInt(2), rs.getInt(3), rs.getInt(4)),
                 placeId, placeId, placeId, placeId);
@@ -114,7 +131,7 @@ public class PlaceMergeRepository {
     }
 
     public List<Long> reviewMediaIds(long reviewId) {
-        return jdbc.queryForList("SELECT media_id FROM review_media WHERE review_id = ?", Long.class, reviewId);
+        return jdbc.queryForList("SELECT id FROM media WHERE review_id = ?", Long.class, reviewId);
     }
 
     public void deleteReview(long reviewId) {
@@ -128,16 +145,17 @@ public class PlaceMergeRepository {
 
     public void moveSaves(long fromId, long toId) {
         jdbc.update("""
-                INSERT IGNORE INTO saved_places (user_id, place_id, saved_at)
-                SELECT user_id, ?, saved_at FROM saved_places WHERE place_id = ?""", toId, fromId);
-        jdbc.update("DELETE FROM saved_places WHERE place_id = ?", fromId);
+                INSERT IGNORE INTO interactions (user_id, place_id, kind, created_at)
+                SELECT user_id, ?, 'SAVE', created_at FROM interactions WHERE place_id = ? AND kind = 'SAVE'""",
+                toId, fromId);
+        jdbc.update("DELETE FROM interactions WHERE place_id = ? AND kind = 'SAVE'", fromId);
     }
 
     public void movePostLinks(long fromId, long toId) {
         jdbc.update("""
-                INSERT IGNORE INTO blog_place_links (blog_id, place_id)
-                SELECT blog_id, ? FROM blog_place_links WHERE place_id = ?""", toId, fromId);
-        jdbc.update("DELETE FROM blog_place_links WHERE place_id = ?", fromId);
+                INSERT IGNORE INTO content_links (blog_id, place_id)
+                SELECT blog_id, ? FROM content_links WHERE place_id = ?""", toId, fromId);
+        jdbc.update("DELETE FROM content_links WHERE place_id = ?", fromId);
     }
 
     public void moveGuideItems(long fromId, long toId) {

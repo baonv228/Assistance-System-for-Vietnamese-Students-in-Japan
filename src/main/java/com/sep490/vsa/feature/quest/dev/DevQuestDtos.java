@@ -1,6 +1,6 @@
 package com.sep490.vsa.feature.quest.dev;
 
-/** Answers of the test-only API that are not a wallet or a day of quests (contract 5.9). */
+/** Answers of the test-only API that are not the old wallet shape or a day of quests (contract 5.9). */
 public final class DevQuestDtos {
 
     private DevQuestDtos() {

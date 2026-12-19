@@ -36,8 +36,9 @@ public class ReportCaseRepository {
                    k.decision, k.decision_note, k.handled_at, COALESCE(b.purge_at, c.purge_at, r.purge_at) AS purge_at,
                    COALESCE(b.title, cb.title, p.name_vi, e.title) AS title,
                    COALESCE(b.content, c.content, r.content, m.content) AS body,
-                   (SELECT ev.plaintext FROM chat_report_evidence ev JOIN reports er ON er.id = ev.report_id
-                    WHERE er.case_id = k.id ORDER BY ev.id LIMIT 1) AS evidence,
+                   (SELECT er.evidence_plaintext FROM reports er WHERE er.case_id = k.id
+                      AND er.evidence_message_id IS NOT NULL AND er.evidence_plaintext IS NOT NULL
+                    ORDER BY er.id LIMIT 1) AS evidence,
                    m.ciphertext IS NOT NULL AS encrypted,
                    COALESCE(b.status, c.status, r.status) AS content_status,
                    COALESCE(b.created_at, c.created_at, r.created_at, m.created_at) AS content_created_at,
@@ -150,10 +151,9 @@ public class ReportCaseRepository {
 
     /** The files of a reported post or review that passed their scan. */
     public List<MediaRow> media(String targetType, long targetId) {
-        String link = "BLOG".equals(targetType) ? "blog_media l ON l.media_id = m.id AND l.blog_id = ?"
-                : "review_media l ON l.media_id = m.id AND l.review_id = ?";
-        return jdbc.query("SELECT m.id, m.media_type, m.storage_key FROM media m JOIN " + link
-                        + " WHERE m.deleted_at IS NULL AND m.scan_status = 'PASSED' ORDER BY l.sort_order, m.id",
+        String owner = "BLOG".equals(targetType) ? "m.blog_id = ?" : "m.review_id = ?";
+        return jdbc.query("SELECT m.id, m.media_type, m.storage_key FROM media m WHERE " + owner
+                        + " AND m.deleted_at IS NULL AND m.scan_status = 'PASSED' ORDER BY m.sort_order, m.id",
                 (rs, i) -> new MediaRow(rs.getLong(1), rs.getString(2), rs.getString(3)), targetId);
     }
 

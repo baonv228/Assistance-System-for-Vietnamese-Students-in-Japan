@@ -17,7 +17,7 @@ public final class AdminAccountDtos {
     /** Số Moderator đang hoạt động so với giới hạn cho phép. */
     public record ModeratorCapacity(long active, int max) {}
 
-    /** Hạng của người dùng theo tổng điểm (bảng ranks). */
+    /** Hạng của người dùng theo tổng điểm (hằng số Ranks). */
     public record RankInfo(String name, int minPoints) {}
 
     /** Nhóm "Thông tin cơ bản" của trang chi tiết. */

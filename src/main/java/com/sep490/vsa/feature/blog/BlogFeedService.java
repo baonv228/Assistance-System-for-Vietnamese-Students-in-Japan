@@ -10,6 +10,7 @@ import com.sep490.vsa.feature.blog.BlogDtos.PlaceRef;
 import com.sep490.vsa.feature.blog.BlogDtos.Tag;
 import com.sep490.vsa.feature.blog.BlogDtos.TopicRef;
 import com.sep490.vsa.feature.blog.BlogDtos.Writer;
+import com.sep490.vsa.feature.blog.BlogFeedRepository.Candidate;
 import com.sep490.vsa.feature.blog.BlogFeedRepository.Row;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -17,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -34,11 +36,11 @@ public class BlogFeedService {
     static final int TOP_WRITER_DAYS = 30;
 
     private final BlogFeedRepository repository;
-    private final FeaturedSnapshotService featuredPosts;
+    private final FeaturedPostService featuredPosts;
     private final Clock clock;
     private final String mediaBaseUrl;
 
-    public BlogFeedService(BlogFeedRepository repository, FeaturedSnapshotService featuredPosts, Clock clock,
+    public BlogFeedService(BlogFeedRepository repository, FeaturedPostService featuredPosts, Clock clock,
                            @Value("${app.media.public-base-url:/media/}") String mediaBaseUrl) {
         this.repository = repository;
         this.featuredPosts = featuredPosts;
@@ -56,7 +58,17 @@ public class BlogFeedService {
         }
         List<BlogCard> items = total == 0 ? List.of()
                 : cards(repository.find(query), EXCERPT_LENGTH, query.viewerId());
-        return new BlogPage(items, query.page(), query.size(), total, totalPages, query.filtered());
+        return new BlogPage(items, query.page(), query.size(), total, totalPages, query.filtered(),
+                fiveCounts(repository.starCounts(query.withStars(null))));
+    }
+
+    /** The counts of 1–5 stars, always five numbers (zeros for whatever is missing). */
+    static List<Long> fiveCounts(List<Long> counts) {
+        Long[] five = {0L, 0L, 0L, 0L, 0L};
+        for (int i = 0; counts != null && i < Math.min(5, counts.size()); i++) {
+            five[i] = counts.get(i) == null ? 0L : counts.get(i);
+        }
+        return List.of(five);
     }
 
     public Overview overview() {
@@ -70,14 +82,18 @@ public class BlogFeedService {
     }
 
     /**
-     * Latest weekly snapshot; the monthly one when the week has no qualifying post. One post per author, at most
-     * featured_top_n posts, each still reaching featured_min_score (Admin settings, read on every call).
+     * The week's featured posts, else the month's, computed now ({@link FeaturedPostService}). One post per author, at
+     * most featured_top_n posts, each reaching featured_min_score (Admin settings, read on every call).
      */
     Featured featured() {
+        Instant now = clock.instant();
         int topN = featuredPosts.topN();
-        int minScore = featuredPosts.minScore();
-        for (String period : List.of(FeaturedSnapshotService.WEEK, FeaturedSnapshotService.MONTH)) {
-            List<Row> rows = repository.findPublished(repository.latestFeatured(period, minScore));
+        for (String period : List.of(FeaturedPostService.WEEK, FeaturedPostService.MONTH)) {
+            int days = FeaturedPostService.WEEK.equals(period) ? FeaturedPostService.WEEK_DAYS
+                    : FeaturedPostService.MONTH_DAYS;
+            List<Long> ids = featuredPosts.featured(now.minus(Duration.ofDays(days))).stream()
+                    .map(Candidate::blogId).toList();
+            List<Row> rows = repository.findPublished(ids);
             Set<Long> authors = new HashSet<>();
             List<Row> onePerAuthor = rows.stream().filter(r -> authors.add(r.authorId()))
                     .limit(topN).toList();

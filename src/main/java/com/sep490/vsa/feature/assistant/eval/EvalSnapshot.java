@@ -33,7 +33,7 @@ public record EvalSnapshot(String fetchedAt, List<GuideRow> guides, List<FaqRow>
         }
     }
 
-    /** A published FAQ entry; {@code answers} = the answers kept with it (faq_answers), oldest first. */
+    /** A published FAQ entry; {@code answers} = the answers kept with it (the USED faq_sources rows), oldest first. */
     public record FaqRow(long id, String question, String answer, List<String> answers) {
 
         public Chunker.Faq toFaq() {

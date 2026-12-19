@@ -6,6 +6,7 @@ import com.sep490.vsa.feature.event.EventDtos.Media;
 import com.sep490.vsa.feature.event.EventDtos.PlacePick;
 import com.sep490.vsa.feature.event.EventDtos.Tag;
 import com.sep490.vsa.feature.event.EventRules.CleanEvent;
+import com.sep490.vsa.feature.tag.HeldTags;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -32,8 +33,8 @@ import java.util.Set;
 
 /**
  * Plain SQL for events and event reviews ({@code events}, {@code reviews} rows with an {@code event_id},
- * {@code review_media}, {@code review_likes}). Reviews of places live in the same tables but are not read here:
- * every review query filters {@code event_id}.
+ * {@code media} rows with a {@code review_id}, LIKE rows of {@code interactions}). Reviews of places live in the same
+ * tables but are not read here: every review query filters {@code event_id}.
  * <p>
  * Reviews shown to Members and Guests follow the blog rule: published, and the author's account ACTIVE
  * ({@link ActiveAuthors}). A deleted event ({@code deleted_at}) is shown nowhere, its reviews neither.
@@ -278,11 +279,11 @@ public class EventRepository {
             return result;
         }
         named.query("""
-                SELECT rm.review_id, m.id, m.media_type, m.storage_key, m.width, m.height, m.scan_status
-                FROM review_media rm JOIN media m ON m.id = rm.media_id
-                WHERE rm.review_id IN (:ids) AND m.deleted_at IS NULL
+                SELECT m.review_id, m.id, m.media_type, m.storage_key, m.width, m.height, m.scan_status
+                FROM media m
+                WHERE m.review_id IN (:ids) AND m.deleted_at IS NULL
                   AND (m.scan_status = 'PASSED' OR (m.scan_status = 'PROCESSING' AND m.owner_id = :owner))
-                ORDER BY rm.review_id, rm.sort_order, m.id""",
+                ORDER BY m.review_id, m.sort_order, m.id""",
                 Map.of("ids", reviewIds, "owner", ownerId == null ? -1L : ownerId), (ResultSet rs) -> {
                     while (rs.next()) {
                         result.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
@@ -300,10 +301,10 @@ public class EventRepository {
         return jdbc.query("""
                 SELECT m.storage_key, u.display_name, r.event_year, m.width, m.height
                 FROM reviews r JOIN users u ON u.id = r.author_id
-                JOIN review_media rm ON rm.review_id = r.id JOIN media m ON m.id = rm.media_id
+                JOIN media m ON m.review_id = r.id
                 WHERE r.event_id = ? AND r.status = 'PUBLISHED' AND %s
                   AND m.media_type = 'IMAGE' AND m.scan_status = 'PASSED' AND m.deleted_at IS NULL
-                ORDER BY r.event_year DESC, r.created_at DESC, rm.sort_order, m.id""".formatted(ActiveAuthors.of("r")),
+                ORDER BY r.event_year DESC, r.created_at DESC, m.sort_order, m.id""".formatted(ActiveAuthors.of("r")),
                 (rs, i) -> new AlbumPhoto(mediaBaseUrl + rs.getString(1), rs.getString(2), rs.getInt(3),
                         (Integer) rs.getObject(4, Integer.class), (Integer) rs.getObject(5, Integer.class)),
                 eventId);
@@ -311,8 +312,8 @@ public class EventRepository {
 
     public Set<Long> likedReviews(long eventId, long userId) {
         return new HashSet<>(jdbc.query("""
-                SELECT rl.review_id FROM review_likes rl JOIN reviews r ON r.id = rl.review_id
-                WHERE r.event_id = ? AND rl.user_id = ?""", (rs, i) -> rs.getLong(1), eventId, userId));
+                SELECT rl.review_id FROM interactions rl JOIN reviews r ON r.id = rl.review_id
+                WHERE r.event_id = ? AND rl.user_id = ? AND rl.kind = 'LIKE'""", (rs, i) -> rs.getLong(1), eventId, userId));
     }
 
     public Map<Long, List<Tag>> tagsOf(Collection<Long> userIds) {
@@ -320,9 +321,8 @@ public class EventRepository {
         if (userIds.isEmpty()) {
             return result;
         }
-        named.query("""
-                SELECT ut.user_id, t.name, t.color FROM user_tags ut JOIN tag_types t ON t.id = ut.tag_type_id
-                WHERE ut.user_id IN (:ids) AND ut.revoked_at IS NULL AND t.is_active ORDER BY ut.granted_at""",
+        named.query("SELECT tr.user_id, t.name, t.color FROM " + HeldTags.FROM
+                        + " WHERE tr.user_id IN (:ids) AND t.is_active ORDER BY " + HeldTags.ORDER,
                 Map.of("ids", userIds), (ResultSet rs) -> {
                     while (rs.next()) {
                         result.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
@@ -333,21 +333,12 @@ public class EventRepository {
         return result;
     }
 
-    public record RankRow(String name, int minPoints) {
-    }
-
-    /** Ranks from the highest threshold down. */
-    public List<RankRow> ranks() {
-        return jdbc.query("SELECT name, min_points FROM ranks ORDER BY min_points DESC",
-                (rs, i) -> new RankRow(rs.getString(1), rs.getInt(2)));
-    }
-
     /** Every file still attached to the review (any scan status), in order: the edit form and the edit itself. */
     public List<Media> attachedMedia(long reviewId) {
         return jdbc.query("""
                 SELECT m.id, m.media_type, m.storage_key, m.width, m.height, m.scan_status
-                FROM review_media rm JOIN media m ON m.id = rm.media_id
-                WHERE rm.review_id = ? AND m.deleted_at IS NULL ORDER BY rm.sort_order, m.id""",
+                FROM media m
+                WHERE m.review_id = ? AND m.deleted_at IS NULL ORDER BY m.sort_order, m.id""",
                 (rs, i) -> new Media(rs.getLong(1), rs.getString(2), mediaBaseUrl + rs.getString(3),
                         (Integer) rs.getObject(4, Integer.class), (Integer) rs.getObject(5, Integer.class),
                         rs.getString(6)), reviewId);
@@ -410,27 +401,35 @@ public class EventRepository {
                 rating, content, status, Timestamp.from(now), reviewId);
     }
 
+    /**
+     * Attaches a file {@code MediaService.save} just stored to the review. A file belongs to at most one post or
+     * review (V43): one already attached to something is never moved, the review is rolled back instead.
+     */
     public void linkMedia(long reviewId, long mediaId, int sortOrder) {
-        jdbc.update("INSERT INTO review_media (review_id, media_id, sort_order) VALUES (?, ?, ?)",
-                reviewId, mediaId, sortOrder);
+        int n = jdbc.update("""
+                UPDATE media SET review_id = ?, sort_order = ? WHERE id = ? AND blog_id IS NULL AND review_id IS NULL""",
+                reviewId, sortOrder, mediaId);
+        if (n != 1) {
+            throw new IllegalStateException("Media " + mediaId + " is already attached to a post or review");
+        }
     }
 
     public void unlinkMedia(long reviewId, Collection<Long> mediaIds) {
         if (mediaIds.isEmpty()) {
             return;
         }
-        named.update("DELETE FROM review_media WHERE review_id = :review AND media_id IN (:ids)",
+        named.update("UPDATE media SET review_id = NULL WHERE review_id = :review AND id IN (:ids)",
                 Map.of("review", reviewId, "ids", mediaIds));
     }
 
     public void setMediaOrder(long reviewId, long mediaId, int sortOrder) {
-        jdbc.update("UPDATE review_media SET sort_order = ? WHERE review_id = ? AND media_id = ?",
-                sortOrder, reviewId, mediaId);
+        jdbc.update("UPDATE media SET sort_order = ? WHERE id = ? AND review_id = ?",
+                sortOrder, mediaId, reviewId);
     }
 
     /** Ids of the review's media rows (deleted files too), so deleting the review discards all of them. */
     public List<Long> allMediaIds(long reviewId) {
-        return jdbc.query("SELECT media_id FROM review_media WHERE review_id = ?", (rs, i) -> rs.getLong(1), reviewId);
+        return jdbc.query("SELECT id FROM media WHERE review_id = ?", (rs, i) -> rs.getLong(1), reviewId);
     }
 
     public void deleteReview(long reviewId) {
@@ -447,8 +446,8 @@ public class EventRepository {
 
     public List<MediaState> mediaStates(long reviewId) {
         return jdbc.query("""
-                SELECT m.id, m.scan_status FROM review_media rm JOIN media m ON m.id = rm.media_id
-                WHERE rm.review_id = ? AND m.deleted_at IS NULL ORDER BY rm.sort_order, m.id""",
+                SELECT m.id, m.scan_status FROM media m
+                WHERE m.review_id = ? AND m.deleted_at IS NULL ORDER BY m.sort_order, m.id""",
                 (rs, i) -> new MediaState(rs.getLong(1), rs.getString(2)), reviewId);
     }
 
@@ -471,8 +470,9 @@ public class EventRepository {
 
     /** @return true when the like is new */
     public boolean addLike(long reviewId, long userId, Instant now) {
-        int added = jdbc.update("INSERT IGNORE INTO review_likes (review_id, user_id, created_at) VALUES (?, ?, ?)",
-                reviewId, userId, Timestamp.from(now));
+        int added = jdbc.update("""
+                INSERT IGNORE INTO interactions (review_id, user_id, kind, created_at)
+                VALUES (?, ?, 'LIKE', ?)""", reviewId, userId, Timestamp.from(now));
         if (added == 1) {
             jdbc.update("UPDATE reviews SET like_count = like_count + 1 WHERE id = ?", reviewId);
         }
@@ -480,7 +480,8 @@ public class EventRepository {
     }
 
     public boolean removeLike(long reviewId, long userId) {
-        int removed = jdbc.update("DELETE FROM review_likes WHERE review_id = ? AND user_id = ?", reviewId, userId);
+        int removed = jdbc.update("DELETE FROM interactions WHERE review_id = ? AND user_id = ? AND kind = 'LIKE'",
+                reviewId, userId);
         if (removed == 1) {
             jdbc.update("UPDATE reviews SET like_count = GREATEST(0, like_count - 1) WHERE id = ?", reviewId);
         }

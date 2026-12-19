@@ -367,8 +367,9 @@ export const apiClient = {
     savePhrase: (id, on) => request(`/phrases/${id}/save`, { method: on ? "POST" : "DELETE" }),
     reportPhrase: (id, body) => post(`/phrases/${id}/report`, body),
     // "Nhiệm vụ hằng ngày" (Members): what the server cannot see by itself, e.g. { type: "LISTEN", phraseId } when
-    // "Nghe" is pressed on "Câu tiếng Nhật hôm nay" → QuestChange { changed, justCompleted: [{ id, code, title, coins }],
-    // bonusJustCompleted, bonusCoins, streak, streakMilestone, coinsAwarded, coinsToday, dailyCap, wallet }
+    // "Nghe" is pressed on "Câu tiếng Nhật hôm nay" → QuestChange { changed, justCompleted: [{ id, code, title, coins,
+    // points }], bonusJustCompleted, bonusPoints, pointsAwarded, streak, streakMilestone, questPoints, … } (the xu keys
+    // coins, bonusCoins, coinsAwarded, coinsToday, dailyCap and wallet stay at 0 for the mobile app since block K2)
     questEvent: (body) => post("/me/quests/events", body),
 
     // "Sổ làm thêm" (Members, /work; API contract: docs/contribution/so-lam-them-hop-dong-trien-khai.md §7). Times are

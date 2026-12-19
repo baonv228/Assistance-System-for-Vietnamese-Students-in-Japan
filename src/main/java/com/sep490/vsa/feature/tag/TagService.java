@@ -194,12 +194,14 @@ public class TagService {
 
     @Transactional
     public Done approve(long moderatorId, long id) {
-        RequestState r = waiting(id, true);
+        RequestState r = lockWaiting(id);
         Instant now = clock.instant();
-        if (!repository.close(id, "APPROVED", null, moderatorId, now)) {
+        // An earlier grant of this tag (not reachable through submit, which refuses a held tag) is replaced, as the
+        // old ON DUPLICATE KEY grant did; it must end before the approval or uq_tagreq_active refuses it.
+        repository.supersedeHeld(r.userId(), r.tagId(), now);
+        if (!repository.approve(id, moderatorId, now)) {
             throw ApiException.conflict(HANDLED);
         }
-        repository.grant(r.userId(), r.tagId(), id, moderatorId, now);
         discardPhoto(r);
         notifications.send(r.userId(), "TAG_GRANTED", "Bạn đã được cấp tag " + r.tagName() + ".", "TAG", id);
         activityLog.recordLog(moderatorId, "TAG_APPROVED", "USER", r.userId(), Map.of("status", "PENDING"),
@@ -213,7 +215,7 @@ public class TagService {
         if (reason == null || !REJECT_REASONS.contains(reason)) {
             throw ApiException.invalid("Hãy chọn lý do từ chối.", Map.of("reason", "Hãy chọn lý do từ chối."));
         }
-        RequestState r = waiting(id, true);
+        RequestState r = lockWaiting(id);
         Instant now = clock.instant();
         if (!repository.close(id, "REJECTED", reason, moderatorId, now)) {
             throw ApiException.conflict(HANDLED);
@@ -240,6 +242,11 @@ public class TagService {
     }
 
     void expire(long id) {
+        RequestState seen = repository.request(id, false).orElse(null);
+        if (seen == null || !"PENDING".equals(seen.status())) {
+            return;
+        }
+        repository.lockUser(seen.userId());   // the member's users row before the request, see lockWaiting
         RequestState r = repository.request(id, true).orElse(null);
         Instant now = clock.instant();
         if (r == null || !"PENDING".equals(r.status()) || r.expiresAt().isAfter(now)
@@ -252,6 +259,19 @@ public class TagService {
     }
 
     // ---------------------------------------------------------------- helpers
+
+    /**
+     * The waiting request, locked for a Moderator's decision. The member's users row is locked first, then the request
+     * (with the member and tag type rows): the order of {@link #submit} and of "Xóa tài khoản"
+     * ({@code ProfileService.deleteAccount}, which locks the users row before it discards the proof photos and closes
+     * the requests). So a decision taken while the member deletes the account waits for the deletion and is then
+     * answered 409 (the request is closed), or makes the deletion wait, which then revokes the tag just given; the two
+     * never deadlock. The request is read once without a lock only to learn whose it is (it never changes member).
+     */
+    private RequestState lockWaiting(long id) {
+        repository.lockUser(waiting(id, false).userId());
+        return waiting(id, true);
+    }
 
     private RequestState waiting(long id, boolean lock) {
         RequestState r = repository.request(id, lock)

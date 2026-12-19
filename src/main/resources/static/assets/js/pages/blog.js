@@ -1,9 +1,10 @@
-// Blog Feed (UC-09 View Blog List, SRS 6.1): featured posts, search, topic filter, sorting, paging and the
+// Blog Feed (UC-09 View Blog List, SRS 6.1): featured posts, search, topic filter, star filter, sorting, paging and the
 // community statistics. Posts only: questions have their own section, Hỏi-Đáp (pages/qa.html).
 // Filters live in the URL so refresh and the Back button keep them.
 import { apiClient } from "../api/client.js";
 import { mountSiteHeader, showSiteNotice } from "../components/site-header.js";
 import { bindFeedCards, feedCard, feedSkeleton as skeleton } from "../lib/feed-card.js";
+import { countOf, normalStars, ROUNDING_NOTE, STAR_CHOICES, starLabel, starRange } from "../lib/star-filter.js";
 import { avatar, esc, fullDate, ic, loginUrl, placeChip, showPressed, tagChips, timeAgo } from "../lib/ui.js";
 
 // Where links go. Public Profile is still a placeholder; change it when it exists. Places open on openstreetmap.org.
@@ -33,10 +34,12 @@ const els = {
     q: $("#q"), qCount: $("#q-count"), search: $("#search"), filters: $("#filters"), topicDd: $("#topic-dd"),
     topicList: $("#topic-list"), topicLabel: $("#topic-label"), chips: $("#chips"), featured: $("#featured"),
     summary: $("#summary"), list: $("#list"), pager: $("#pager"), side: $("#side"),
-    sortGroup: $('#filters [data-group="sort"]'), sortHint: $("#sort-hint")
+    sortGroup: $('#filters [data-group="sort"]'), sortHint: $("#sort-hint"),
+    starsDd: $("#stars-dd"), starsList: $("#stars-list"), starsLabel: $("#stars-label")
 };
 
 let topics = [];            // active topics from the overview, for the filter and the chips
+let starCounts = null;      // posts of each number of stars for the search and topics on screen (page.starCounts)
 let lastRequest = 0;        // ignores answers to requests that were overtaken by a newer one
 const shown = new Map();    // posts of the list on screen by id: photo viewer and "Thích" read and update them
 let state = readUrl();
@@ -50,6 +53,7 @@ function readUrl() {
         q: (p.get("q") || "").slice(0, 100),
         topicIds: (p.get("topics") || "").split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0),
         sort: oneOf(p.get("sort"), ["NEWEST", "LIKES", "COMMENTS", "RATING"], "NEWEST"),
+        stars: normalStars(p.get("stars")),                         // 1–5, or null = every post
         page: Math.max(1, Number.parseInt(p.get("page"), 10) || 1)   // 1-based in the URL, 0-based in the API
     };
 }
@@ -58,6 +62,7 @@ function writeUrl(push) {
     const p = new URLSearchParams();
     if (state.q.trim()) p.set("q", state.q.trim());
     if (state.topicIds.length) p.set("topics", state.topicIds.join(","));
+    if (state.stars) p.set("stars", state.stars);
     if (state.sort !== "NEWEST") p.set("sort", state.sort);
     if (state.page > 1) p.set("page", state.page);
     const query = p.toString();
@@ -65,7 +70,7 @@ function writeUrl(push) {
     history[push ? "pushState" : "replaceState"](null, "", url);
 }
 
-const isFiltered = () => Boolean(state.q.trim()) || state.topicIds.length > 0;
+const isFiltered = () => Boolean(state.q.trim()) || state.topicIds.length > 0 || state.stars !== null;
 
 /** Changes the filters, goes back to page 1 unless the page itself changes, and reloads the list. */
 function update(changes, { push = true } = {}) {
@@ -99,8 +104,49 @@ function syncControls() {
     const n = state.topicIds.length;
     els.topicLabel.textContent = n ? `Chủ đề (${n})` : "Chủ đề";
     els.topicDd.querySelector("summary").classList.toggle("on", n > 0);
+    syncStars();
     renderChips();
     els.featured.hidden = isFiltered() || !els.featured.innerHTML;
+}
+
+/**
+ * "Số sao" (lib/star-filter.js): "Tất cả", then 5..1 sao with the averages each holds and, once the list answered, how
+ * many posts of the search and topics on screen it would show (a choice holding none is disabled, unless chosen).
+ */
+function renderStars() {
+    const option = (value, label, detail) => `<label class="check star-opt"><input type="radio" name="stars"
+            value="${value ?? ""}"><span class="so-text"><b>${esc(label)}</b><small>${esc(detail)}</small></span>
+            <span class="note so-count"></span></label>`;
+    els.starsList.innerHTML = `<legend class="sr-only">Lọc theo số sao</legend>`
+        + option(null, "Tất cả", "Mọi bài viết")
+        + STAR_CHOICES.map((n) => option(n, starLabel(n), `Trung bình ${starRange(n)}`)).join("")
+        + `<p class="note stars-note">${esc(ROUNDING_NOTE)} Chỉ tính bài đã đủ lượt đánh giá để hiện điểm.</p>`;
+}
+
+/** The choice, the counts and the label in place (never redrawn: the radio the keyboard is on keeps the focus). */
+function syncStars() {
+    if (!els.starsList.querySelector("input")) renderStars();
+    els.starsList.querySelectorAll("input").forEach((box) => {
+        const value = normalStars(box.value);
+        const count = value && starCounts ? countOf(starCounts, value) : null;
+        const disabled = count === 0 && state.stars !== value;
+        box.checked = value === state.stars;
+        box.disabled = disabled;
+        box.closest(".star-opt").classList.toggle("off", disabled);
+        const badge = box.closest(".star-opt").querySelector(".so-count");
+        badge.textContent = count === null ? "" : `${count.toLocaleString("vi-VN")} bài`;
+    });
+    els.starsLabel.textContent = state.stars ? starLabel(state.stars) : "Số sao";
+    els.starsDd.querySelector("summary").classList.toggle("on", state.stars !== null);
+}
+
+/** An open dropdown's panel stays under its button, moved left only as far as it must to keep 16 px from the edge. */
+function keepPanelInView(dd) {
+    const panel = dd.querySelector(".dd-panel");
+    panel.style.left = "";
+    const box = panel.getBoundingClientRect();
+    const shift = Math.min(box.right - (document.documentElement.clientWidth - 16), box.left - 16);
+    if (shift > 0) panel.style.left = `${-Math.ceil(shift)}px`;
 }
 
 function renderChips() {
@@ -109,6 +155,8 @@ function renderChips() {
     els.chips.innerHTML = chosen.map((t) => `
         <button class="badge br chip" type="button" data-remove-topic="${t.id}" aria-label="Bỏ chủ đề ${esc(t.name)}">
             ${esc(t.name)}${ic("close")}</button>`).join("")
+        + (state.stars ? `<button class="badge br chip" type="button" data-remove-stars aria-label="Bỏ lọc ${starLabel(state.stars)}">
+            ${ic("star")}${starLabel(state.stars)}${ic("close")}</button>` : "")
         + `<button class="link" type="button" data-clear>Xóa bộ lọc</button>`;
 }
 
@@ -141,25 +189,40 @@ function bindControls(user) {
         const ids = [...els.topicList.querySelectorAll("input:checked")].map((box) => Number(box.value));
         update({ topicIds: ids });
     });
-    // Close the topic dropdown on outside click or Escape
+    els.starsList.addEventListener("change", (event) => {
+        if (event.target.name === "stars") update({ stars: normalStars(event.target.value) });
+    });
+    // Opening one dropdown closes the other; an outside click or Escape closes them
+    const dropdowns = [els.topicDd, els.starsDd];
+    dropdowns.forEach((dd) => dd.addEventListener("toggle", () => {
+        if (!dd.open) return;
+        dropdowns.filter((other) => other !== dd).forEach((other) => { other.open = false; });
+        keepPanelInView(dd);
+    }));
+    window.addEventListener("resize", () => dropdowns.filter((dd) => dd.open).forEach(keepPanelInView));
     document.addEventListener("click", (event) => {
-        if (els.topicDd.open && !els.topicDd.contains(event.target)) els.topicDd.open = false;
+        dropdowns.forEach((dd) => {
+            if (dd.open && !dd.contains(event.target)) dd.open = false;
+        });
     });
     document.addEventListener("keydown", (event) => {
-        if (event.key === "Escape" && els.topicDd.open) {
-            els.topicDd.open = false;
-            els.topicDd.querySelector("summary").focus();
+        const dd = dropdowns.find((d) => d.open);
+        if (event.key === "Escape" && dd) {
+            dd.open = false;
+            dd.querySelector("summary").focus();
         }
     });
 
-    // Buttons rendered inside the page: remove a topic chip, clear filters, pick a topic, change page, retry
+    // Buttons rendered inside the page: remove a topic or star chip, clear filters, pick a topic, change page, retry
     document.addEventListener("click", (event) => {
-        const target = event.target.closest("[data-remove-topic],[data-clear],[data-topic],[data-page],[data-retry]");
+        const target = event.target.closest("[data-remove-topic],[data-remove-stars],[data-clear],[data-topic],[data-page],[data-retry]");
         if (!target) return;
         if (target.dataset.removeTopic) {
             update({ topicIds: state.topicIds.filter((id) => id !== Number(target.dataset.removeTopic)) });
+        } else if ("removeStars" in target.dataset) {
+            update({ stars: null });
         } else if ("clear" in target.dataset) {
-            update({ q: "", topicIds: [] });
+            update({ q: "", topicIds: [], stars: null });
         } else if (target.dataset.topic) {
             update({ topicIds: [Number(target.dataset.topic)] });
             els.filters.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -192,7 +255,7 @@ async function loadList() {
     }
     try {
         const page = await apiClient.blogs({
-            q: state.q.trim(), topicIds: state.topicIds, sort: state.sort,
+            q: state.q.trim(), topicIds: state.topicIds, sort: state.sort, stars: state.stars,
             page: state.page - 1, size: PAGE_SIZE
         });
         if (id !== lastRequest) return;
@@ -219,15 +282,19 @@ function renderList(page) {
         writeUrl(false);
     }
     shown.clear();
+    // How many posts each number of stars holds for this search and these topics (absent from an older server)
+    starCounts = Array.isArray(page.starCounts) && page.starCounts.length === 5 ? page.starCounts : null;
+    syncStars();
     if (!page.items.length) {
         els.summary.textContent = "";
         els.pager.hidden = true;
         els.list.innerHTML = page.filtered
-            ? stateBox("empty", MSG.MSG33, `<button class="btn sm" type="button" data-clear>Xóa bộ lọc</button>`)
+            ? stateBox("empty", emptyMessage(), `<button class="btn sm" type="button" data-clear>Xóa bộ lọc</button>`)
             : stateBox("empty", MSG.MSG32, `<a class="btn pri sm" href="${$("#write").getAttribute("href")}">${ic("edit_square")}Viết bài đầu tiên</a>`);
         return;
     }
-    els.summary.textContent = `${page.totalItems.toLocaleString("vi-VN")} bài${page.filtered ? " phù hợp" : ""}`;
+    els.summary.textContent = `${page.totalItems.toLocaleString("vi-VN")} bài${page.filtered ? " phù hợp" : ""}`
+        + (state.stars ? ` · được đánh giá ${starLabel(state.stars)} (trung bình ${starRange(state.stars)})` : "");
     page.items.forEach((post) => shown.set(post.id, post));
     els.list.innerHTML = page.items.map((post) => feedCard(post, "POST", user)).join("");
     renderPager(page);
@@ -331,6 +398,14 @@ function renderOverview(overview) {
 }
 
 // ---------------------------------------------------------------- helpers
+
+/** MSG33, or what the star filter alone found nothing for. */
+function emptyMessage() {
+    if (state.stars && !state.q.trim() && !state.topicIds.length) {
+        return `Chưa có bài viết nào được cộng đồng đánh giá ${starLabel(state.stars)} (trung bình ${starRange(state.stars)}).`;
+    }
+    return MSG.MSG33;
+}
 
 const stateBox = (kind, message, action = "") =>
     `<div class="state ${kind}" role="${kind === "error" ? "alert" : "status"}">

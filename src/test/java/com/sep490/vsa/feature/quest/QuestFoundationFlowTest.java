@@ -2,11 +2,10 @@ package com.sep490.vsa.feature.quest;
 
 import com.sep490.vsa.common.exception.ApiException;
 import com.sep490.vsa.common.security.AppUserPrincipal;
-import com.sep490.vsa.feature.coin.CoinDtos.Wallet;
-import com.sep490.vsa.feature.coin.CoinLedger;
-import com.sep490.vsa.feature.coin.CoinSettings;
 import com.sep490.vsa.feature.phrase.PhraseOfDayService;
 import com.sep490.vsa.feature.phrase.PhraseOfDayService.PhraseOfDay;
+import com.sep490.vsa.feature.quest.QuestDtos.QuestPointsSummary;
+import com.sep490.vsa.feature.quest.QuestDtos.Wallet;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -20,23 +19,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * The shared pieces of "Nhiệm vụ hằng ngày" and "xu": settings as written in application.properties, the book of xu
- * (CoinLedger), the kept phrase of the day (PhraseOfDayService) and who counts as a Member (MemberGuard).
+ * The shared pieces of "Nhiệm vụ hằng ngày": settings as written in application.properties, the quest points of the
+ * month (QuestPoints, block K2), the phrase of the day (PhraseOfDayService) and who counts as a Member (MemberGuard).
  */
 class QuestFoundationFlowTest extends QuestTestSupport {
 
     @Autowired
     private QuestSettings settings;
     @Autowired
-    private CoinSettings coinSettings;
-    @Autowired
-    private CoinLedger ledger;
+    private QuestPoints questPoints;
     @Autowired
     private PhraseOfDayService phraseOfDay;
     @Autowired
     private MemberGuard guard;
-    @Autowired
-    private com.sep490.vsa.feature.user.PointService points;
 
     @Test
     void settingsAreReadAsWrittenInApplicationProperties() {
@@ -59,98 +54,82 @@ class QuestFoundationFlowTest extends QuestTestSupport {
         assertThat(settings.targetOf("REVIEW_LEARNING")).isEqualTo(5);
         assertThat(settings.targetOf("TOPIC")).isEqualTo(5);
         assertThat(settings.targetOf("PHRASE_OF_DAY")).isEqualTo(1);
-        assertThat(settings.getCoinsPerQuest()).isEqualTo(10);
-        assertThat(settings.getBonusCoins()).isEqualTo(20);
-        assertThat(settings.getDailyCap()).isEqualTo(50);
+        assertThat(settings.getPointsPerQuest()).isEqualTo(1);
+        assertThat(settings.getBonusPoints()).isEqualTo(1);
         assertThat(settings.getStreakEvery()).isEqualTo(7);
-        assertThat(settings.getStreakCoins()).isEqualTo(50);
+        assertThat(settings.getStreakPoints()).isEqualTo(3);
+        assertThat(settings.getPointsMonthCap()).isEqualTo(10);
+        assertThat(defaults.getPointsPerQuest()).isEqualTo(1);
+        assertThat(defaults.getBonusPoints()).isEqualTo(1);
+        assertThat(defaults.getStreakPoints()).isEqualTo(3);
+        assertThat(defaults.getPointsMonthCap()).isEqualTo(10);
         assertThat(settings.getMinAnswerIntervalMs()).isEqualTo(1500);
         assertThat(settings.getEventsPerMinute()).isEqualTo(30);
         assertThat(settings.topicsFor("ARR")).containsExactly("pay", "train", "paper", "health");
         assertThat(settings.topicsFor("PRE")).containsExactly("paper", "ask", "train");
         assertThat(settings.topicsFor(null)).isEmpty();
         assertThat(settings.getDevApi().isEnabled()).isFalse();
-        assertThat(coinSettings.getRate()).isEqualTo(50);
-        assertThat(coinSettings.getMonthCap()).isEqualTo(10);
     }
 
     @Test
-    void theBookOfXuPaysEachReferenceOnceAndKeepsTheBalance() {
-        LocalDate day = freshDay();
-        long user = member();
-
-        Long first = inTransaction(() -> ledger.add(user, 10, CoinLedger.DAILY_QUEST, "Ôn 10 thẻ ghi nhớ",
-                CoinLedger.REF_QUEST, 900_000_001L, day));
-        Long again = inTransaction(() -> ledger.add(user, 10, CoinLedger.DAILY_QUEST, "Ôn 10 thẻ ghi nhớ",
-                CoinLedger.REF_QUEST, 900_000_001L, day));
-        Long bonus = inTransaction(() -> ledger.add(user, 20, CoinLedger.DAILY_QUEST_ALL, "Nhiệm vụ ngày",
-                CoinLedger.REF_QUEST_DAY, 900_000_002L, day));
-        Long streak = inTransaction(() -> ledger.add(user, 50, CoinLedger.QUEST_STREAK, "Học 7 ngày liên tiếp",
-                CoinLedger.REF_QUEST_DAY, 900_000_002L, day));
-        Long nothing = inTransaction(() -> ledger.add(user, 0, CoinLedger.DAILY_QUEST, "x", CoinLedger.REF_QUEST,
-                900_000_003L, day));
-
-        assertThat(first).isNotNull();
-        assertThat(again).isNull();
-        assertThat(bonus).isNotNull();
-        assertThat(streak).isNotNull();
-        assertThat(nothing).isNull();
-        assertThat(coinsOf(user)).isEqualTo(80);
-        assertThat(ledger.balance(user)).isEqualTo(80);
-        // The streak milestone is outside the daily cap
-        assertThat(ledger.questCoinsOn(user, day)).isEqualTo(30);
-        assertThat(ledger.questCoinsOn(user, day.plusDays(1))).isZero();
-
-        // Two exchanges (no ref) are both kept; the balance never goes below 0
-        inTransaction(() -> ledger.add(user, -50, CoinLedger.EXCHANGE, "Đổi lấy 1 điểm", null, null, null));
-        inTransaction(() -> ledger.add(user, -50, CoinLedger.EXCHANGE, "Đổi lấy 1 điểm", null, null, null));
-        assertThat(coinsOf(user)).isZero();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM coin_transactions WHERE user_id = ?", Integer.class, user))
-                .isEqualTo(5);
-    }
-
-    @Test
-    void theWalletCountsThisJapanMonthsExchangesAndTheRank() {
+    void theQuestPointsOfTheMonthCountTheQuestReasonsAndTheExchangesOfThisJapanMonthOnly() {
         LocalDate day = LocalDate.of(2150, 5, 31);
         setJapanTime(day, LocalTime.of(23, 59, 59));
         long user = member();
-        jdbc.update("UPDATE users SET coins = 340, points = 98 WHERE id = ?", user);
-        // 2 points this month (Japan time), 4 last month: only this month counts
-        pointLine(user, 2, YearMonth.of(2150, 5).atDay(1).atStartOfDay(JAPAN).toInstant());
-        pointLine(user, 4, YearMonth.of(2150, 4).atEndOfMonth().atTime(23, 59, 59).atZone(JAPAN).toInstant());
+        jdbc.update("UPDATE users SET points = 98 WHERE id = ?", user);
+        java.time.Instant may = YearMonth.of(2150, 5).atDay(1).atStartOfDay(JAPAN).toInstant();
+        java.time.Instant april = YearMonth.of(2150, 4).atEndOfMonth().atTime(23, 59, 59).atZone(JAPAN).toInstant();
+        // This month: 2 bought with xu, 1 + 1 + 3 of quests; other reasons never count
+        pointLine(user, 2, "COIN_EXCHANGE", "COIN", null, may);
+        pointLine(user, 1, "QUEST_DONE", "QUEST", 900_000_001L, may);
+        pointLine(user, 1, "QUEST_DAY_DONE", "QUEST_DAY", 900_000_002L, may);
+        pointLine(user, 3, "QUEST_STREAK", "QUEST_DAY", 900_000_002L, may);
+        pointLine(user, 10, "BLOG_CREATED", "BLOG", 900_000_003L, may);
+        // Last month: 4 of quests
+        pointLine(user, 4, "QUEST_DONE", "QUEST", 900_000_004L, april);
 
-        Wallet wallet = ledger.wallet(user);
-        assertThat(wallet.coins()).isEqualTo(340);
-        assertThat(wallet.rate()).isEqualTo(50);
-        assertThat(wallet.monthCap()).isEqualTo(10);
-        assertThat(wallet.exchangedThisMonth()).isEqualTo(2);
-        assertThat(wallet.exchangeableNow()).isEqualTo(6);
+        assertThat(questPoints.thisMonth(user)).isEqualTo(7);
+        assertThat(questPoints.roomThisMonth(user)).isEqualTo(3);
+        QuestPointsSummary summary = questPoints.summary(user);
+        assertThat(summary.thisMonth()).isEqualTo(7);
+        assertThat(summary.monthCap()).isEqualTo(10);
+        assertThat(summary.monthLeft()).isEqualTo(3);
+        assertThat(summary.monthResetAt()).isEqualTo(LocalDate.of(2150, 6, 1).atStartOfDay(JAPAN).toInstant());
+
+        // The old "Ví xu": xu keys 0, the rank real
+        Wallet wallet = questPoints.compatWallet(user);
+        assertThat(wallet.coins()).isZero();
+        assertThat(wallet.rate()).isZero();
+        assertThat(wallet.monthCap()).isZero();
+        assertThat(wallet.exchangedThisMonth()).isZero();
+        assertThat(wallet.exchangeableNow()).isZero();
         assertThat(wallet.monthResetAt()).isEqualTo(LocalDate.of(2150, 6, 1).atStartOfDay(JAPAN).toInstant());
         assertThat(wallet.points()).isEqualTo(98);
         assertThat(wallet.rankName()).isEqualTo("Người mới");
-        assertThat(ledger.rankName(100)).isEqualTo("Người chỉ đường");
-        assertThat(ledger.rankName(300)).isEqualTo("Senpai tin cậy");
 
         // One second later it is June in Japan: the month's cap starts again
         clock.advance(java.time.Duration.ofSeconds(1));
-        assertThat(ledger.wallet(user).exchangedThisMonth()).isZero();
-        assertThat(ledger.wallet(user).exchangeableNow()).isEqualTo(6);
+        assertThat(questPoints.thisMonth(user)).isZero();
+        assertThat(questPoints.summary(user).monthLeft()).isEqualTo(10);
+        // More than the cap (points bought before K2 plus quests) never gives a negative room
+        pointLine(user, 12, "COIN_EXCHANGE", "COIN", null, clock.instant());
+        assertThat(questPoints.roomThisMonth(user)).isZero();
+        assertThat(questPoints.summary(user).monthLeft()).isZero();
     }
 
     @Test
-    void anExchangeInTheLastSecondOfAJapanMonthCountsForThatMonth() {
+    void aQuestPointInTheLastSecondOfAJapanMonthCountsForThatMonth() {
         // 23:59:59.600 JST on the last day: MySQL would round a DATETIME up to 00:00:00 of the next month
         setJapanTime(LocalDate.of(2160, 1, 31), LocalTime.of(23, 59, 59, 600_000_000));
         long user = member();
-        inTransaction(() -> {
-            points.add(user, 4, CoinLedger.POINT_REASON, CoinLedger.POINT_REF, null);
-            return null;
-        });
-        assertThat(ledger.wallet(user).exchangedThisMonth()).isEqualTo(4);
+        int paid = inTransaction(() -> questPoints.pay(user, 1, QuestPoints.QUEST_DONE, QuestPoints.REF_QUEST,
+                900_000_005L, 10));
+        assertThat(paid).isEqualTo(1);
+        assertThat(questPoints.thisMonth(user)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT created_at FROM point_transactions WHERE user_id = ?", Timestamp.class,
                 user).toInstant()).isEqualTo(LocalDate.of(2160, 1, 31).atTime(23, 59, 59).atZone(JAPAN).toInstant());
         clock.advance(java.time.Duration.ofMillis(400));             // 00:00:00 on the 1st: a new month
-        assertThat(ledger.wallet(user).exchangedThisMonth()).isZero();
+        assertThat(questPoints.thisMonth(user)).isZero();
     }
 
     @Test
@@ -158,22 +137,20 @@ class QuestFoundationFlowTest extends QuestTestSupport {
         LocalDate day = freshDay();
         phrases(3);
         PhraseOfDay first = phraseOfDay.phraseOfToday().orElseThrow();
-        // The Academic Manager adds and deletes phrases: the day's phrase does not move
-        phrases(2);
+        // The Academic Manager adds and deletes phrases during the day (test clock): the day's phrase does not move
+        addedNow(phrases(2));
         long other = jdbc.queryForObject("SELECT MIN(id) FROM phrases WHERE kind = 'PHRASE' AND deleted_at IS NULL AND id <> ?",
                 Long.class, first.id());
-        jdbc.update("UPDATE phrases SET deleted_at = NOW() WHERE id = ?", other);
+        deletedNow(other);
         try {
             assertThat(phraseOfDay.phraseOfToday().orElseThrow().id()).isEqualTo(first.id());
             assertThat(phraseOfDay.phraseOf(day).orElseThrow().id()).isEqualTo(first.id());
-            // Deleted later that day: still the day's phrase
-            jdbc.update("UPDATE phrases SET deleted_at = NOW() WHERE id = ?", first.id());
-            assertThat(phraseOfDay.phraseOfToday().orElseThrow().id()).isEqualTo(first.id());
+            // Deleted later that day: still the day's phrase, and still answered in full
+            deletedNow(first.id());
+            assertThat(phraseOfDay.phraseOfToday().orElseThrow()).isEqualTo(first);
         } finally {
             jdbc.update("UPDATE phrases SET deleted_at = NULL WHERE id IN (?, ?)", other, first.id());
         }
-        assertThat(jdbc.queryForObject("SELECT phrase_id FROM daily_phrases WHERE phrase_date = ?", Long.class,
-                java.sql.Date.valueOf(day))).isEqualTo(first.id());
     }
 
     @Test
@@ -200,10 +177,11 @@ class QuestFoundationFlowTest extends QuestTestSupport {
                 .isInstanceOf(ApiException.class).hasMessage(MemberGuard.NO_PERMISSION);
     }
 
-    private void pointLine(long user, int delta, java.time.Instant at) {
+    private void pointLine(long user, int delta, String reason, String refType, Long refId, java.time.Instant at) {
         jdbc.update("""
                 INSERT INTO point_transactions (user_id, delta, reason, ref_type, ref_id, created_at)
-                VALUES (?, ?, 'COIN_EXCHANGE', 'COIN', NULL, ?)""", user, delta, Timestamp.from(at));
+                VALUES (?, ?, ?, ?, ?, ?)""", user, delta, reason, refType, refId,
+                Timestamp.from(at.truncatedTo(java.time.temporal.ChronoUnit.SECONDS)));
     }
 
     private static AppUserPrincipal principal(long id, String role) {

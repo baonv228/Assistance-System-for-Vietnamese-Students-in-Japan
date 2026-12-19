@@ -178,7 +178,7 @@ class MapFlowTest {
 
         mvc.perform(withCsrf(post("/api/map/places/" + merged + "/save").session(session(viewer))))
                 .andExpect(status().isOk());
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM saved_places WHERE user_id = ? AND place_id = ?",
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE user_id = ? AND place_id = ? AND kind = 'SAVE'",
                 Integer.class, viewer, place)).isEqualTo(1);                       // the merged place saves its target
         mvc.perform(get("/api/map/places/" + place).session(session(viewer)))
                 .andExpect(jsonPath("$.data.saved").value(true));

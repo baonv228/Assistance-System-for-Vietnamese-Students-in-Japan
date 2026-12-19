@@ -9,7 +9,7 @@ import { esc, ic, LOGO_SVG, STAGES, tagChips } from "../lib/ui.js";
 
 const main = document.querySelector("#me");
 
-/** Perks of each rank, keyed by the minimum points in table ranks. */
+/** Perks of each rank, keyed by the minimum points of the ranks (Ranks on the server, `ranks` of the profile). */
 const PERKS = {
     0: ["Viết review, blog", "Xin tag định danh"],
     100: ["Bài viết được cộng 5 điểm ưu tiên khi xếp hạng Bài nổi bật", "Huy hiệu trên hồ sơ"],
@@ -18,6 +18,19 @@ const PERKS = {
 // Pins that skip the Moderator depend on the Moderators' "Duyệt ghim tự động" (points they set), not on one rank,
 // so that perk is a line under the ranks, not a rank's perk
 const PROVIDERS = { GOOGLE: "Google", FACEBOOK: "Facebook" };
+
+/**
+ * What the daily quests pay, from `questPointRule` of the profile (app.quests.* on the server), so the line follows the
+ * server's settings. Left out when the server does not send it (a page newer than the server).
+ */
+function questRuleText(rule) {
+    if (!rule) {
+        return "";
+    }
+    const n = (value) => esc(String(Number(value) || 0));
+    return ` · Nhiệm vụ hằng ngày +${n(rule.perQuest)}, xong cả ngày +${n(rule.dayBonus)}, ${n(rule.streakEvery)} ngày `
+        + `liên tiếp +${n(rule.streakPoints)} (tối đa ${n(rule.monthCap)} điểm mỗi tháng)`;
+}
 
 let areaPicker = null;
 /** "Chủ đề quan tâm" of the page drawn last; a choice not saved yet is carried over when the page is drawn again. */
@@ -62,7 +75,7 @@ function render(p) {
                 </div>`).join("")}
             </div>
             <p class="note">Review +10 · Ghim được duyệt +15 ·
-                Câu trả lời hay nhất +5 · Bài bị gỡ −20 · Tự xóa bài thì điểm của bài đó được thu lại</p>
+                Câu trả lời hay nhất +5 · Bài bị gỡ −20 · Tự xóa bài thì điểm của bài đó được thu lại${questRuleText(p.questPointRule)}</p>
             <p class="note">${ic("add_location_alt")} Thành viên đủ điểm (mức do Moderator đặt) được ghim địa điểm mới lên bản đồ ngay, không cần chờ duyệt.</p>
             <div class="row"><button class="btn sm" type="button" id="history-toggle" aria-expanded="false"
                 aria-controls="history">${ic("history")}Lịch sử điểm</button></div>

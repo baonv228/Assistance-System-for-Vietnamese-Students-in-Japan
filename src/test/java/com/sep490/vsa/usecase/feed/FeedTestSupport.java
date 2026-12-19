@@ -42,7 +42,7 @@ abstract class FeedTestSupport extends UseCaseTestBase {
     }
 
     protected void link(long blogId, long placeId) {
-        jdbc.update("INSERT INTO blog_place_links (blog_id, place_id) VALUES (?, ?)", blogId, placeId);
+        jdbc.update("INSERT INTO content_links (blog_id, place_id) VALUES (?, ?)", blogId, placeId);
     }
 
     /** Writes the area and stage straight to the account (the UC 1.2 API is tested in its own class). */
@@ -117,7 +117,7 @@ abstract class FeedTestSupport extends UseCaseTestBase {
     }
 
     protected void like(long blogId, long userId) {
-        jdbc.update("INSERT INTO blog_likes (blog_id, user_id, created_at) VALUES (?, ?, ?)", blogId, userId,
+        jdbc.update("INSERT INTO interactions (blog_id, user_id, kind, created_at) VALUES (?, ?, 'LIKE', ?)", blogId, userId,
                 Timestamp.from(Instant.now()));
     }
 }

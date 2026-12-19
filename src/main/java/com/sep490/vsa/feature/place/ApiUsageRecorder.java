@@ -7,7 +7,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 
 /**
- * Adds 1 to {@code api_usage} for the service and today's date in Japan (one upsert). The map is asked outside any
+ * Adds 1 to {@code usage_counters} for the service and today's date in Japan (one upsert). The map is asked outside any
  * database transaction (the search, and the lookup before a post is saved), so each count is written at once.
  */
 @Component
