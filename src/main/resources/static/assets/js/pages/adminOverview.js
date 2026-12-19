@@ -13,7 +13,7 @@ const PRESETS = [
     { key: "custom", label: "Tùy chọn" }
 ];
 
-const NO_DATA = "Không có dữ liệu trong khoảng thời gian đã chọn.";
+const NO_DATA = "Không có dữ liệu trong khoảng thời gian hiện tại.";
 
 // Khoảng đang chọn; "custom" giữ hai ngày người dùng nhập
 const state = { period: "last7days", from: "", to: "" };
@@ -66,16 +66,16 @@ function render(data) {
         ${data.empty ? `<div class="admin-inline-msg" role="status">${NO_DATA}</div>` : ""}
         <div class="admin-split">
             <section class="admin-panel" aria-labelledby="trendTitle">
-                <h3 id="trendTitle">${ic("bar_chart")} Review mới mỗi ngày</h3>
+                <h3 id="trendTitle">${ic("bar_chart")} Biểu đồ Review mới</h3>
                 ${chartHtml(reviewTrend.days)}
             </section>
-            <section class="admin-panel" aria-label="Báo cáo bị bác">
-                <h3>${ic("flag")} Báo cáo sai / bị bác</h3>
+            <section class="admin-panel" aria-label="Báo cáo bị từ chối">
+                <h3>${ic("flag")} Báo cáo sai / bị từ chối</h3>
                 <div class="admin-stat-info">
                     <span class="num">${esc(reviewTrend.dismissedReports)}</span>
-                    <span class="lbl">Báo cáo được Moderator bác trong khoảng đã chọn</span>
+                    <span class="lbl">báo cáo được Moderator từ chối trong khoảng thời gian này</span>
                 </div>
-                <div class="admin-stat-sub">Tổng review trong khoảng: <b>${esc(reviewTrend.totalReviews)}</b></div>
+                <div class="lbl">Tổng số review trong khoảng thời gian này: <b>${esc(reviewTrend.totalReviews)}</b></div>
             </section>
         </div>
         <section class="admin-panel" aria-labelledby="quotaTitle">
