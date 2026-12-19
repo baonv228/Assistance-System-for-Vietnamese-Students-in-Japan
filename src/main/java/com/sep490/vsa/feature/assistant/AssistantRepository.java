@@ -73,6 +73,7 @@ class AssistantRepository {
                 WHERE user_id = ? AND usage_date = ?""", delta, userId, Date.valueOf(day));
     }
 
+    /** Changes the day's letters counter made by {@link #lockUsage}; never below 0, never makes a row. */
     void addDocuments(long userId, LocalDate day, int delta) {
         jdbc.update("""
                 UPDATE assistant_daily_usage SET documents = GREATEST(documents + ?, 0)
@@ -155,6 +156,14 @@ class AssistantRepository {
         return jdbc.query("SELECT " + MESSAGE_COLUMNS
                         + " FROM assistant_messages WHERE conversation_id = ? ORDER BY id DESC LIMIT ?",
                 (rs, i) -> message(rs), conversationId, limit);
+    }
+
+    /** The latest reading of a letter in the conversation (an ANSWERED DOCUMENT answer), however far back. */
+    Optional<MessageRow> latestReading(long conversationId) {
+        return jdbc.query("SELECT " + MESSAGE_COLUMNS + " FROM assistant_messages WHERE conversation_id = ?"
+                        + " AND role = 'ASSISTANT' AND kind = 'DOCUMENT' AND answer_type = 'ANSWERED'"
+                        + " ORDER BY id DESC LIMIT 1",
+                (rs, i) -> message(rs), conversationId).stream().findFirst();
     }
 
     long insertMessage(NewMessage row) {

@@ -69,7 +69,7 @@ public class HybridRetriever implements Retriever {
             Passage p = hit.passage();
             return new RetrievedChunk(p.chunkId(), p.documentId(), p.sourceType(), p.sourceId(), p.title(),
                     p.heading(), p.content(), p.link(), p.sourceUrl(), hit.score(), hit.vectorRank(),
-                    hit.keywordRank());
+                    hit.keywordRank(), hit.cosine(), hit.coverage());
         }).toList();
         long millis = (System.nanoTime() - started) / 1_000_000;
         if (log.isDebugEnabled()) {

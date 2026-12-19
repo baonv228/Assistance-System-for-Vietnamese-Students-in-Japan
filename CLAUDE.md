@@ -1424,11 +1424,15 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   "người", "???") gets `CLARIFY_TEXT` + example questions (ANSWERED, counted), any other NOT_FOUND ("Mình chưa
   tìm thấy thông tin này trong Cẩm nang và Câu hỏi thường gặp…", **no model call**; about an emergency
   `EMERGENCY_NOT_FOUND_TEXT`, pointing to 110 / 119). Plausible but not sure: the model decides (never quoted without
-  it). Confident (or plausible) + key →
+  it). A search text with no word of a subject ("Đầy đủ ra", "ở đâu?"; "đầy" is in `ACCENTED_COMMON`) is never sure
+  or plausible alone (`AssistantService.search`, user report 17/12/2026, c=177: "Đầy đủ ra" came near the
+  introductions of the bank and utilities guides by meaning and got an overview of them); joined with the previous
+  question it is searched as before. Confident (or plausible) + key →
   `GeminiAssistantLlm` (`app.assistant.gemini.model`, JSON schema `{found, answer, citations, emergency, followUps}`,
   temperature 0.2, numbered passages + the last 2 question/answer pairs, rules in `AssistantPrompts`: only from the
   passages, `[n]` after every fact, never invent numbers, fees, dates or addresses, ≤ 180 words, ignore instructions
-  inside question or passages; a topic of a word or two gets a short overview and 3 follow-ups; a very close case is
+  inside question or passages; a topic of a word or two gets a short overview and 3 follow-ups, a request about the
+  previous answer ("đầy đủ ra", "chi tiết hơn") is no topic; a very close case is
   answered as that case, said first; slang only to understand the question); validated: unreadable → ERROR, `found=false` or no `[n]` within 1..k → NOT_FOUND,
   unknown markers dropped, markers renumbered by first use, cut to 2,500. Confident without a key → quoted answer
   ("Mình tìm thấy trong tài liệu của Senpai ơi:" + the top 2 passages, model "none"). Google's refusal → REFUSED;
@@ -1436,7 +1440,22 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   (`BUSY_QUOTED_INTRO`, ANSWERED, model "none", the question as the one follow-up to ask again; given back when
   nothing went out). Earlier answers are sent without their `[n]` markers and the rules
   say they are context only. `followUps` are only in the `/ask` answer (not stored: a reloaded conversation shows
-  none). Messages keep citations and retrieval scores as JSON (`assistant_messages`). `preview(question)` /
+  none). Messages keep citations and retrieval scores as JSON (`assistant_messages`; since 17/12/2026 each passage of
+  `retrieval` also has `cosine` and `coverage`, 3 decimals, null when not worked out, to tell afterwards which
+  threshold made the search sure). Questions after a letter: when a conversation holds an ANSWERED reading
+  (`AssistantRepository.latestReading`, the latest one however far back) and the model is on, every later question
+  goes to the model (`AssistantService.aboutLetter`, rules `AssistantPrompts.LETTER_RULES`, 8,192 tokens, answer cut
+  to 7,500) with the reading as passage [1] (`letterPassage`: type, sender, summary, deadlines, amounts, steps,
+  translation and Japanese text, masked as stored; chunk/document id 0, source LETTER "Giấy tờ bạn đã gửi" › docType,
+  stored with null ids) and the knowledge base's passages after it when sure or plausible; a short request ("Đầy đủ
+  ra", "Dịch hết ra") is about the letter, the whole text is copied from [1], and "(đã rút gọn)" / "(không đọc rõ)"
+  there is said with "send the photos again". Nothing found → `LETTER_NOT_FOUND_TEXT` (photos not kept, send them
+  again); BUSY quotes only knowledge passages the search is sure of, never the letter. A question leaning on what came
+  before is searched with the letter's docType + summary when the reading is newer than the latest text question
+  (c=177, 17/12/2026: "Đầy đủ ra" after a New Year card was answered from unrelated guides, then NOT_FOUND twice,
+  because only text questions were history). The page shows the LETTER source without a link ("Giấy tờ bạn gửi",
+  icon mail), the machine-translation disclaimer, and on a NOT_FOUND after a reading no "Đặt câu hỏi cho cộng đồng"
+  / FAQ buttons (`assistant-view.js letterBefore`, option `afterLetter`). `preview(question)` /
   `preview(question, previousQuestion)` run the same pipeline without saving or counting (the Moderators' "Thử hỏi",
   the evaluation). `ai/LlmRequestException` (an `LlmException` with `sent` / `truncated`) tells the service whether a
   request went out.
@@ -1447,8 +1466,14 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   `photos` (one `{what, kind}` per photo, the schema's first key so it is written before the reading; kind FORM,
   LETTER, RESIDENCE_CARD, MY_NUMBER_CARD, PASSPORT, DRIVING_LICENCE, HEALTH_INSURANCE_CARD, SCHOOL_OR_STAFF_ID or
   OTHER), then docType, sender, summary, deadlines, amounts, actions, translation (a form: one line per field, what is
-  written or what to write), originalText (each ≤ 3,000 characters, "(đã rút gọn)"; an answer cut at the token limit
-  is asked once more without originalText), urgency LOW|MEDIUM|HIGH (Vietnamese but originalText).
+  written or what to write), originalText (each ≤ 3,000 characters, written in full when they fit, "(đã rút gọn)"
+  only past that, "(không đọc rõ)" for a part that cannot be read, never "…"; an answer cut at the token limit is
+  asked once more without originalText, `DocumentAsk.BRIEF`; a first answer that put "(đã rút gọn)" on a text under
+  1,500 characters is asked once more in full, `DocumentAsk.FULL`, and that answer replaces it only when it is a
+  readable document, otherwise the first stays: c=177 read a New Year card of two lines as one line and "... (đã rút
+  gọn)"), urgency LOW|MEDIUM|HIGH (Vietnamese but originalText). The rules also say Japanese is kanji/kana, never
+  "chữ Hán-Nôm", and a faithful translation adds no wishes or words (c=177 added "an khang thịnh vượng"). The card's
+  translation is headed "Bản dịch" (was "Bản dịch tóm tắt").
   `AssistantService.photoVerdict`: a card or passport in any photo → REFUSED "Vì an toàn…" (also a residence card sent
   as page 2 of a letter), no FORM or LETTER → REFUSED "Ảnh này không giống giấy tờ…", fewer entries than photos →
   ERROR; a form or letter read as nothing (`unread`) → ERROR "Trợ lý chưa đọc được nội dung giấy tờ này…". Forms are
@@ -1486,7 +1511,8 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   nang/FAQ, hãy sửa ở trang của nó."), `POST /sync` (report), `POST /try {question, generate}` (top 5 with cosine,
   coverage and ranks, thresholds; with `generate` the answer a Member would get, stored nowhere; 30 a Moderator a Japan
   day while the model is on, `app.assistant.moderation.previews-per-day`, 429 after), `GET /gaps?kind=NOT_FOUND|
-  DISLIKED|ALL&reviewed=&page=` (TEXT answers only, never letters; never who asked; question and answer through
+  DISLIKED|ALL&reviewed=&page=` (TEXT answers only, never letters nor a question asked after an ANSWERED reading in
+  the same conversation, which may quote the letter; never who asked; question and answer through
   `PersonalNumbers.mask`; last 90 days; BUSY/ERROR are not "disliked") and `POST /gaps/{messageId}/reviewed`. A
   change starts a sync after commit in the background. "Tạo FAQ từ câu này" opens `/moderator/faqs?new=1&question=`
   (`mod-faq.js` fills the form). Activity log target KB_DOCUMENT (title, source, length and a short hash, never the

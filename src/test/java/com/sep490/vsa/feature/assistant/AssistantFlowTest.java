@@ -470,6 +470,58 @@ class AssistantFlowTest extends AssistantTestSupport {
     }
 
     @Test
+    void aRequestWithoutASubjectIsNeverSureOnItsOwn() throws Exception {
+        Member member = member();
+        when(llm.aiEnabled()).thenReturn(true);
+        // c=177: alone, "Đầy đủ ra" came near the introductions of unrelated guides by meaning only
+        when(retriever.retrieve(anyString(), anyInt())).thenReturn(confident(WORK));
+        JsonNode alone = askOk(member, null, "Đầy đủ ra");
+        assertThat(alone.at("/answer/answerType").asText()).isEqualTo("ANSWERED");
+        assertThat(alone.at("/answer/text").asText()).isEqualTo(AssistantService.CLARIFY_TEXT);
+        assertThat(alone.at("/answer/citations")).isEmpty();
+        verify(llm, never()).generate(any());
+
+        // After a question it is searched together with it, and the model answers from what that finds
+        when(retriever.retrieve(anyString(), anyInt())).thenReturn(unsure());
+        when(retriever.retrieve(eq("Mất thẻ cư trú thì làm gì?"), anyInt())).thenReturn(confident(CARD, OFFICE));
+        when(retriever.retrieve(eq("Mất thẻ cư trú thì làm gì?\nĐầy đủ ra"), anyInt()))
+                .thenReturn(confident(CARD, OFFICE));
+        when(retriever.retrieve(eq("Đầy đủ ra"), anyInt())).thenReturn(confident(WORK));
+        when(llm.generate(any())).thenReturn(modelSays(chatJson(true, "Báo cảnh sát [1].", false)));
+        long conversation = askOk(member, null, "Mất thẻ cư trú thì làm gì?").path("conversationId").asLong();
+        when(llm.generate(any())).thenReturn(modelSays(chatJson(true, "Báo cảnh sát rồi xin cấp lại [1][2].", false)));
+        JsonNode more = askOk(member, conversation, "Đầy đủ ra");
+        assertThat(more.at("/answer/citations/0/title").asText()).isEqualTo("Mất thẻ cư trú");
+        verify(retriever).retrieve("Mất thẻ cư trú thì làm gì?\nĐầy đủ ra", 5);
+        assertThat(ids(json.readTree((String) answerRow(more.at("/answer/id").asLong()).get("retrieval")), "chunkId"))
+                .containsExactly(501L, 502L);
+        // The model is told that such a request is no topic for an overview
+        ArgumentCaptor<LlmRequest> sent = ArgumentCaptor.forClass(LlmRequest.class);
+        verify(llm, org.mockito.Mockito.times(2)).generate(sent.capture());
+        assertThat(sent.getValue().systemInstruction()).contains("A request about the previous answer")
+                .contains("never an overview of passages about something else");
+    }
+
+    @Test
+    void theStoredRetrievalKeepsTheCosineAndTheCoverageOfEachPassage() throws Exception {
+        Member member = member();
+        when(llm.aiEnabled()).thenReturn(true);
+        RetrievedChunk measured = new RetrievedChunk(530, 72, "GUIDE", 72L, "Rác", "Phân loại",
+                "Rác cháy được bỏ vào thứ Hai.", "/guides/72", null, 0.0312, 1, 3, 0.712349, 2 / 3.0);
+        when(retriever.retrieve(anyString(), anyInt())).thenReturn(confident(measured, WORK));
+        when(llm.generate(any())).thenReturn(modelSays(chatJson(true, "Rác cháy được bỏ thứ Hai [1].", false)));
+        JsonNode result = askOk(member, null, "Cách phân loại rác ở Nhật?");
+        JsonNode retrieval = json.readTree((String) answerRow(result.at("/answer/id").asLong()).get("retrieval"));
+        assertThat(retrieval.at("/0/chunkId").asLong()).isEqualTo(530);
+        assertThat(retrieval.at("/0/cosine").asDouble()).isEqualTo(0.712);
+        assertThat(retrieval.at("/0/coverage").asDouble()).isEqualTo(0.667);
+        assertThat(retrieval.at("/0/keywordRank").asInt()).isEqualTo(3);
+        // A passage without its measures keeps them empty
+        assertThat(nothing(retrieval.at("/1/cosine"))).isTrue();
+        assertThat(nothing(retrieval.at("/1/coverage"))).isTrue();
+    }
+
+    @Test
     void passagesCloseToTheQuestionAreGivenToTheModelButNeverQuoted() throws Exception {
         Member member = member();
         RetrievalResult close = new RetrievalResult(java.util.List.of(CARD, OFFICE), false, true, "HYBRID", 12);

@@ -553,13 +553,20 @@ class ModeratorKnowledgeFlowTest {
                 "{\"summary\":\"Thư riêng " + token + "\"}", null, 8);
         long old = exchange(c, "TEXT", "Câu cũ " + token, "NOT_FOUND", null, "Không thấy.", null,
                 Duration.ofDays(91).toMinutes());
+        // A question asked after a letter was read in the same conversation may quote the letter: never a gap
+        long afterLetter = exchange(c, "TEXT", "Dịch hết thư " + token + " ra", "NOT_FOUND", null,
+                "Mình chưa tìm thấy câu trả lời trong phần đã đọc được từ giấy tờ bạn gửi.", null, 0);
+        long dislikedAfterLetter = exchange(c, "TEXT", "Phòng thuế ở đâu " + token, "ANSWERED", -1,
+                "Phòng thuế quận Arakawa [1].", "[{\"n\":1,\"sourceType\":\"LETTER\",\"title\":\"Giấy tờ bạn đã gửi\"}]",
+                0);
 
         String raw = mvc.perform(get(API + "/gaps").param("kind", "ALL").param("reviewed", "all")
                         .session(session(moderator))).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
         JsonNode all = json.readTree(raw).path("data");
         assertThat(ids(all.path("items"), "messageId")).containsSubsequence(notFound, disliked, refused)
-                .doesNotContain(busy, error, liked, letterDisliked, letterNotFound, old);
+                .doesNotContain(busy, error, liked, letterDisliked, letterNotFound, old, afterLetter,
+                        dislikedAfterLetter);
         // never who asked, nor the reading of a letter
         assertThat(raw).doesNotContain(emails.get(member)).doesNotContain("Người thử user")
                 .doesNotContain("\"userId\"").doesNotContain("\"conversationId\"").doesNotContain("Phòng thuế")
@@ -606,7 +613,8 @@ class ModeratorKnowledgeFlowTest {
                 + " WHERE id = ?", Boolean.class, notFound)).isTrue();
 
         // only gaps can be marked: never a letter, a busy or error answer, a liked one or a question
-        for (long id : List.of(letterDisliked, letterNotFound, busy, error, liked, notFound - 1, 999_999_999L)) {
+        for (long id : List.of(letterDisliked, letterNotFound, afterLetter, dislikedAfterLetter, busy, error, liked,
+                notFound - 1, 999_999_999L)) {
             call(post(API + "/gaps/" + id + "/reviewed"), moderator, Map.of("reviewed", true))
                     .andExpect(status().isNotFound());
         }

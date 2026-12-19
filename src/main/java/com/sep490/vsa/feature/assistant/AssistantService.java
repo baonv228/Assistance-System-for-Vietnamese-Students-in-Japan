@@ -110,6 +110,8 @@ public class AssistantService {
     /** Earlier question/answer pairs sent to the model (context only, their markers removed). */
     static final int HISTORY_PAIRS = 2;
     static final int ANSWER_MAX = 2_500;
+    /** An answer about a letter may hold its whole translation and Japanese text (each kept to 3,500). */
+    static final int LETTER_ANSWER_MAX = 7_500;
     static final int FOLLOW_UPS_MAX = 3;
     static final int FOLLOW_UP_MAX = 150;
     /** Without a key: the top passages quoted, each cut to about this many characters. */
@@ -148,6 +150,13 @@ public class AssistantService {
     static final String EMERGENCY_NOT_FOUND_TEXT = "Mình chưa tìm thấy hướng dẫn cho đúng trường hợp này trong Cẩm"
             + " nang. Nếu bạn hoặc ai đó đang gặp nguy hiểm, hãy gọi ngay các số khẩn cấp ở trên: 110 (cảnh sát), 119"
             + " (cấp cứu, cứu hỏa).";
+    /**
+     * NOT_FOUND of a question asked after a letter was read in the conversation: the photos are not kept, so the
+     * member is told how to have them read again (the page shows no "Đặt câu hỏi cho cộng đồng" there).
+     */
+    static final String LETTER_NOT_FOUND_TEXT = "Mình chưa tìm thấy câu trả lời trong phần đã đọc được từ giấy tờ bạn"
+            + " gửi, cũng như trong Cẩm nang và Câu hỏi thường gặp của Senpai ơi. Ảnh giấy tờ không được lưu lại: nếu"
+            + " cần đọc lại, bạn gửi lại ảnh rõ hơn (mỗi trang một ảnh) nhé.";
     /** The model of the answers the assistant writes itself (small talk, asking to say more). */
     static final String OWN_MODEL = "none";
     static final String ID_CARD_TEXT = "Vì an toàn, Trợ lý không đọc ảnh thẻ cư trú, thẻ My Number hay hộ chiếu. Bạn"
@@ -342,7 +351,7 @@ public class AssistantService {
     public Message preview(String question, String previousQuestion) {
         String asked = question(question);
         String previous = tidy(previousQuestion);
-        Composed answer = compose(asked, new History(List.of(), previous.isEmpty() ? null : previous));
+        Composed answer = compose(asked, new History(List.of(), previous.isEmpty() ? null : previous, null));
         return new Message(null, "ASSISTANT", "TEXT", answer.text(), answer.answerType(), answer.emergency(),
                 answer.citations().stream().map(StoredCitation::view).toList(), answer.followUps(), null, null, now());
     }
@@ -431,16 +440,21 @@ public class AssistantService {
                     Document document, boolean refund) {
     }
 
-    /** Earlier question/answer pairs (oldest first) and the latest question of the conversation. */
-    record History(List<String[]> pairs, String previousQuestion) {
-        static final History NONE = new History(List.of(), null);
+    /**
+     * Earlier question/answer pairs (oldest first), what the question is searched together with when it leans on
+     * what came before ({@link FollowUpSearch}: the latest question, or what the letter is about when it was read after
+     * that question), and the latest reading of a letter in the conversation (null when none).
+     */
+    record History(List<String[]> pairs, String previousQuestion, Document letter) {
+        static final History NONE = new History(List.of(), null, null);
     }
 
     /**
      * The answer to a question: small talk answered by the assistant itself ({@link SmallTalk}); otherwise the
      * passages ({@link #passagesFor}, the greeting or call in front left out) and, when they are sure, or plausible and
      * the model is on, the model's answer from them. A question that found nothing: asked to say more when it holds no
-     * word of a subject ("đi", "???"), else NOT_FOUND.
+     * word of a subject ("đi", "???"), else NOT_FOUND. In a conversation that holds the reading of a letter, the model
+     * answers from that reading and the passages ({@link #aboutLetter}).
      */
     private Composed compose(String question, History history) {
         long started = System.nanoTime();
@@ -454,6 +468,9 @@ public class AssistantService {
         RetrievalResult found = passagesFor(searched, history.previousQuestion());
         List<RetrievedChunk> passages = found.chunks() == null ? List.of() : found.chunks();
         List<RetrievalHit> hits = hits(passages);
+        if (history.letter() != null && llm.aiEnabled()) {
+            return aboutLetter(question, history, found, emergency, hits, started);
+        }
         boolean answerable = sure(found) || llm.aiEnabled() && plausible(found);
         if (!answerable) {
             if (!emergency && !KnowledgeText.hasContent(searched)) {
@@ -512,15 +529,91 @@ public class AssistantService {
     }
 
     /**
+     * A question in a conversation that holds the reading of a letter: always asked of the model, with that reading as
+     * passage [1] ({@link AssistantPrompts#letterPassage}, rules {@link AssistantPrompts#LETTER_RULES}) and the
+     * knowledge base's passages after it when the search is sure of them or they come close. "Đầy đủ ra" or "Dịch hết
+     * ra" right after a reading is about the letter, which the knowledge base cannot answer (c=177, 17/12/2026). An
+     * answer may then copy the letter's whole translation and text ({@value #LETTER_ANSWER_MAX} characters). Nothing
+     * found: {@link #LETTER_NOT_FOUND_TEXT}. Such answers never reach the Moderators' list of gaps
+     * ({@code ModeratorKnowledgeRepository}: no answer of a conversation after a reading).
+     */
+    private Composed aboutLetter(String question, History history, RetrievalResult found, boolean emergency,
+                                 List<RetrievalHit> hits, long started) {
+        List<RetrievedChunk> knowledge = found.chunks() == null ? List.of() : found.chunks();
+        List<RetrievedChunk> passages = new ArrayList<>();
+        passages.add(AssistantPrompts.letterPassage(history.letter()));
+        if (sure(found) || plausible(found)) {
+            passages.addAll(knowledge);
+        }
+        List<Turn> turns = new ArrayList<>();
+        for (String[] pair : history.pairs()) {
+            turns.add(Turn.user(Part.text(pair[0])));
+            turns.add(Turn.model(pair[1]));
+        }
+        turns.add(Turn.user(Part.text(AssistantPrompts.chatTurn(passages, question))));
+        String notFound = emergency ? EMERGENCY_NOT_FOUND_TEXT : LETTER_NOT_FOUND_TEXT;
+        LlmAnswer reply;
+        try {
+            reply = llm.generate(new LlmRequest(AssistantPrompts.CHAT_USAGE, AssistantPrompts.LETTER_RULES, turns,
+                    chatSchema, AssistantPrompts.CHAT_TEMPERATURE, AssistantPrompts.LETTER_MAX_TOKENS));
+        } catch (LlmException e) {
+            boolean notSent = !LlmRequestException.wasSent(e);
+            return switch (e.kind()) {
+                // Only the knowledge base's passages are ever quoted, never the letter
+                case BUSY -> sure(found)
+                        ? quoted(BUSY_QUOTED_INTRO, List.of(question), knowledge, emergency, hits, started, notSent)
+                        : failed("BUSY", BUSY_TEXT, emergency, hits, started, notSent);
+                case BLOCKED -> failed("REFUSED", REFUSED_TEXT, emergency, hits, started, false);
+                case DISABLED -> new Composed("NOT_FOUND", notFound, emergency, List.of(), List.of(), hits, null,
+                        elapsed(started), null, notSent);
+                case ERROR -> failed("ERROR", ERROR_TEXT, emergency, hits, started, notSent);
+            };
+        } catch (RuntimeException e) {
+            log.warn("Trợ lý Senpai: the model call about a letter failed: {}", e.toString());
+            return failed("ERROR", ERROR_TEXT, emergency, hits, started, false);
+        }
+        String model = reply.model() == null || reply.model().isBlank() ? llm.model() : reply.model();
+        JsonNode node = object(reply.text());
+        if (node == null) {
+            log.warn("Trợ lý Senpai: unreadable answer about a letter, {} characters",
+                    reply.text() == null ? 0 : reply.text().length());
+            return new Composed("ERROR", ERROR_TEXT, emergency, List.of(), List.of(), hits, model, elapsed(started),
+                    null, false);
+        }
+        emergency = emergency || node.path("emergency").asBoolean(false);
+        String answer = node.path("answer").isTextual() ? node.path("answer").asText() : "";
+        Cited cited = node.path("found").asBoolean(false) ? cite(answer, passages, LETTER_ANSWER_MAX) : Cited.NONE;
+        if (cited.citations().isEmpty()) {
+            return new Composed("NOT_FOUND", emergency ? EMERGENCY_NOT_FOUND_TEXT : LETTER_NOT_FOUND_TEXT, emergency,
+                    List.of(), List.of(), hits, model, elapsed(started), null, false);
+        }
+        return new Composed("ANSWERED", cited.text(), emergency, cited.citations(), followUps(node.path("followUps")),
+                hits, model, elapsed(started), null, false);
+    }
+
+    /**
      * The passages for a question, searched as {@link FollowUpSearch} says: a question referring back by its words
      * ("Thế có mất phí không?") together with the previous question first, unless the question alone keeps to a
      * subject of its own; any other question alone first, a short one joined only when alone finds nothing sure.
+     * <p>
+     * A text without a word of a subject ({@link KnowledgeText#hasContent}: "Đầy đủ ra", "ở đâu?") is never sure or
+     * close on its own: its passages come near only by meaning, and a vague request comes near the introduction of any
+     * guide (c=177, 17/12/2026: "Đầy đủ ra" was answered from the bank and utilities guides). Joined with the previous
+     * question it is searched as before; alone and with nothing before it, the member is asked to say more.
      */
     private RetrievalResult passagesFor(String question, String previousQuestion) {
         List<KnowledgeText.Term> asked = KnowledgeText.terms(question);
         String previous = previousQuestion == null ? null : SmallTalk.withoutCourtesy(previousQuestion);
-        return FollowUpSearch.search(question, previous, text -> retrieve(text, TOP_K), r -> found(r, asked))
-                .result();
+        return FollowUpSearch.search(question, previous, this::search, r -> found(r, asked)).result();
+    }
+
+    /** One search of the question's passages; a text without a word of a subject is never sure or close. */
+    private RetrievalResult search(String text) {
+        RetrievalResult result = retrieve(text, TOP_K);
+        if (KnowledgeText.hasContent(text) || !result.plausible()) {
+            return result;
+        }
+        return new RetrievalResult(result.chunks(), false, false, result.mode(), result.latencyMs());
     }
 
     /**
@@ -626,6 +719,11 @@ public class AssistantService {
      * {@value #ANSWER_MAX} characters.
      */
     static Cited cite(String answer, List<RetrievedChunk> passages) {
+        return cite(answer, passages, ANSWER_MAX);
+    }
+
+    /** As {@link #cite(String, List)}, the text cut to {@code max} characters (an answer about a letter: more). */
+    static Cited cite(String answer, List<RetrievedChunk> passages, int max) {
         if (answer == null || answer.isBlank() || passages.isEmpty()) {
             return Cited.NONE;
         }
@@ -641,7 +739,7 @@ public class AssistantService {
         text = EMPHASIS.matcher(text).replaceAll("");
         text = HEADING.matcher(text).replaceAll("");
         text = BULLET.matcher(text).replaceAll("- ");
-        text = cutText(text.strip(), ANSWER_MAX);
+        text = cutText(text.strip(), max);
 
         Map<String, Integer> numberOfKey = new LinkedHashMap<>();
         Map<Integer, Integer> numberOfPassage = new HashMap<>();
@@ -702,22 +800,26 @@ public class AssistantService {
 
     /**
      * One request with the photos; when its answer is cut by its length (a dense letter), one more asking for no
-     * original text and a shorter translation ({@link AssistantPrompts#documentTurn}). The letter is given back only
-     * when no request went out.
+     * original text and a shorter translation ({@link AssistantPrompts.DocumentAsk#BRIEF}). When the first answer
+     * shortened a short translation or original text ({@link AssistantPrompts#shortenedTooEarly}: c=177, a New Year
+     * card of two lines read as one line and "... (đã rút gọn)"), one more asking for both in full
+     * ({@link AssistantPrompts.DocumentAsk#FULL}), kept when it is a reading of a document; otherwise the first stays.
+     * The letter is given back only when no request went out.
      */
     private Composed read(List<Prepared> photos, LocalDate today) {
         long started = System.nanoTime();
         boolean sent = false;
         LlmAnswer reply = null;
-        for (int attempt = 0; reply == null; attempt++) {
-            boolean brief = attempt > 0;
+        AssistantPrompts.DocumentAsk ask = AssistantPrompts.DocumentAsk.FIRST;
+        while (reply == null) {
             try {
-                reply = llm.generate(documentRequest(photos, today, brief));
+                reply = llm.generate(documentRequest(photos, today, ask));
             } catch (LlmException e) {
                 sent |= LlmRequestException.wasSent(e);
-                if (!brief && LlmRequestException.wasTruncated(e)) {
+                if (ask == AssistantPrompts.DocumentAsk.FIRST && LlmRequestException.wasTruncated(e)) {
                     log.info("Trợ lý Senpai: a letter's reading was cut by its length, asked again without the"
                             + " original text");
+                    ask = AssistantPrompts.DocumentAsk.BRIEF;
                     continue;
                 }
                 boolean notSent = !sent;
@@ -733,6 +835,17 @@ public class AssistantService {
         }
         String model = reply.model() == null || reply.model().isBlank() ? llm.model() : reply.model();
         JsonNode node = object(reply.text());
+        if (ask == AssistantPrompts.DocumentAsk.FIRST && node != null && shortenedTooEarly(node)
+                && photoVerdict(node, photos.size()) == PhotoVerdict.DOCUMENT) {
+            log.info("Trợ lý Senpai: a letter's reading shortened a short text, asked again in full");
+            LlmAnswer full = readInFull(photos, today);
+            JsonNode fullNode = full == null ? null : object(full.text());
+            if (fullNode != null && photoVerdict(fullNode, photos.size()) == PhotoVerdict.DOCUMENT
+                    && !unread(document(fullNode))) {
+                node = fullNode;
+                model = full.model() == null || full.model().isBlank() ? model : full.model();
+            }
+        }
         if (node == null) {
             log.warn("Trợ lý Senpai: unreadable reading of {} characters", reply.text() == null ? 0 : reply.text().length());
             return new Composed("ERROR", ERROR_TEXT, false, List.of(), List.of(), List.of(), model, elapsed(started),
@@ -811,12 +924,34 @@ public class AssistantService {
         return document ? PhotoVerdict.DOCUMENT : PhotoVerdict.NOT_DOCUMENT;
     }
 
-    private LlmRequest documentRequest(List<Prepared> photos, LocalDate today, boolean brief) {
+    /** True when the reading's translation or original text was shortened though it is short. */
+    static boolean shortenedTooEarly(JsonNode reading) {
+        return AssistantPrompts.shortenedTooEarly(reading.path("translation").asText(""))
+                || AssistantPrompts.shortenedTooEarly(reading.path("originalText").asText(""));
+    }
+
+    /**
+     * The photos asked once more with everything in full; null when that request fails (the first reading is kept,
+     * so a failure here never takes away an answer the member already has).
+     */
+    private LlmAnswer readInFull(List<Prepared> photos, LocalDate today) {
+        try {
+            return llm.generate(documentRequest(photos, today, AssistantPrompts.DocumentAsk.FULL));
+        } catch (LlmException e) {
+            log.info("Trợ lý Senpai: reading a letter in full failed ({}), the first reading is kept", e.kind());
+            return null;
+        } catch (RuntimeException e) {
+            log.warn("Trợ lý Senpai: reading a letter in full failed: {}", e.toString());
+            return null;
+        }
+    }
+
+    private LlmRequest documentRequest(List<Prepared> photos, LocalDate today, AssistantPrompts.DocumentAsk ask) {
         List<Part> parts = new ArrayList<>();
         for (Prepared photo : photos) {
             parts.add(Part.image(photo.bytes(), photo.mimeType()));
         }
-        parts.add(Part.text(AssistantPrompts.documentTurn(photos.size(), today, brief)));
+        parts.add(Part.text(AssistantPrompts.documentTurn(photos.size(), today, ask)));
         return new LlmRequest(AssistantPrompts.DOCUMENT_USAGE, AssistantPrompts.DOCUMENT_RULES,
                 List.of(new Turn("user", List.copyOf(parts))), documentSchema, AssistantPrompts.DOCUMENT_TEMPERATURE,
                 AssistantPrompts.DOCUMENT_MAX_TOKENS);
@@ -980,11 +1115,16 @@ public class AssistantService {
     }
 
     /**
-     * The last {@value #HISTORY_PAIRS} text questions with an answer from the knowledge base (ANSWERED or NOT_FOUND),
-     * markers removed from the answers, and the latest text question whatever its answer.
+     * The last {@value #HISTORY_PAIRS} text questions with an answer from the knowledge base or the letter (ANSWERED
+     * or NOT_FOUND), markers removed from the answers, the latest text question whatever its answer, and the latest
+     * reading of a letter in the conversation. When that reading came after the latest text question (or there is
+     * none), a question leaning on what came before is searched together with what the letter is about (its type and
+     * summary) instead.
      */
     private History history(ConversationRow conversation) {
         List<MessageRow> latest = repository.latestMessages(conversation.id(), 4 * HISTORY_PAIRS + 4);
+        MessageRow reading = repository.latestReading(conversation.id()).orElse(null);
+        Document letter = reading == null ? null : parseDocument(reading.content());
         // Questions the assistant answered itself (small talk, asked to say more): nothing to lean on
         Set<Long> own = new HashSet<>();
         for (MessageRow row : latest) {
@@ -994,13 +1134,20 @@ public class AssistantService {
         }
         Map<Long, MessageRow> questions = new HashMap<>();
         String previous = null;
+        long previousId = 0;
         for (MessageRow row : latest) {
             if ("USER".equals(row.role()) && "TEXT".equals(row.kind()) && !own.contains(row.id())) {
                 questions.put(row.id(), row);
                 if (previous == null) {
                     previous = row.content();
+                    previousId = row.id();
                 }
             }
+        }
+        if (letter != null && reading.id() > previousId) {
+            String about = SPACES.matcher(nullToEmpty(letter.docType()) + " " + nullToEmpty(letter.summary()))
+                    .replaceAll(" ").strip();
+            previous = about.isEmpty() ? null : cut(about, QUESTION_MAX);
         }
         List<String[]> pairs = new ArrayList<>();
         for (MessageRow row : latest) {
@@ -1017,7 +1164,11 @@ public class AssistantService {
             }
         }
         Collections.reverse(pairs);
-        return new History(List.copyOf(pairs), previous);
+        return new History(List.copyOf(pairs), previous, letter);
+    }
+
+    private static String nullToEmpty(String text) {
+        return text == null ? "" : text;
     }
 
     /** An answer without sources: written by the assistant itself (an answer from the knowledge base cites one). */
@@ -1136,8 +1287,13 @@ public class AssistantService {
     }
 
     private static List<RetrievalHit> hits(List<RetrievedChunk> passages) {
-        return passages.stream()
-                .map(p -> new RetrievalHit(p.chunkId(), p.score(), p.vectorRank(), p.keywordRank())).toList();
+        return passages.stream().map(p -> new RetrievalHit(p.chunkId(), p.score(), p.vectorRank(), p.keywordRank(),
+                round(p.cosine()), round(p.coverage()))).toList();
+    }
+
+    /** Three decimals, null kept. */
+    private static Double round(Double value) {
+        return value == null || value.isNaN() || value.isInfinite() ? null : Math.round(value * 1000) / 1000.0;
     }
 
     /** The passages as sources numbered 1.., one per document and heading. */
@@ -1156,9 +1312,11 @@ public class AssistantService {
         return passage.documentId() + "|" + (passage.heading() == null ? "" : passage.heading().strip());
     }
 
+    /** A source; the reading of a letter has no passage or document of the knowledge base (ids null). */
     private static StoredCitation citation(int n, RetrievedChunk passage) {
-        return new StoredCitation(n, passage.chunkId(), passage.documentId(), passage.sourceType(), passage.title(),
-                passage.heading(), passage.link(), passage.sourceUrl());
+        boolean letter = AssistantPrompts.LETTER_SOURCE.equals(passage.sourceType());
+        return new StoredCitation(n, letter ? null : passage.chunkId(), letter ? null : passage.documentId(),
+                passage.sourceType(), passage.title(), passage.heading(), passage.link(), passage.sourceUrl());
     }
 
     /** The first ~{@value #QUOTE_CHARS} characters of a passage on one line, cut at a space, "…" when cut. */

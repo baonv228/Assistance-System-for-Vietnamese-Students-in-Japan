@@ -15,8 +15,10 @@ export const PHOTOS_MAX = 3;
 /** "Đặt câu hỏi" takes a title of at most this many characters (BlogWriteRules). */
 export const QA_TITLE_MAX = 150;
 
-export const SOURCE_TYPES = { GUIDE: "Cẩm nang", FAQ: "Câu hỏi thường gặp", MANUAL: "Tài liệu" };
-const SOURCE_ICONS = { GUIDE: "menu_book", FAQ: "quiz", MANUAL: "description" };
+// LETTER: the reading of a letter the member sent earlier in the conversation, cited by a question about it (no link:
+// the photos are not kept, the reading is the card above in the conversation)
+export const SOURCE_TYPES = { GUIDE: "Cẩm nang", FAQ: "Câu hỏi thường gặp", MANUAL: "Tài liệu", LETTER: "Giấy tờ bạn gửi" };
+const SOURCE_ICONS = { GUIDE: "menu_book", FAQ: "quiz", MANUAL: "description", LETTER: "mail" };
 
 /** Shown under every answer written from the documents. */
 export const DISCLAIMER = "Thông tin để tham khảo, thủ tục có thể khác tùy địa phương. Hãy kiểm tra lại với cơ quan liên quan.";
@@ -256,7 +258,7 @@ export function documentHtml(doc, prefix = "d") {
         ${deadlines.length ? section("event", "Hạn chót", `<ul>${deadlines.map((d) => `<li>${pairHtml(d, "date")}</li>`).join("")}</ul>`) : ""}
         ${amounts.length ? section("payments", "Số tiền", `<ul>${amounts.map((a) => `<li>${pairHtml(a, "amount")}</li>`).join("")}</ul>`) : ""}
         ${actions.length ? section("checklist", "Bạn cần làm", `<ol>${actions.map((a) => `<li>${pairHtml(a, "action")}</li>`).join("")}</ol>`) : ""}
-        ${doc.translation ? section("translate", "Bản dịch tóm tắt", answerHtml(doc.translation, [], prefix)) : ""}
+        ${doc.translation ? section("translate", "Bản dịch", answerHtml(doc.translation, [], prefix)) : ""}
         ${doc.originalText ? `<details class="as-doc-orig"><summary>${ic("article")}Văn bản gốc (tiếng Nhật)</summary>
             <p class="ja" lang="ja">${plainHtml(doc.originalText)}</p></details>` : ""}
         <p class="note as-disclaimer">${ic("info")}${esc(DOCUMENT_DISCLAIMER)}</p>
@@ -327,9 +329,10 @@ export function emergencyCardHtml(contacts = FALLBACK_URGENT) {
  * One message of the conversation. `question` = the text of the question an answer replies to (for "Đặt câu hỏi cho
  * cộng đồng", "Tìm trong FAQ" and "Hỏi lại"); `pending` draws a question still being sent; `urgent` = the URGENT
  * numbers once read (the card is then drawn with them and marked data-filled; without them it shows 110 / 119 and the
- * page fills it in later).
+ * page fills it in later); `afterLetter` = a letter was read earlier in the conversation (`letterBefore`): a NOT_FOUND
+ * then offers neither the community nor the FAQ (the question is about that letter; the text says to send it again).
  */
-export function messageHtml(message, { question = "", pending = false, urgent = null } = {}) {
+export function messageHtml(message, { question = "", pending = false, urgent = null, afterLetter = false } = {}) {
     const id = Number(message?.id);
     const key = Number.isFinite(id) ? id : "new";
     if (message?.role === "USER") {
@@ -345,14 +348,26 @@ export function messageHtml(message, { question = "", pending = false, urgent = 
         <span class="as-avatar" aria-hidden="true">${ic("smart_toy")}</span>
         <div class="as-bubble">
             ${message?.emergency ? `<div class="as-sos" data-emergency${urgent ? " data-filled" : ""}>${emergencyCardHtml(urgent ?? FALLBACK_URGENT)}</div>` : ""}
-            ${bodyHtml(message, type, prefix, question)}
+            ${bodyHtml(message, type, prefix, question, afterLetter)}
             ${canRate(message, type, id) ? feedbackHtml(message.feedback ?? null) : ""}
         </div>
     </article>`;
 }
 
-function bodyHtml(message, type, prefix, question) {
+/** The disclaimers of an answer: the machine-translation one when it cites the letter, the usual one for other sources. */
+function disclaimersHtml(citations) {
+    const types = (Array.isArray(citations) ? citations : []).map((c) => c?.sourceType);
+    const letter = types.includes("LETTER");
+    const others = !letter || types.some((t) => t !== "LETTER");
+    return [letter ? DOCUMENT_DISCLAIMER : null, others ? DISCLAIMER : null].filter(Boolean)
+        .map((line) => `<p class="note as-disclaimer">${ic("info")}${esc(line)}</p>`).join("");
+}
+
+function bodyHtml(message, type, prefix, question, afterLetter) {
     const text = message?.text ?? "";
+    if (type === "NOT_FOUND" && afterLetter) {
+        return `<div class="as-answer">${answerHtml(text, [], prefix)}</div>`;
+    }
     if (type === "NOT_FOUND") {
         return `<div class="as-answer">${answerHtml(text, [], prefix)}</div>
             <div class="as-actions">
@@ -379,7 +394,7 @@ function bodyHtml(message, type, prefix, question) {
     return `<div class="as-answer">${answerHtml(text, message?.citations, prefix)}</div>
         ${citationsHtml(message?.citations, prefix)}
         ${followUpsHtml(message?.followUps)}
-        ${ownAnswer(message) ? "" : `<p class="note as-disclaimer">${ic("info")}${esc(DISCLAIMER)}</p>`}`;
+        ${ownAnswer(message) ? "" : disclaimersHtml(message?.citations)}`;
 }
 
 // ---------------------------------------------------------------- limits
@@ -406,4 +421,13 @@ export function questionBefore(messages, index) {
         if (messages[i]?.role === "USER") return messages[i].kind === "DOCUMENT" ? "" : String(messages[i].text ?? "");
     }
     return "";
+}
+
+/** True when a letter was read (an ANSWERED reading) before the message at `index` of `messages`. */
+export function letterBefore(messages, index) {
+    for (let i = Math.min(index, messages.length) - 1; i >= 0; i -= 1) {
+        const m = messages[i];
+        if (m?.role === "ASSISTANT" && m.kind === "DOCUMENT" && (m.answerType || "ANSWERED") === "ANSWERED") return true;
+    }
+    return false;
 }

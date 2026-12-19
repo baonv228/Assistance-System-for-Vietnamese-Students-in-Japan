@@ -47,8 +47,13 @@ public final class AssistantDtos {
         }
     }
 
-    /** One entry of {@code assistant_messages.retrieval}: every passage found, cited or not. */
-    public record RetrievalHit(long chunkId, double score, Integer vectorRank, Integer keywordRank) {
+    /**
+     * One entry of {@code assistant_messages.retrieval}: every passage found, cited or not. {@code cosine} and
+     * {@code coverage} (3 decimals; null when not worked out, and in rows stored before 17/12/2026) tell afterwards
+     * which threshold made the search sure ({@code app.assistant.retrieval.*}).
+     */
+    public record RetrievalHit(long chunkId, double score, Integer vectorRank, Integer keywordRank, Double cosine,
+                               Double coverage) {
     }
 
     public record Deadline(String date, String what) {
