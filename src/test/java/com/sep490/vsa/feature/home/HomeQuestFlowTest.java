@@ -13,7 +13,6 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.ResultActions;
 
-import java.sql.Date;
 import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -36,8 +35,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * The Home's side of "Nhiệm vụ hằng ngày": "Câu tiếng Nhật hôm nay" read from the kept phrase of the day (with its
- * {@code id}, the one the quest PHRASE_OF_DAY listens for) on both Homes, the member Home's read-only {@code quests}
+ * The Home's side of "Nhiệm vụ hằng ngày": "Câu tiếng Nhật hôm nay" read from the phrase of the day (PhraseOfDayService,
+ * computed from the PHRASE entries that existed at 00:00 Japan time; with its {@code id}, the one the quest
+ * PHRASE_OF_DAY listens for) on both Homes, the member Home's read-only {@code quests}
  * block, every field the two answers had before, notification links of the quests and the web address {@code /quests}.
  */
 @TestPropertySource(properties = "spring.datasource.url=jdbc:mysql://localhost:3306/asvsj_quest_home_test?createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=utf8&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true")
@@ -53,9 +53,9 @@ class HomeQuestFlowTest extends QuestTestSupport {
             "rankName", "phrase", "guide", "events", "reviews", "featured", "forYou", "interests", "chosenInterests",
             "stageGuides");
     private static final Set<String> GUIDE_FIELDS = Set.of("stageCode", "stageTitle", "done", "total", "next");
-    /** The "quests" block of the member Home (contract 5.6). */
+    /** The "quests" block of the member Home (contract 5.6), with "questPoints" since K2 (the xu keys stay at 0). */
     private static final Set<String> QUEST_FIELDS = Set.of("generated", "done", "total", "bonusDone", "streak",
-            "todayDone", "coinsToday", "dailyCap", "coins", "exchangeableNow");
+            "todayDone", "coinsToday", "dailyCap", "coins", "exchangeableNow", "questPoints");
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -78,7 +78,7 @@ class HomeQuestFlowTest extends QuestTestSupport {
     // ---------------------------------------------------------------- "Câu tiếng Nhật hôm nay"
 
     @Test
-    void bothHomesShowTheKeptPhraseOfTheDayWithItsId() throws Exception {
+    void bothHomesShowThePhraseOfTheDayWithItsId() throws Exception {
         freshDay();
         String topic = topic("Thanh toán thử");
         phrase("konbini", "PHRASE", topic);
@@ -113,10 +113,12 @@ class HomeQuestFlowTest extends QuestTestSupport {
 
         long first = data(guestGet("/api/home")).get("phrase").get("id").asLong();
         assertThat(library).contains(first);
-        assertThat(keptOn(day)).isEqualTo(first);
+        assertThat(first).isEqualTo(library.get(Math.floorMod(day.toEpochDay(), library.size())));
+        assertThat(phraseOfDay.phraseOf(day).orElseThrow().id()).isEqualTo(first);
 
-        // The Japanese content editor adds two phrases and deletes another one: the Home keeps today's phrase
-        phrases(2);
+        // The Japanese content editor adds two phrases and deletes another one during the day: the Home keeps today's
+        // phrase (the 00:00 set does not change)
+        List<Long> added = addedNow(phrases(2));
         long other = library.stream().filter(id -> id != first).findFirst().orElseThrow();
         softDelete(other);
         assertThat(homePhraseIds(user)).containsOnly(first);
@@ -127,24 +129,26 @@ class HomeQuestFlowTest extends QuestTestSupport {
         setJapanTime(day, LocalTime.of(23, 59, 59));
         assertThat(homePhraseIds(user)).containsOnly(first);
 
-        // 00:00 in Japan: a new day reads its own phrase, chosen from the phrases not deleted and kept from then on
+        // 00:00 in Japan: a new day reads its own phrase, chosen from the phrases that existed at its 00:00 (the two
+        // added count now, the two deleted do not)
         LocalDate next = day.plusDays(1);
         setJapanTime(next, LocalTime.MIDNIGHT);
-        List<Long> visible = jdbc.queryForList(
-                "SELECT id FROM phrases WHERE kind = 'PHRASE' AND deleted_at IS NULL ORDER BY id", Long.class);
-        long expected = visible.get(Math.floorMod(next.toEpochDay(), visible.size()));
+        List<Long> atMidnight = jdbc.queryForList("""
+                SELECT id FROM phrases WHERE kind = 'PHRASE' AND created_at < ? AND (deleted_at IS NULL OR deleted_at >= ?)
+                ORDER BY id""", Long.class, Timestamp.from(clock.instant()), Timestamp.from(clock.instant()));
+        assertThat(atMidnight).containsAll(added).doesNotContain(first, other);
+        long expected = atMidnight.get(Math.floorMod(next.toEpochDay(), atMidnight.size()));
         assertThat(homePhraseIds(user)).containsOnly(expected);
-        assertThat(keptOn(next)).isEqualTo(expected);
         assertThat(phraseOfDay.phraseOf(next).orElseThrow().id()).isEqualTo(expected);
-        phrases(1);
+        addedNow(phrases(1));
         assertThat(homePhraseIds(user)).containsOnly(expected);
-        // The day before keeps its own row
-        assertThat(keptOn(day)).isEqualTo(first);
+        // The day before keeps its own phrase
+        assertThat(phraseOfDay.phraseOf(day).orElseThrow().id()).isEqualTo(first);
     }
 
     @Test
     void anEmptyLibraryGivesNoPhraseOnEitherHome() throws Exception {
-        LocalDate day = freshDay();
+        freshDay();
         isolateLibrary();
         long user = member();
 
@@ -152,8 +156,6 @@ class HomeQuestFlowTest extends QuestTestSupport {
         // Words ("Từ vựng") never become the phrase of the day
         phrase("konbini", "VOCAB");
         assertNoPhrase(user);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM daily_phrases WHERE phrase_date = ?", Integer.class,
-                Date.valueOf(day))).isZero();
     }
 
     @Test
@@ -177,9 +179,7 @@ class HomeQuestFlowTest extends QuestTestSupport {
                 ids.add(answer.get(60, TimeUnit.SECONDS));
             }
             assertThat(ids).hasSize(1);
-            assertThat(keptOn(day)).isEqualTo(ids.iterator().next());
-            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM daily_phrases WHERE phrase_date = ?", Integer.class,
-                    Date.valueOf(day))).isEqualTo(1);
+            assertThat(phraseOfDay.phraseOf(day).orElseThrow().id()).isEqualTo(ids.iterator().next());
         } finally {
             pool.shutdownNow();
         }
@@ -189,11 +189,15 @@ class HomeQuestFlowTest extends QuestTestSupport {
 
     @Test
     void theMemberHomeHasTheQuestsBlockAndMakesNothing() throws Exception {
-        LocalDate day = freshDay();
+        freshDay();
         phrases(1);
         long user = member();
-        jdbc.update("UPDATE users SET coins = 340 WHERE id = ?", user);
-        int phraseDaysBefore = jdbc.queryForObject("SELECT COUNT(*) FROM daily_phrases", Integer.class);
+        // 3 quest points earlier this Japan month (not of today's quests, which are not made yet)
+        jdbc.update("""
+                INSERT INTO point_transactions (user_id, delta, reason, ref_type, ref_id, created_at)
+                VALUES (?, 3, 'QUEST_STREAK', 'QUEST_DAY', ?, ?)""", user, -System.nanoTime(),
+                Timestamp.from(clock.instant()));
+        jdbc.update("UPDATE users SET points = 3 WHERE id = ?", user);
 
         for (int call = 0; call < 2; call++) {
             JsonNode quests = data(getAs(user, "/api/me/home")).get("quests");
@@ -205,24 +209,22 @@ class HomeQuestFlowTest extends QuestTestSupport {
             assertThat(quests.get("streak").asInt()).isZero();
             assertThat(quests.get("todayDone").asBoolean()).isFalse();
             assertThat(quests.get("coinsToday").asInt()).isZero();
-            assertThat(quests.get("dailyCap").asInt()).isEqualTo(50);
-            assertThat(quests.get("coins").asInt()).isEqualTo(340);
-            // min(340 / 50, 10 − 0 exchanged this month)
-            assertThat(quests.get("exchangeableNow").asInt()).isEqualTo(6);
+            // The xu keys stay for the mobile app, at 0 (K2)
+            assertThat(quests.get("dailyCap").asInt()).isZero();
+            assertThat(quests.get("coins").asInt()).isZero();
+            assertThat(quests.get("exchangeableNow").asInt()).isZero();
+            JsonNode month = quests.get("questPoints");
+            assertThat(fields(month)).containsExactlyInAnyOrder("thisMonth", "monthCap", "monthLeft", "monthResetAt");
+            assertThat(month.get("thisMonth").asInt()).isEqualTo(3);
+            assertThat(month.get("monthCap").asInt()).isEqualTo(10);
+            assertThat(month.get("monthLeft").asInt()).isEqualTo(7);
         }
 
-        // Read only: no quest, no day, no xu; only the day's phrase is kept (by PhraseOfDayService)
+        // Read only: no quest, no day, no point
         assertThat(countFor("user_daily_quests", user)).isZero();
         assertThat(countFor("user_quest_days", user)).isZero();
-        assertThat(countFor("coin_transactions", user)).isZero();
-        assertThat(jdbc.queryForObject("""
-                SELECT COUNT(*) FROM user_quest_items i JOIN user_daily_quests q ON q.id = i.user_daily_quest_id
-                WHERE q.user_id = ?""", Integer.class, user)).isZero();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM daily_phrases WHERE phrase_date = ?", Integer.class,
-                Date.valueOf(day))).isEqualTo(1);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM daily_phrases", Integer.class))
-                .isLessThanOrEqualTo(phraseDaysBefore + 1);
-        assertThat(coinsOf(user)).isEqualTo(340);
+        assertThat(countFor("point_transactions", user)).isEqualTo(1);
+        assertThat(pointsOf(user)).isEqualTo(3);
     }
 
     @Test
@@ -260,7 +262,7 @@ class HomeQuestFlowTest extends QuestTestSupport {
                 Long.class, user);
         notifications.send(user, "NEW_COMMENT", "Bình luận mới", "BLOG", post);
         notifications.send(user, "BEST_ANSWER", "Câu trả lời hay nhất", "QUESTION", question);
-        notifications.send(user, "QUEST_STREAK", "Bạn đã học 7 ngày liên tiếp. +50 xu.", "QUEST", 123_456L);
+        notifications.send(user, "QUEST_STREAK", "Bạn đã học 7 ngày liên tiếp. +3 điểm.", "QUEST", 123_456L);
 
         Map<String, String> listed = links(data(getAs(user, "/api/me/notifications")).get("items"));
         assertThat(listed).containsEntry("QUEST_STREAK", "/quests")
@@ -273,7 +275,7 @@ class HomeQuestFlowTest extends QuestTestSupport {
                 .containsEntry("NEW_COMMENT", "/blog/" + post)
                 .containsEntry("BEST_ANSWER", "/qa/" + question);
         assertThat(summary.get("fresh").get(0).get("content").asText())
-                .isEqualTo("Bạn đã học 7 ngày liên tiếp. +50 xu.");
+                .isEqualTo("Bạn đã học 7 ngày liên tiếp. +3 điểm.");
     }
 
     @Test
@@ -322,11 +324,6 @@ class HomeQuestFlowTest extends QuestTestSupport {
             assertThat(home.has("phrase")).isTrue();
             assertThat(home.get("phrase").isNull()).isTrue();
         }
-    }
-
-    private Long keptOn(LocalDate day) {
-        return jdbc.query("SELECT phrase_id FROM daily_phrases WHERE phrase_date = ?", (rs, i) -> rs.getLong(1),
-                Date.valueOf(day)).stream().findFirst().orElse(null);
     }
 
     private void softDelete(long phraseId) {

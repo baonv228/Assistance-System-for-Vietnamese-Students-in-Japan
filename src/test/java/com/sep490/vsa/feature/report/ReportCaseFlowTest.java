@@ -23,6 +23,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -287,12 +288,29 @@ class ReportCaseFlowTest {
         long sealed = jdbc.queryForObject("SELECT MAX(id) FROM chat_messages WHERE conversation_id = ?", Long.class, conversation);
         long sealedCase = report("MESSAGE", sealed, "NORMAL");
         long reportId = jdbc.queryForObject("SELECT id FROM reports WHERE case_id = ?", Long.class, sealedCase);
-        jdbc.update("INSERT INTO chat_report_evidence (report_id, message_id, plaintext) VALUES (?, ?, ?)", reportId, sealed,
-                "{\"v\":1,\"text\":\"Tin bí mật\",\"files\":[{\"k\":\"x\"}]}");
+        // the evidence is kept on the report itself (V38)
+        jdbc.update("UPDATE reports SET evidence_message_id = ?, evidence_plaintext = ? WHERE id = ?", sealed,
+                "{\"v\":1,\"text\":\"Tin bí mật\",\"files\":[{\"k\":\"x\"}]}", reportId);
         mvc.perform(get("/api/moderator/reports/" + sealedCase).session(session(moderator, "MODERATOR")))
                 .andExpect(jsonPath("$.data.encrypted").value(true))
                 .andExpect(jsonPath("$.data.text").value("Tin bí mật"))
                 .andExpect(jsonPath("$.data.files").value(1));
+
+        // The message deleted (its conversation went with an account): the case has no content to show any more, as
+        // before; the report keeps the text but no longer names a message (ON DELETE SET NULL), and the reader of the
+        // evidence ignores such a text (the old evidence row went by cascade)
+        jdbc.update("DELETE FROM chat_messages WHERE id = ?", sealed);
+        mvc.perform(get("/api/moderator/reports/" + sealedCase).session(session(moderator, "MODERATOR")))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value(ReportCaseService.NOT_FOUND));
+        Map<String, Object> kept = jdbc.queryForMap(
+                "SELECT evidence_message_id, evidence_plaintext FROM reports WHERE id = ?", reportId);
+        assertThat(kept.get("evidence_message_id")).isNull();
+        assertThat((String) kept.get("evidence_plaintext")).contains("Tin bí mật");
+        assertThat(jdbc.queryForObject("""
+                SELECT (SELECT er.evidence_plaintext FROM reports er WHERE er.case_id = ?
+                          AND er.evidence_message_id IS NOT NULL AND er.evidence_plaintext IS NOT NULL
+                        ORDER BY er.id LIMIT 1)""", String.class, sealedCase)).isNull();
     }
 
     @Test

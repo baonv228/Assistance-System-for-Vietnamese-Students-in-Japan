@@ -106,7 +106,8 @@ class AssistantPhotoVerdictTest {
                 assertThat(AssistantPrompts.DOCUMENT_RULES).contains(kind));
         assertThat(AssistantPrompts.DOCUMENT_RULES).contains("外国人入国記録").contains("携帯品・別送品申告書")
                 .contains("在留期間更新許可申請書").contains("住民票の写し").doesNotContain("isIdentityCard");
-        assertThat(AssistantPrompts.documentTurn(2, java.time.LocalDate.of(2026, 12, 10), false))
+        assertThat(AssistantPrompts.documentTurn(2, java.time.LocalDate.of(2026, 12, 10),
+                AssistantPrompts.DocumentAsk.FIRST))
                 .contains("2 ảnh").contains("\"photos\"").doesNotContain("cùng một giấy tờ, theo thứ tự trang");
     }
 }

@@ -11,22 +11,26 @@ import java.util.Optional;
  * Who may download a stored photo or video at {@code /media/<storage_key>} ({@link MediaController}). Files are
  * written before their scan and kept after a post is hidden, so the folder itself is never public.
  * <p>
- * Where media is attached today (every foreign key to {@code media}):
+ * Where media is attached today (every link to {@code media}):
  * <ul>
- *   <li>{@code blog_media}: photos and the video of posts and questions (Write Post, Đặt câu hỏi and their edits);</li>
+ *   <li>{@code media.blog_id}: photos and the video of posts and questions (Write Post, Đặt câu hỏi and their
+ *       edits);</li>
  *   <li>{@code tag_requests.proof_media_id}: proof photos of identity-tag requests (identity documents);</li>
- *   <li>{@code review_media}: photos and the video of place reviews (Viết review, Cắm ghim and their edits) and of
+ *   <li>{@code media.review_id}: photos and the video of place reviews (Viết review, Cắm ghim and their edits) and of
  *       event reviews (feature/event);</li>
- *   <li>{@code events.cover_media_id}: cover photos Moderators upload for events.</li>
+ *   <li>{@code events.cover_media_id}: cover photos Moderators upload for events;</li>
+ *   <li>{@code guide_sections.media_id}, {@code guide_items.cover_media_id}: images of published guides.</li>
  * </ul>
+ * A file belongs to at most one post or review (V43, {@code ck_media_link}).
  * The rule:
  * <ol>
  *   <li><b>Anyone</b> (guests too) gets the file only when all of these hold: it is not deleted
- *       ({@code deleted_at IS NULL}), its scan passed ({@code scan_status = 'PASSED'}), and it is attached to at least
- *       one PUBLISHED post or question whose author is ACTIVE ({@link ActiveAuthors}), or to at least one PUBLISHED
- *       review of an ACTIVE author whose place is ACTIVE (what the Map shows to everyone: not a pending pin, a
+ *       ({@code deleted_at IS NULL}), its scan passed ({@code scan_status = 'PASSED'}), and it belongs to a
+ *       PUBLISHED post or question whose author is ACTIVE ({@link ActiveAuthors}), or to a PUBLISHED review of an
+ *       ACTIVE author whose place is ACTIVE (what the Map shows to everyone: not a pending pin, a
  *       removed, rejected or merged place, nor a review being scanned, hidden by reports or rejected) or whose event
- *       is not deleted, or it is the cover of an event that is not deleted. The answer may be cached for
+ *       is not deleted, or it is the cover of an event that is not deleted, or an image of a published guide. The
+ *       answer may be cached for
  *       {@link #PUBLIC_CACHE}, so a post or review hidden later stops being served within that time.</li>
  *   <li><b>Its owner</b> ({@code media.owner_id}, signed in, account ACTIVE) may always see their own file while it is
  *       not deleted, so the edit page and the author's view of a post that is being scanned, rejected or hidden keep
@@ -70,11 +74,11 @@ public class MediaAccess {
         Row row = jdbc.query("""
                 SELECT m.owner_id, m.mime_type,
                        m.scan_status = 'PASSED' AND (EXISTS (
-                           SELECT 1 FROM blog_media bm JOIN blogs b ON b.id = bm.blog_id
-                           WHERE bm.media_id = m.id AND b.status = 'PUBLISHED' AND %s)
+                           SELECT 1 FROM blogs b
+                           WHERE b.id = m.blog_id AND b.status = 'PUBLISHED' AND %s)
                          OR EXISTS (
-                           SELECT 1 FROM review_media rm JOIN reviews r ON r.id = rm.review_id
-                           WHERE rm.media_id = m.id AND r.status = 'PUBLISHED' AND %s
+                           SELECT 1 FROM reviews r
+                           WHERE r.id = m.review_id AND r.status = 'PUBLISHED' AND %s
                              AND (r.place_id IS NULL OR EXISTS (
                                  SELECT 1 FROM places p WHERE p.id = r.place_id AND p.status = 'ACTIVE'))
                              AND (r.event_id IS NULL OR EXISTS (
@@ -89,17 +93,16 @@ public class MediaAccess {
 
                        EXISTS (SELECT 1 FROM users o WHERE o.id = m.owner_id AND o.status = 'ACTIVE') AS owner_active,
                        m.scan_status = 'PASSED' AND (EXISTS (
-                           SELECT 1 FROM review_media pm JOIN reviews pr ON pr.id = pm.review_id
-                           JOIN places pp ON pp.id = pr.place_id
-                           WHERE pm.media_id = m.id AND pp.status = 'PENDING')
+                           SELECT 1 FROM reviews pr JOIN places pp ON pp.id = pr.place_id
+                           WHERE pr.id = m.review_id AND pp.status = 'PENDING')
                          OR EXISTS (
-                           SELECT 1 FROM review_media cm JOIN report_cases ck
-                             ON ck.target_type = 'REVIEW' AND ck.target_id = cm.review_id
-                           WHERE cm.media_id = m.id AND (ck.status = 'OPEN' OR ck.decision = 'REMOVE') AND ck.handler_role = 'MODERATOR')
+                           SELECT 1 FROM report_cases ck
+                           WHERE ck.target_type = 'REVIEW' AND ck.target_id = m.review_id
+                             AND (ck.status = 'OPEN' OR ck.decision = 'REMOVE') AND ck.handler_role = 'MODERATOR')
                          OR EXISTS (
-                           SELECT 1 FROM blog_media cb JOIN report_cases ck
-                             ON ck.target_type = 'BLOG' AND ck.target_id = cb.blog_id
-                           WHERE cb.media_id = m.id AND (ck.status = 'OPEN' OR ck.decision = 'REMOVE') AND ck.handler_role = 'MODERATOR')) AS staff_only
+                           SELECT 1 FROM report_cases ck
+                           WHERE ck.target_type = 'BLOG' AND ck.target_id = m.blog_id
+                             AND (ck.status = 'OPEN' OR ck.decision = 'REMOVE') AND ck.handler_role = 'MODERATOR')) AS staff_only
                 FROM media m WHERE m.storage_key = ? AND m.deleted_at IS NULL"""
                         .formatted(ActiveAuthors.of("b"), ActiveAuthors.of("r")),
                 (rs, i) -> new Row(rs.getLong("owner_id"), rs.getString("mime_type"), rs.getBoolean("shown"),

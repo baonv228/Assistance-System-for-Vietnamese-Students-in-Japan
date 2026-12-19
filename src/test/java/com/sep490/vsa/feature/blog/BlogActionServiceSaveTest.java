@@ -361,7 +361,7 @@ class BlogActionServiceSaveTest {
 
             Invocation call = onlyStatement();
             assertThat((String) call.getArgument(0))
-                    .contains("INSERT IGNORE INTO saved_blogs (blog_id, user_id, created_at)");
+                    .contains("INSERT IGNORE INTO interactions (blog_id, user_id, kind, created_at) VALUES (?, ?, 'SAVE', ?)");
             assertThat(Arrays.copyOfRange(call.getArguments(), 1, 4))
                     .containsExactly(POST_ID, MEMBER_ID, Timestamp.from(NOW));
         }
@@ -373,7 +373,7 @@ class BlogActionServiceSaveTest {
 
             Invocation call = onlyStatement();
             assertThat((String) call.getArgument(0))
-                    .contains("DELETE FROM saved_blogs WHERE blog_id = ? AND user_id = ?");
+                    .contains("DELETE FROM interactions WHERE blog_id = ? AND user_id = ? AND kind = 'SAVE'");
             assertThat(Arrays.copyOfRange(call.getArguments(), 1, 3)).containsExactly(POST_ID, MEMBER_ID);
         }
     }

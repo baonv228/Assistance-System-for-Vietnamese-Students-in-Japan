@@ -78,6 +78,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -1468,22 +1469,29 @@ class BlogWriteServicePostTest {
 
         @Test
         @SuppressWarnings("unchecked")
-        @DisplayName("UTC-222 Hàng hạn mức của ngày được tạo nếu chưa có rồi đọc với FOR UPDATE (khóa đến hết giao dịch)")
+        @DisplayName("UTC-222 Dòng DAY của ngày được khóa trước, rồi các bộ đếm POSTS, PINS, VIDEOS được tạo nếu chưa có và đọc với FOR UPDATE (khóa đến hết giao dịch)")
         void utc222_usageRowCreatedThenReadForUpdate() {
             JdbcTemplate jdbc = mock(JdbcTemplate.class);
             BlogWriteRepository real = new BlogWriteRepository(jdbc, mock(NamedParameterJdbcTemplate.class));
-            when(jdbc.queryForObject(contains("FOR UPDATE"), any(RowMapper.class), eq(MEMBER_ID),
-                    eq(Date.valueOf(TODAY)))).thenReturn(new Usage(2, 1, 0));
+            Date day = Date.valueOf(TODAY);
+            when(jdbc.query(contains("FOR UPDATE"), any(RowMapper.class), any(Object[].class)))
+                    .thenReturn(List.of(Map.entry("PINS", 1), Map.entry("POSTS", 2)));   // VIDEOS: no row yet
 
             Usage usage = real.lockUsage(MEMBER_ID, TODAY);
 
             assertThat(usage).isEqualTo(new Usage(2, 1, 0));
             InOrder order = inOrder(jdbc);
-            order.verify(jdbc).update(contains("INSERT INTO user_daily_usage (user_id, usage_date) VALUES (?, ?)"),
-                    eq(MEMBER_ID), eq(Date.valueOf(TODAY)));
-            order.verify(jdbc).queryForObject(
-                    eq("SELECT posts, pins, videos FROM user_daily_usage WHERE user_id = ? AND usage_date = ? FOR UPDATE"),
-                    any(RowMapper.class), eq(MEMBER_ID), eq(Date.valueOf(TODAY)));
+            order.verify(jdbc).update("""
+                    INSERT INTO usage_counters (usage_date, owner_key, user_id, counter) VALUES (?, ?, ?, 'DAY')
+                    ON DUPLICATE KEY UPDATE amount = amount""", day, MEMBER_ID, MEMBER_ID);
+            order.verify(jdbc).update("INSERT INTO usage_counters (usage_date, owner_key, user_id, counter) VALUES "
+                            + "(?, ?, ?, ?), (?, ?, ?, ?), (?, ?, ?, ?) ON DUPLICATE KEY UPDATE amount = amount",
+                    day, MEMBER_ID, MEMBER_ID, "PINS", day, MEMBER_ID, MEMBER_ID, "POSTS",
+                    day, MEMBER_ID, MEMBER_ID, "VIDEOS");
+            order.verify(jdbc).query(eq("SELECT counter, amount FROM usage_counters WHERE usage_date = ? AND owner_key = ? "
+                            + "AND counter IN (?, ?, ?) FOR UPDATE"), any(RowMapper.class),
+                    eq(day), eq(MEMBER_ID), eq("PINS"), eq("POSTS"), eq("VIDEOS"));
+            verifyNoMoreInteractions(jdbc);
         }
     }
 

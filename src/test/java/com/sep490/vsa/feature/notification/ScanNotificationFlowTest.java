@@ -98,8 +98,8 @@ class ScanNotificationFlowTest {
         owner = user("USER");
         other = user("USER");
         staff = user("MODERATOR");
-        postTopic = jdbc.queryForObject("SELECT id FROM blog_topics WHERE name = 'Kinh nghiệm'", Long.class);
-        qaTopic = jdbc.queryForObject("SELECT id FROM blog_topics WHERE name = 'Visa và cư trú'", Long.class);
+        postTopic = jdbc.queryForObject("SELECT id FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND name = 'Kinh nghiệm'", Long.class);
+        qaTopic = jdbc.queryForObject("SELECT id FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND name = 'Visa và cư trú'", Long.class);
     }
 
     // ---------------------------------------------------------------- posts and questions
@@ -164,7 +164,7 @@ class ScanNotificationFlowTest {
         long id = created(send(owner, multipart("/api/blogs").file(blogPart("post", "Đang chờ quét", postTopic))
                 .file(photo())));
         await().atMost(Duration.ofSeconds(15)).until(() -> jdbc.queryForObject("""
-                SELECT COUNT(*) FROM moderation_scans s JOIN blog_media bm ON bm.media_id = s.target_id
+                SELECT COUNT(*) FROM moderation_scans s JOIN media bm ON bm.id = s.target_id
                 WHERE s.target_type = 'MEDIA' AND bm.blog_id = ?""", Integer.class, id) > 0);
 
         assertThat(blogStatus(id)).isEqualTo("PROCESSING");
@@ -179,7 +179,7 @@ class ScanNotificationFlowTest {
         long id = created(send(owner, multipart("/api/blogs").file(blogPart("post", "Bài sẽ sửa", postTopic))
                 .file(photo())));
         awaitBlog(id, "PUBLISHED");
-        long kept = jdbc.queryForObject("SELECT media_id FROM blog_media WHERE blog_id = ?", Long.class, id);
+        long kept = jdbc.queryForObject("SELECT id FROM media WHERE blog_id = ?", Long.class, id);
 
         MockMultipartFile change = new MockMultipartFile("post", "", "application/json", ("{\"title\":\"Bài đã sửa\","
                 + "\"content\":\"Thêm một ảnh\",\"topicIds\":[" + postTopic + "],\"placeIds\":[],\"keepMediaIds\":["

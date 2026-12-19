@@ -102,21 +102,27 @@ abstract class AssistantTestSupport {
         return LocalDate.now(JAPAN);
     }
 
+    /** Today's two assistant counters of usage_counters (block K6), set to these numbers. */
     void setUsage(long userId, int questions, int documents) {
         jdbc.update("""
-                INSERT INTO assistant_daily_usage (user_id, usage_date, questions, documents) VALUES (?, ?, ?, ?)
-                ON DUPLICATE KEY UPDATE questions = VALUES(questions), documents = VALUES(documents)""",
-                userId, Date.valueOf(japanToday()), questions, documents);
+                INSERT INTO usage_counters (usage_date, owner_key, user_id, counter, amount)
+                VALUES (?, ?, ?, 'ASSISTANT_QUESTIONS', ?), (?, ?, ?, 'ASSISTANT_DOCUMENTS', ?)
+                ON DUPLICATE KEY UPDATE amount = VALUES(amount)""",
+                Date.valueOf(japanToday()), userId, userId, questions, Date.valueOf(japanToday()), userId, userId,
+                documents);
     }
 
     int questionsUsed(long userId) {
-        return jdbc.query("SELECT questions FROM assistant_daily_usage WHERE user_id = ? AND usage_date = ?",
-                (rs, i) -> rs.getInt(1), userId, Date.valueOf(japanToday())).stream().findFirst().orElse(0);
+        return used(userId, "ASSISTANT_QUESTIONS");
     }
 
     int documentsUsed(long userId) {
-        return jdbc.query("SELECT documents FROM assistant_daily_usage WHERE user_id = ? AND usage_date = ?",
-                (rs, i) -> rs.getInt(1), userId, Date.valueOf(japanToday())).stream().findFirst().orElse(0);
+        return used(userId, "ASSISTANT_DOCUMENTS");
+    }
+
+    private int used(long userId, String counter) {
+        return jdbc.query("SELECT amount FROM usage_counters WHERE usage_date = ? AND owner_key = ? AND counter = ?",
+                (rs, i) -> rs.getInt(1), Date.valueOf(japanToday()), userId, counter).stream().findFirst().orElse(0);
     }
 
     /** Runs with a setting changed, then puts its value back. */

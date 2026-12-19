@@ -1,12 +1,15 @@
 package com.sep490.vsa.feature.media;
 
 import com.sep490.vsa.common.security.AppUserPrincipal;
+import com.sep490.vsa.feature.blog.BlogWriteRepository;
+import com.sep490.vsa.feature.tag.TagTestSupport;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockHttpSession;
@@ -26,6 +29,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.web.context.HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.head;
@@ -53,6 +57,8 @@ class MediaAccessFlowTest {
     private JdbcTemplate jdbc;
     @Autowired
     private MediaStorage storage;
+    @Autowired
+    private BlogWriteRepository blogWrites;
 
     private final List<Long> users = new ArrayList<>();
     private final List<String> keys = new ArrayList<>();
@@ -68,9 +74,9 @@ class MediaAccessFlowTest {
     @AfterEach
     void cleanUp() {
         for (long id : users) {
-            jdbc.update("DELETE FROM tag_requests WHERE user_id = ?", id);
-            jdbc.update("DELETE FROM blogs WHERE author_id = ?", id);           // blog_media goes with them
-            jdbc.update("DELETE FROM reviews WHERE author_id = ?", id);         // review_media goes with them
+            TagTestSupport.deleteTagRows(jdbc, id);
+            jdbc.update("DELETE FROM blogs WHERE author_id = ?", id);           // media.blog_id set to NULL
+            jdbc.update("DELETE FROM reviews WHERE author_id = ?", id);         // media.review_id set to NULL
         }
         for (long id : users) {
             // Merged places first: they point at the place they were merged into
@@ -176,11 +182,24 @@ class MediaAccessFlowTest {
             assertNotFound(key, other);
             assertThat(fetch(key, owner).getHeader("Cache-Control")).as(status).isEqualTo(OWNER_ONLY);
         }
-        // Also published elsewhere (one file on two posts): public
-        String shared = file(owner, "PASSED", "jpg", "image/jpeg");
-        attach(blog(owner, "HIDDEN"), shared);
-        attach(blog(owner, "PUBLISHED"), shared);
-        assertThat(fetch(shared, null).getHeader("Cache-Control")).isEqualTo(PUBLIC);
+        // A file belongs to at most one post or review (V43): the file of a hidden post cannot also be put on a
+        // published post (the guarded attach refuses) nor on a published review (ck_media_link), so it stays hidden
+        String hiddenFile = file(owner, "PASSED", "jpg", "image/jpeg");
+        long hidden = blog(owner, "HIDDEN");
+        attach(hidden, hiddenFile);
+        long fileId = jdbc.queryForObject("SELECT id FROM media WHERE storage_key = ?", Long.class, hiddenFile);
+        long published = blog(owner, "PUBLISHED");
+        assertThatThrownBy(() -> blogWrites.linkMedia(published, fileId, 0))      // translated by @Repository
+                .isInstanceOf(DataAccessException.class).hasRootCauseInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("already attached");
+        long review = review(owner, place(other, "ACTIVE"), "PUBLISHED");
+        assertThatThrownBy(() -> jdbc.update("UPDATE media SET review_id = ? WHERE storage_key = ?", review, hiddenFile))
+                .isInstanceOf(DataAccessException.class).hasMessageContaining("ck_media_link");
+        assertThat(jdbc.queryForMap("SELECT blog_id, review_id FROM media WHERE id = ?", fileId))
+                .containsEntry("blog_id", hidden).containsEntry("review_id", null);
+        assertNotFound(hiddenFile, null);
+        assertNotFound(hiddenFile, other);
+        assertThat(fetch(hiddenFile, owner).getHeader("Cache-Control")).isEqualTo(OWNER_ONLY);
     }
 
     @Test
@@ -276,12 +295,13 @@ class MediaAccessFlowTest {
         // A proof photo of an identity-tag request (an identity document)
         String proof = file(owner, "PASSED", "jpg", "image/jpeg");
         long tagType = jdbc.queryForObject("SELECT id FROM tag_types WHERE name = 'Mentor'", Long.class);
-        long proofType = jdbc.queryForObject("SELECT MIN(id) FROM tag_proof_types WHERE tag_type_id = ?", Long.class,
-                tagType);
+        long proofType = TagTestSupport.firstProofTypeId(jdbc, tagType);
+        // an APPROVED row is a held tag (V38): reviewed and granted, here by the member itself
         jdbc.update("""
-                INSERT INTO tag_requests (user_id, tag_type_id, proof_type_id, proof_media_id, status, expires_at)
-                VALUES (?, ?, ?, (SELECT id FROM media WHERE storage_key = ?), 'APPROVED', ?)""",
-                owner, tagType, proofType, proof, Timestamp.from(Instant.now().plus(Duration.ofDays(14))));
+                INSERT INTO tag_requests (user_id, tag_type_id, proof_type_id, proof_media_id, status, expires_at,
+                                          reviewed_by, reviewed_at, granted_by)
+                VALUES (?, ?, ?, (SELECT id FROM media WHERE storage_key = ?), 'APPROVED', ?, ?, NOW(), ?)""",
+                owner, tagType, proofType, proof, Timestamp.from(Instant.now().plus(Duration.ofDays(14))), owner, owner);
         assertNotFound(proof, null);
         assertNotFound(proof, other);
         assertThat(fetch(proof, owner).getHeader("Cache-Control")).isEqualTo(OWNER_ONLY);
@@ -365,8 +385,7 @@ class MediaAccessFlowTest {
     }
 
     private void attach(long blogId, String key) {
-        jdbc.update("INSERT INTO blog_media (blog_id, media_id) SELECT ?, id FROM media WHERE storage_key = ?",
-                blogId, key);
+        jdbc.update("UPDATE media SET blog_id = ? WHERE storage_key = ?", blogId, key);
     }
 
     /** A place in this status; a MERGED one points at a new ACTIVE place (the schema requires it). */
@@ -388,8 +407,7 @@ class MediaAccessFlowTest {
     }
 
     private void attachToReview(long reviewId, String key) {
-        jdbc.update("INSERT INTO review_media (review_id, media_id) SELECT ?, id FROM media WHERE storage_key = ?",
-                reviewId, key);
+        jdbc.update("UPDATE media SET review_id = ? WHERE storage_key = ?", reviewId, key);
     }
 
     private long user(String status) {

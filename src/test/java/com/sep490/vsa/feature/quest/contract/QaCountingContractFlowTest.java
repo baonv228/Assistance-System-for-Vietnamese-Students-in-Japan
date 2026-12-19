@@ -132,7 +132,7 @@ class QaCountingContractFlowTest extends QaContractSupport {
         s.assertThat(count("SELECT COUNT(*) FROM user_daily_quests WHERE user_id = ? AND quest_date = ?", m,
                 day.toString())).isEqualTo(3);
         s.assertThat(changedCodes(qc)).containsExactly("PHRASE_OF_DAY");
-        s.assertThat(qc.path("coinsAwarded").asInt()).isEqualTo(10);
+        s.assertThat(qc.path("pointsAwarded").asInt()).isEqualTo(1);
         s.assertThat(requireQuest(today(m), "PHRASE_OF_DAY").path("completed").asBoolean()).isTrue();
         s.assertAll();
     }
@@ -147,7 +147,7 @@ class QaCountingContractFlowTest extends QaContractSupport {
         assertThat(hq.path("generated").asBoolean()).isFalse();
         assertThat(count("SELECT COUNT(*) FROM user_daily_quests WHERE user_id = ?", m)).isZero();
         assertThat(count("SELECT COUNT(*) FROM user_quest_days WHERE user_id = ?", m)).isZero();
-        assertThat(count("SELECT COUNT(*) FROM coin_transactions WHERE user_id = ?", m)).isZero();
+        assertThat(count("SELECT COUNT(*) FROM point_transactions WHERE user_id = ?", m)).isZero();
         assertThat(day).isEqualTo(japanToday());
     }
 
@@ -215,7 +215,7 @@ class QaCountingContractFlowTest extends QaContractSupport {
                 s.assertThat(card.path("learning").asBoolean()).as("mark of " + id + " saved").isTrue();
             }
         }
-        s.assertThat(count("SELECT COUNT(*) FROM phrase_answer_log WHERE user_id = ?", m))
+        s.assertThat(count("SELECT COUNT(answered_at) FROM interactions WHERE user_id = ? AND kind = 'CARD'", m))
                 .as("every successful answer logged").isEqualTo(5);
         s.assertAll();
     }
@@ -376,11 +376,14 @@ class QaCountingContractFlowTest extends QaContractSupport {
         SoftAssertions s = new SoftAssertions();
         s.assertThat(requireQuest(morning, "PHRASE_OF_DAY").path("phrase").path("id").asLong()).isEqualTo(p);
         s.assertThat(ok(getAs(m, "/api/me/home")).path("phrase").path("id").asLong()).isEqualTo(p);
+        // The editor adds 3 phrases and deletes the phrase of the day during the day (test clock)
+        List<Long> added = new ArrayList<>();
         for (int i = 0; i < 3; i++) {
-            phrase("konbini", "PHRASE");
+            added.add(phrase("konbini", "PHRASE"));
         }
+        addedNow(added);
         s.assertThat(homePhraseId()).as("after adding phrases").isEqualTo(p);
-        jdbc.update("UPDATE phrases SET deleted_at = ? WHERE id = ?", Timestamp.from(Instant.now()), p);
+        deletedNow(p);
         s.assertThat(homePhraseId()).as("after deleting the phrase of the day").isEqualTo(p);
         s.assertThat(ok(getAs(m, "/api/me/home")).path("phrase").path("id").asLong()).isEqualTo(p);
         s.assertThat(requireQuest(today(m), "PHRASE_OF_DAY").path("phrase").path("id").asLong()).isEqualTo(p);

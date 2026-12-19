@@ -9,9 +9,10 @@ import java.util.Map;
 
 /**
  * "Đánh giá từ cộng đồng" (user decision 09/12/2026, V31): Members give 1–5 stars to a post, comment, answer or reply
- * of someone else ({@code blog_ratings}, {@code comment_ratings}), and pages show the average as what the members think
- * of it: an opinion of the community, never a check of the information by Senpai ơi. Questions are not rated (RT-05);
- * their answers, comments and replies are. The rules, written once for every page and the mobile app:
+ * of someone else (RATING rows of {@code interactions} since V42, the stars in {@code value}), and pages show the
+ * average as what the members think of it: an opinion of the community, never a check of the information by Senpai
+ * ơi. Questions are not rated (RT-05); their answers, comments and replies are. The rules, written once for every
+ * page and the mobile app:
  * <ul>
  *   <li>Only ratings of ACTIVE accounts count ({@link #ACTIVE_RATER}); the average is never stored.</li>
  *   <li>The average (one decimal) shows only from {@code rating_min_count} ratings (Admin setting, default 3, kept
@@ -144,6 +145,41 @@ public final class Ratings {
         return new Rating(average, count, level(average), shown ? 0 : Math.max(0, minCount - count), mine, bars);
     }
 
+    /**
+     * "Lọc theo số sao" (user request 17/12/2026): the whole number of stars an average counts as, read from the
+     * average as the pages show it (one decimal) and rounded half up, so 4.5 counts as 5 stars and 4.4 as 4 (one star
+     * = averages from n − 0.5 to just under n + 0.5). Null when there is no average to show, or it is not one of 1–5.
+     * The same rule in the pages: {@code static/assets/js/lib/star-filter.js}.
+     */
+    public static Integer roundedStars(Double average) {
+        if (average == null || average.isNaN() || average < 1 || average > 5) {
+            return null;
+        }
+        long tenths = Math.round(average * 10);
+        return (int) Math.floorDiv(tenths + 5, 10);
+    }
+
+    /**
+     * The stars an item counts as in the filter, from its ratings of active accounts: null until its average shows
+     * ({@code count >= minCount}, as in {@link #of}), so the filter never tells what the page hides (RT-04).
+     */
+    public static Integer roundedStars(int count, long sum, int minCount) {
+        return roundedStars(of(count, sum, minCount, null, null).average());
+    }
+
+    /**
+     * SQL of {@link #roundedStars(int, long, int)} for the {@code blogs} row {@code b}: the stars the post counts as,
+     * or NULL while it has fewer than {@code :ratingMin} ratings of active accounts. Whole-number arithmetic only, so
+     * MySQL rounds exactly as Java: tenths = round(10 × sum / count) = (20 × sum + count) DIV (2 × count), then stars
+     * = (tenths + 5) DIV 10 (never AVG or ROUND, whose decimals could carry 44.99995 over to 45). SUM is cast to a
+     * whole number so both DIVs stay integer divisions whatever MySQL's DECIMAL rules are.
+     */
+    public static String blogStarsSql() {
+        return "(SELECT CASE WHEN COUNT(*) >= :ratingMin AND COUNT(*) > 0 THEN ((20 * CAST(SUM(r.value) AS SIGNED) "
+                + "+ COUNT(*)) DIV (2 * COUNT(*)) + 5) DIV 10 END FROM interactions r WHERE r.blog_id = b.id "
+                + "AND r.kind = 'RATING' AND " + ACTIVE_RATER + ")";
+    }
+
     /** No rating yet. */
     public static Rating none(int minCount) {
         return of(0, 0, minCount, null, null);
@@ -161,8 +197,8 @@ public final class Ratings {
      * then the newest. Unrated posts sit at {@link #PRIOR_STARS}, above posts rated lower.
      */
     public static String blogOrder() {
-        String rated = "FROM blog_ratings r WHERE r.blog_id = b.id AND " + ACTIVE_RATER;
-        return "(SELECT (COALESCE(SUM(r.stars), 0) + " + PRIOR_COUNT * PRIOR_STARS + ") / (COUNT(*) + " + PRIOR_COUNT
+        String rated = "FROM interactions r WHERE r.blog_id = b.id AND r.kind = 'RATING' AND " + ACTIVE_RATER;
+        return "(SELECT (COALESCE(SUM(r.value), 0) + " + PRIOR_COUNT * PRIOR_STARS + ") / (COUNT(*) + " + PRIOR_COUNT
                 + ") " + rated + ") DESC, (SELECT COUNT(*) " + rated + ") DESC, b.created_at DESC, b.id DESC";
     }
 }

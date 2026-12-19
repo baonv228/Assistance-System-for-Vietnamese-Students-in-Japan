@@ -150,6 +150,18 @@ class FaqFlowTest {
         mvc.perform(csrf(put("/api/moderator/faqs/"+id+"/visibility"),moderator).contentType(MediaType.APPLICATION_JSON).content("{\"published\":true}"))
                 .andExpect(status().isOk());
         mvc.perform(get("/api/faqs/"+id)).andExpect(status().isOk());
+        // a topic code in another case finds its topic, as the old foreign key did, and answers the catalogue's code
+        String key=word();
+        var lower=mvc.perform(csrf(post("/api/moderator/faqs"),moderator).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(new Write("Viết thường "+key,"Helpful answer","living",true,List.of(),null,null))))
+                .andExpect(status().isCreated()).andReturn().getResponse();
+        long lowerId=json.readTree(lower.getContentAsByteArray()).get("data").get("id").asLong();
+        mvc.perform(get("/api/faqs/"+lowerId)).andExpect(jsonPath("$.data.topicCode").value("LIVING"));
+        mvc.perform(get("/api/faqs").param("q",key).param("topic","living"))
+                .andExpect(jsonPath("$.data.total").value(1)).andExpect(jsonPath("$.data.items[0].id").value((int)lowerId));
+        mvc.perform(csrf(post("/api/moderator/faqs"),moderator).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(new Write("Không chủ đề "+key,"Helpful answer","NO_SUCH",true,List.of(),null,null))))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value("Chủ đề không hợp lệ."));
     }
 
     @Test void bestAnswersBecomeSuggestionsAndCanCreateOrEnrichFaqExactlyOnce() throws Exception {
@@ -214,5 +226,79 @@ class FaqFlowTest {
         mvc.perform(get("/api/faqs/"+faq.id())).andExpect(jsonPath("$.data.resources.length()").value(1));
         jdbc.update("UPDATE guide_items SET published=FALSE WHERE id=?",guide);
         mvc.perform(get("/api/faqs/"+faq.id())).andExpect(jsonPath("$.data.resources.length()").value(0));
+    }
+
+    // ---------------------------------------------------------------- V38: faq_sources with a status, links as JSON
+
+    /** The faq_sources rows of a suggestion: "status/faq_id/content/processed_by". */
+    private List<String> sourceRows(long[] source) {
+        return jdbc.queryForList("SELECT CONCAT_WS('/',status,COALESCE(faq_id,'-'),COALESCE(content,'-'),processed_by) FROM faq_sources WHERE question_id=? AND answer_id=?",
+                String.class,source[0],source[1]);
+    }
+
+    @Test void skippingTwiceKeepsOneSkippedRowAndASkippedSuggestionCanStillBeUsed() throws Exception {
+        var first=session("MODERATOR");var second=session("MODERATOR");var member=session("USER");String key=word();
+        long[] used=source(principal(member).id(),"Used "+key),skipped=source(principal(member).id(),"Skipped "+key);
+        long mod1=principal(first).id(),mod2=principal(second).id();
+        service.skip(new Source(skipped[0],skipped[1]),principal(first));
+        assertThat(sourceRows(skipped)).containsExactly("SKIPPED/-/-/"+mod1);
+        // skipping again (another Moderator): one row, the last Moderator kept
+        mvc.perform(csrf(post("/api/moderator/faqs/suggestions/skip"),second).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(new Source(skipped[0],skipped[1])))).andExpect(status().isOk());
+        assertThat(sourceRows(skipped)).containsExactly("SKIPPED/-/-/"+mod2);
+        // a skipped suggestion is in neither list
+        assertThat(service.suggestions(key,false,0,20).items()).extracting(Suggestion::questionId).containsExactly(used[0]);
+        assertThat(service.suggestions(key,true,0,20).items()).isEmpty();
+
+        // An entry from the first suggestion, then the skipped one added to it: its row becomes USED with the text
+        var entry=service.save(null,new Write("FAQ "+key,"","LIVING",true,List.of(),used[0],used[1]),principal(first));
+        jdbc.update("UPDATE comments SET content='Second best answer' WHERE id=?",skipped[1]);
+        var enriched=service.save(entry.id(),new Write("FAQ "+key,"","LIVING",true,List.of(),skipped[0],skipped[1]),principal(second));
+        assertThat(sourceRows(skipped)).containsExactly("USED/"+entry.id()+"/Second best answer/"+mod2);
+        // the answer added last is listed last; answers[].id is the faq_sources id
+        assertThat(enriched.answers()).extracting(Answer::content).containsExactly("Best answer","Second best answer");
+        assertThat(enriched.answers()).extracting(Answer::id).containsExactlyElementsOf(jdbc.queryForList(
+                "SELECT id FROM faq_sources WHERE faq_id=? AND status='USED' ORDER BY id",Long.class,entry.id()));
+        assertThat(service.suggestions(key,true,0,20).items()).extracting(Suggestion::faqId).containsOnly(entry.id()).hasSize(2);
+        // the search reads the copied answers too
+        mvc.perform(get("/api/faqs").param("q","Second best answer").param("size","50"))
+                .andExpect(jsonPath("$.data.items[?(@.id=="+entry.id()+")]").exists());
+
+        // A used suggestion can be neither used again nor skipped
+        assertThatThrownBy(()->service.save(null,new Write("Again "+key,"","LIVING",true,List.of(),skipped[0],skipped[1]),principal(first)))
+                .hasMessage("Đề xuất này đã được xử lý.");
+        assertThatThrownBy(()->service.skip(new Source(used[0],used[1]),principal(first))).hasMessage("Đề xuất đã được xử lý.");
+        assertThat(sourceRows(used)).containsExactly("USED/"+entry.id()+"/Best answer/"+mod1);
+    }
+
+    @Test void linksAreKeptInOrderAndOnlyAnEditWithoutASourceReplacesThem() throws Exception {
+        var moderator=session("MODERATOR");var member=session("USER");String key=word();
+        jdbc.update("INSERT INTO guide_items(stage_code,title,published,created_by) VALUES ('PRE',?,TRUE,?)",key,principal(moderator).id());
+        long guide=jdbc.queryForObject("SELECT id FROM guide_items WHERE title=?",Long.class,key);
+        long[] question=source(principal(member).id(),"Linked "+key),extra=source(principal(member).id(),"Extra "+key);
+        // what the page sends beside the kind is dropped as before: a url of a GUIDE, a target of an EXTERNAL link
+        var links=List.of(new Resource("EXTERNAL",99L,"https://www.moj.go.jp/isa/","  Cục \"xuất\" nhập cảnh 日本 "),
+                new Resource("GUIDE",guide,"https://ignored.example/","Cẩm nang"),new Resource("QUESTION",question[0],null,"Câu hỏi"));
+        var entry=service.save(null,new Write("Links "+key,"Answer","LIVING",true,links,null,null),principal(moderator));
+        assertThat(json.readTree(jdbc.queryForObject("SELECT resources FROM faq_entries WHERE id=?",String.class,entry.id())))
+                .isEqualTo(json.readTree("[{\"kind\":\"EXTERNAL\",\"targetId\":null,\"url\":\"https://www.moj.go.jp/isa/\",\"label\":\"Cục \\\"xuất\\\" nhập cảnh 日本\"},"
+                        +"{\"kind\":\"GUIDE\",\"targetId\":"+guide+",\"url\":null,\"label\":\"Cẩm nang\"},"
+                        +"{\"kind\":\"QUESTION\",\"targetId\":"+question[0]+",\"url\":null,\"label\":\"Câu hỏi\"}]"));
+        mvc.perform(get("/api/faqs/"+entry.id())).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.resources[*].kind").value(org.hamcrest.Matchers.contains("EXTERNAL","GUIDE","QUESTION")))
+                .andExpect(jsonPath("$.data.resources[0].label").value("Cục \"xuất\" nhập cảnh 日本"))
+                .andExpect(jsonPath("$.data.resources[0].targetId").doesNotExist())
+                .andExpect(jsonPath("$.data.resources[1].targetId").value(guide))
+                .andExpect(jsonPath("$.data.resources[1].url").doesNotExist());
+
+        // An edit that adds a source keeps the links and appends the answer
+        var kept=service.save(entry.id(),new Write("Links "+key,"Answer","LIVING",true,List.of(),extra[0],extra[1]),principal(moderator));
+        assertThat(kept.resources()).extracting(Resource::kind).containsExactly("EXTERNAL","GUIDE","QUESTION");
+        assertThat(kept.answers()).extracting(Answer::questionId).containsExactly(extra[0]);
+        // An edit without a source replaces them (here: none left)
+        var replaced=service.save(entry.id(),new Write("Links "+key,"Answer","LIVING",true,List.of(),null,null),principal(moderator));
+        assertThat(replaced.resources()).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT JSON_LENGTH(resources) FROM faq_entries WHERE id=?",Integer.class,entry.id())).isZero();
+        assertThat(replaced.answers()).hasSize(1);
     }
 }

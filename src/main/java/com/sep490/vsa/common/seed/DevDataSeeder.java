@@ -31,6 +31,20 @@ public class DevDataSeeder implements CommandLineRunner {
 
     private static final Logger log = LoggerFactory.getLogger(DevDataSeeder.class);
     private static final String PASSWORD = "123456";
+    /**
+     * A sample account accepted the Terms, Privacy Policy and Community Rules in force (users.consents, block K3: one
+     * {documentId, acceptedAt} item per document type, UTC). Stays NULL when no document is in force: an empty list
+     * would break the column's CHECK (ck_users_consents). Parameter: the user id. Public for the block's migration test
+     * (db/K3AccountsMigrationFlowTest), which runs it on a schema of its own.
+     */
+    public static final String SAMPLE_CONSENTS_SQL = """
+            UPDATE users SET consents = (
+                SELECT JSON_ARRAYAGG(JSON_OBJECT('documentId', d.id,
+                                                 'acceptedAt', DATE_FORMAT(UTC_TIMESTAMP(), '%Y-%m-%dT%H:%i:%sZ')))
+                FROM legal_documents d
+                WHERE d.effective_at = (SELECT MAX(x.effective_at) FROM legal_documents x
+                                        WHERE x.doc_type = d.doc_type AND x.effective_at <= NOW()))
+            WHERE id = ?""";
 
     private record Account(String email, String name, String role, int points, String stage, boolean inNippori,
                            int createdDaysAgo, List<String> tags) {
@@ -70,15 +84,23 @@ public class DevDataSeeder implements CommandLineRunner {
             log.warn("Created {} local test accounts (password {}). Do not use the 'local' profile on a server.",
                     created, PASSWORD);
         }
+        // dev/sample-data.sql and the polite clean-up name the topic lists of V41; tests that start the app on a
+        // database migrated only to an earlier version (the Work tests at V31 / V32) keep their accounts and skip them
+        boolean catalog = hasCatalog(jdbc);
+        if (!catalog) {
+            log.warn("Sample content skipped: this database predates V41 (no catalog_items)");
+        }
         Long places = jdbc.queryForObject("SELECT COUNT(*) FROM places", Long.class);
-        if (places != null && places == 0) {
+        if (catalog && places != null && places == 0) {
             ResourceDatabasePopulator populator = new ResourceDatabasePopulator(new ClassPathResource("dev/sample-data.sql"));
             populator.setSqlScriptEncoding("UTF-8");
             populator.execute(dataSource);
             log.info("Loaded sample content from dev/sample-data.sql");
         }
         upgradeSamplePlaces();
-        dropPoliteTopic();
+        if (catalog) {
+            dropPoliteTopic();
+        }
         restoreGuideSeedImages();
     }
 
@@ -110,10 +132,19 @@ public class DevDataSeeder implements CommandLineRunner {
      * databases that loaded it before lose it too. Its phrases stay and are still found by place category.
      */
     private void dropPoliteTopic() {
-        jdbc.update("DELETE FROM phrase_topic_links WHERE topic_id = 'polite'");
-        if (jdbc.update("DELETE FROM learning_topics WHERE id = 'polite'") > 0) {
+        jdbc.update("""
+                DELETE l FROM content_links l JOIN catalog_items t ON t.id = l.topic_id
+                WHERE t.scope = 'LEARNING_TOPIC' AND t.code = 'polite'""");
+        if (jdbc.update("DELETE FROM catalog_items WHERE scope = 'LEARNING_TOPIC' AND code = 'polite'") > 0) {
             log.info("Removed the sample learning topic 'polite'");
         }
+    }
+
+    /** Whether the database has the topic lists of V41 ({@code catalog_items}), which the sample content needs. */
+    static boolean hasCatalog(JdbcTemplate jdbc) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT COUNT(*) > 0 FROM information_schema.tables
+                WHERE table_schema = DATABASE() AND table_name = 'catalog_items'""", Boolean.class));
     }
 
     /**
@@ -158,15 +189,14 @@ public class DevDataSeeder implements CommandLineRunner {
                 a.points(), a.createdDaysAgo());
         Long userId = jdbc.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, a.email());
         // Accepted the current Terms, Privacy Policy and Community Rules
-        jdbc.update("""
-                INSERT INTO user_consents (user_id, document_id)
-                SELECT ?, d.id FROM legal_documents d
-                WHERE d.effective_at = (SELECT MAX(x.effective_at) FROM legal_documents x
-                                        WHERE x.doc_type = d.doc_type AND x.effective_at <= NOW())""", userId);
+        jdbc.update(SAMPLE_CONSENTS_SQL, userId);
+        // Sample identity tags: a held tag is an APPROVED request row without proof, granted by the account itself
         for (String tag : a.tags()) {
             jdbc.update("""
-                    INSERT INTO user_tags (user_id, tag_type_id, granted_by)
-                    SELECT ?, t.id, ? FROM tag_types t WHERE t.name = ?""", userId, userId, tag);
+                    INSERT INTO tag_requests (user_id, tag_type_id, status, submitted_at, expires_at, reviewed_by,
+                                              reviewed_at, granted_by)
+                    SELECT ?, t.id, 'APPROVED', NOW(), NOW(), ?, NOW(), ? FROM tag_types t WHERE t.name = ?""",
+                    userId, userId, userId, tag);
         }
         return true;
     }

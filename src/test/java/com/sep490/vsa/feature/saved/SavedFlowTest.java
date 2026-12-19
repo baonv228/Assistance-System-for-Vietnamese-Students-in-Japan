@@ -78,7 +78,7 @@ class SavedFlowTest {
         word = "sv" + UUID.randomUUID().toString().replace("-", "").substring(0, 10);
         member = user("USER");
         author = user("USER");
-        topic = jdbc.queryForObject("SELECT id FROM blog_topics WHERE name = 'Visa và cư trú'", Long.class);
+        topic = jdbc.queryForObject("SELECT id FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND name = 'Visa và cư trú'", Long.class);
     }
 
     @Test
@@ -110,7 +110,7 @@ class SavedFlowTest {
         save("blogs", older);
         save("blogs", newer);
         save("questions", question);
-        // saved_blogs.created_at has whole seconds: make the order explicit
+        // the SAVE rows' created_at has whole seconds: make the order explicit
         savedAt(older, Duration.ofMinutes(5));
         savedAt(newer, Duration.ofMinutes(1));
 
@@ -232,12 +232,12 @@ class SavedFlowTest {
     }
 
     private void savePlace(long placeId, Duration ago) {
-        jdbc.update("INSERT INTO saved_places (user_id, place_id, saved_at) VALUES (?, ?, ?)",
+        jdbc.update("INSERT INTO interactions (user_id, place_id, kind, created_at) VALUES (?, ?, 'SAVE', ?)",
                 member, placeId, Timestamp.from(Instant.now().minus(ago)));
     }
 
     private void savedAt(long blogId, Duration ago) {
-        jdbc.update("UPDATE saved_blogs SET created_at = ? WHERE blog_id = ? AND user_id = ?",
+        jdbc.update("UPDATE interactions SET created_at = ? WHERE blog_id = ? AND user_id = ? AND kind = 'SAVE'",
                 Timestamp.from(Instant.now().minus(ago)), blogId, member);
     }
 

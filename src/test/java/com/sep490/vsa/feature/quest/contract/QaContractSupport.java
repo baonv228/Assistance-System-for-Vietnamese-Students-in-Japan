@@ -50,20 +50,25 @@ abstract class QaContractSupport extends QuestTestSupport {
     static final Duration GAP = Duration.ofSeconds(2);
 
     // "interests" and "reason" were added on 21/11/2026 (QUEST_INTERESTS.md): additive, the app reads both if present;
-    // "phrases" on 30/11/2026 (QUEST_DAILY_DECK.md), always present, empty for a quest without entries of its own
+    // "phrases" on 30/11/2026 (QUEST_DAILY_DECK.md), always present, empty for a quest without entries of its own;
+    // block K2 (V36) pays rank points instead of xu: the xu keys stay with 0, "points" / "questPoints" / "bonusPoints" /
+    // "pointsAwarded" / "milestonePoints" were added at the end of their objects
     static final String[] TODAY_KEYS = {"date", "resetAt", "quests", "bonus", "streak", "recentDays", "coinsToday",
-            "dailyCap", "wallet", "interests"};
+            "dailyCap", "wallet", "interests", "questPoints"};
     static final String[] QUEST_KEYS = {"id", "code", "title", "description", "target", "progress", "coins",
-            "completed", "completedAt", "action", "phrase", "reason", "phrases"};
+            "completed", "completedAt", "action", "phrase", "reason", "phrases", "points"};
     static final String[] QUEST_PHRASE_KEYS = {"id", "japanese", "romaji", "meaningVi", "done"};
     static final String[] ACTION_KEYS = {"type", "by", "group", "groupName", "kind", "status"};
     static final String[] WALLET_KEYS = {"coins", "rate", "monthCap", "exchangedThisMonth", "exchangeableNow",
             "monthResetAt", "points", "rankName"};
     static final String[] CHANGE_KEYS = {"changed", "justCompleted", "bonusJustCompleted", "bonusCoins", "streak",
-            "streakMilestone", "coinsAwarded", "coinsToday", "dailyCap", "wallet"};
+            "streakMilestone", "coinsAwarded", "coinsToday", "dailyCap", "wallet", "bonusPoints", "pointsAwarded",
+            "questPoints"};
     static final String[] HOME_QUEST_KEYS = {"generated", "done", "total", "bonusDone", "streak", "todayDone",
-            "coinsToday", "dailyCap", "coins", "exchangeableNow"};
-    static final String[] COIN_LINE_KEYS = {"id", "delta", "reason", "reasonLabel", "title", "link", "createdAt"};
+            "coinsToday", "dailyCap", "coins", "exchangeableNow", "questPoints"};
+    static final String[] QUEST_POINTS_KEYS = {"thisMonth", "monthCap", "monthLeft", "monthResetAt"};
+    /** A line of "Lịch sử điểm" (GET /api/me/points items). */
+    static final String[] POINT_LINE_KEYS = {"id", "delta", "reason", "reasonLabel", "title", "link", "createdAt"};
 
     /** The rotating quests offered before 23/11/2026, when TOPIC stopped being offered. */
     static final List<String> ROTATING_WITH_TOPIC = List.of("LEARN_NEW", "REVIEW_LEARNING", "TOPIC", "PHRASE_OF_DAY");
@@ -176,23 +181,32 @@ abstract class QaContractSupport extends QuestTestSupport {
 
     // ---------------------------------------------------------------- SQL set-up
 
-    /** Gives xu as a DEV_ADJUST line (no ref) and moves users.coins with it. */
-    protected void seedCoins(long userId, int coins) {
+    /**
+     * Points bought with xu earlier this Japan month, before K2 (a COIN_EXCHANGE line, ref COIN as "Đổi" wrote it):
+     * they count toward the monthly cap of quest points. Moves users.points with it.
+     */
+    protected void seedExchangedPoints(long userId, int points) {
         jdbc.update("""
-                INSERT INTO coin_transactions (user_id, delta, reason, title, created_at)
-                VALUES (?, ?, 'DEV_ADJUST', 'Điều chỉnh khi thử', ?)""", userId, coins,
-                Timestamp.from(clock.instant().minusSeconds(30)));
-        jdbc.update("UPDATE users SET coins = coins + ? WHERE id = ?", coins, userId);
+                INSERT INTO point_transactions (user_id, delta, reason, ref_type, ref_id, created_at)
+                VALUES (?, ?, 'COIN_EXCHANGE', 'COIN', ?, ?)""", userId, points,
+                ThreadLocalRandom.current().nextLong(1, 1L << 40), Timestamp.from(clock.instant().minusSeconds(30)));
+        jdbc.update("UPDATE users SET points = points + ? WHERE id = ?", points, userId);
     }
 
-    /** Xu of quests already received today (reason DAILY_QUEST, quest_date today, a ref that matches no quest). */
-    protected void seedQuestCoinsToday(long userId, int coins) {
+    /** Quest points already received this Japan month (reason QUEST_DONE, a ref that matches no quest). */
+    protected void seedQuestPointsThisMonth(long userId, int points) {
         jdbc.update("""
-                INSERT INTO coin_transactions (user_id, delta, reason, title, ref_type, ref_id, quest_date, created_at)
-                VALUES (?, ?, 'DAILY_QUEST', 'QA: xu nhiệm vụ trước đó', 'QUEST', ?, ?, ?)""", userId, coins,
-                -ThreadLocalRandom.current().nextLong(1, 1L << 40), japanToday().toString(),
-                Timestamp.from(clock.instant().minusSeconds(30)));
-        jdbc.update("UPDATE users SET coins = coins + ? WHERE id = ?", coins, userId);
+                INSERT INTO point_transactions (user_id, delta, reason, ref_type, ref_id, created_at)
+                VALUES (?, ?, 'QUEST_DONE', 'QUEST', ?, ?)""", userId, points,
+                -ThreadLocalRandom.current().nextLong(1, 1L << 40), Timestamp.from(clock.instant().minusSeconds(30)));
+        jdbc.update("UPDATE users SET points = points + ? WHERE id = ?", points, userId);
+    }
+
+    /** Rank points the quests paid the Member (QUEST_DONE, QUEST_DAY_DONE, QUEST_STREAK lines). */
+    protected int questPoints(long userId) {
+        return count("""
+                SELECT COALESCE(SUM(delta), 0) FROM point_transactions
+                WHERE user_id = ? AND reason IN ('QUEST_DONE', 'QUEST_DAY_DONE', 'QUEST_STREAK')""", userId);
     }
 
     /** A done Japan day of the past with the streak reached that day. */
@@ -202,24 +216,18 @@ abstract class QaContractSupport extends QuestTestSupport {
     }
 
     /**
-     * A LEARN_NEW quest of an earlier day that counted these entries (section 4: user_quest_items tells whether an
-     * entry was ever counted for LEARN_NEW).
+     * A LEARN_NEW quest of an earlier day that counted these entries (section 4: the quest's
+     * {@code counted_phrase_ids} tells whether an entry was ever counted for LEARN_NEW).
      */
     protected void seedLearnNewHistory(long userId, LocalDate day, List<Long> phraseIds) {
         int n = phraseIds.size();
         Timestamp at = Timestamp.from(day.atTime(10, 0).atZone(JAPAN).toInstant());
+        String counted = phraseIds.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(",", "[", "]"));
         jdbc.update("""
-                INSERT INTO user_daily_quests (user_id, quest_date, code, sort_order, title, target, progress, coins,
-                                               completed_at)
-                VALUES (?, ?, 'LEARN_NEW', 1, ?, ?, ?, 10, ?)""", userId, day.toString(), "Thuộc " + n + " mục mới",
-                n, n, at);
-        Long questId = jdbc.queryForObject(
-                "SELECT id FROM user_daily_quests WHERE user_id = ? AND quest_date = ? AND code = 'LEARN_NEW'",
-                Long.class, userId, day.toString());
-        for (long p : phraseIds) {
-            jdbc.update("INSERT INTO user_quest_items (user_daily_quest_id, phrase_id, counted_at) VALUES (?, ?, ?)",
-                    questId, p, at);
-        }
+                INSERT INTO user_daily_quests (user_id, quest_date, code, sort_order, title, target, progress, points,
+                                               counted_phrase_ids, completed_at)
+                VALUES (?, ?, 'LEARN_NEW', 1, ?, ?, ?, 1, CAST(? AS JSON), ?)""", userId, day.toString(),
+                "Thuộc " + n + " mục mới", n, n, counted, at);
     }
 
     protected int count(String sql, Object... args) {
@@ -261,6 +269,7 @@ abstract class QaContractSupport extends QuestTestSupport {
         return ok(listenRaw(userId, phraseId));
     }
 
+    /** The old "Đổi" (POST /api/me/coins/exchange), removed in K2: it answers 404 to every signed-in role. */
     protected ResultActions exchangeRaw(long userId, String pointsJson) throws Exception {
         return postAs(userId, "/api/me/coins/exchange", "{\"points\":" + pointsJson + "}");
     }
@@ -446,6 +455,9 @@ abstract class QaContractSupport extends QuestTestSupport {
         for (String f : new String[]{"coins", "rate", "monthCap", "exchangedThisMonth", "exchangeableNow", "points"}) {
             isInt(s, path + "." + f, w.get(f));
         }
+        for (String f : new String[]{"coins", "rate", "monthCap", "exchangedThisMonth", "exchangeableNow"}) {
+            s.assertThat(w.path(f).asInt()).as(path + "." + f + " is 0 since K2").isZero();
+        }
         isInstant(s, path + ".monthResetAt", w.get("monthResetAt"));
         isText(s, path + ".rankName", w.get("rankName"));
     }
@@ -471,29 +483,52 @@ abstract class QaContractSupport extends QuestTestSupport {
         i = 0;
         for (JsonNode n : c.path("justCompleted")) {
             String p = path + ".justCompleted[" + i++ + "]";
-            exactKeys(s, p, n, "id", "code", "title", "coins");
+            exactKeys(s, p, n, "id", "code", "title", "coins", "points");
             isInt(s, p + ".id", n.get("id"));
             isText(s, p + ".code", n.get("code"));
             isText(s, p + ".title", n.get("title"));
             isInt(s, p + ".coins", n.get("coins"));
+            isInt(s, p + ".points", n.get("points"));
+            s.assertThat(n.path("coins").asInt()).as(p + ".coins is 0 since K2").isZero();
         }
         isBool(s, path + ".bonusJustCompleted", c.get("bonusJustCompleted"));
         isInt(s, path + ".bonusCoins", c.get("bonusCoins"));
+        isInt(s, path + ".bonusPoints", c.get("bonusPoints"));
+        isInt(s, path + ".pointsAwarded", c.get("pointsAwarded"));
         exactKeys(s, path + ".streak", c.get("streak"), "current", "todayDone");
         isInt(s, path + ".streak.current", c.path("streak").get("current"));
         isBool(s, path + ".streak.todayDone", c.path("streak").get("todayDone"));
         JsonNode m = c.get("streakMilestone");
         if (m == null || !m.isNull()) {
-            exactKeys(s, path + ".streakMilestone", m, "days", "coins");
+            exactKeys(s, path + ".streakMilestone", m, "days", "coins", "points");
             if (m != null) {
                 isInt(s, path + ".streakMilestone.days", m.get("days"));
                 isInt(s, path + ".streakMilestone.coins", m.get("coins"));
+                isInt(s, path + ".streakMilestone.points", m.get("points"));
             }
         }
         isInt(s, path + ".coinsAwarded", c.get("coinsAwarded"));
         isInt(s, path + ".coinsToday", c.get("coinsToday"));
         isInt(s, path + ".dailyCap", c.get("dailyCap"));
+        for (String zero : new String[]{"bonusCoins", "coinsAwarded", "coinsToday", "dailyCap"}) {
+            s.assertThat(c.path(zero).asInt()).as(path + "." + zero + " is 0 since K2").isZero();
+        }
         walletShape(s, path + ".wallet", c.get("wallet"));
+        questPointsShape(s, path + ".questPoints", c.get("questPoints"));
+    }
+
+    /** Shape of "questPoints" (added in K2): the quest points of this Japan month. */
+    static void questPointsShape(SoftAssertions s, String path, JsonNode q) {
+        exactKeys(s, path, q, QUEST_POINTS_KEYS);
+        if (q == null || !q.isObject()) {
+            return;
+        }
+        isInt(s, path + ".thisMonth", q.get("thisMonth"));
+        isInt(s, path + ".monthCap", q.get("monthCap"));
+        isInt(s, path + ".monthLeft", q.get("monthLeft"));
+        isInstant(s, path + ".monthResetAt", q.get("monthResetAt"));
+        s.assertThat(q.path("monthLeft").asInt()).as(path + ".monthLeft = max(0, cap - thisMonth)")
+                .isEqualTo(Math.max(0, q.path("monthCap").asInt() - q.path("thisMonth").asInt()));
     }
 
     // ---------------------------------------------------------------- concurrency

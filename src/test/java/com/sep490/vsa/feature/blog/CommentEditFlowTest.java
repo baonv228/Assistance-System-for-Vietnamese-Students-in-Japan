@@ -3,6 +3,7 @@ package com.sep490.vsa.feature.blog;
 import com.sep490.vsa.common.security.AppUserPrincipal;
 import com.sep490.vsa.feature.moderation.ImageModerator;
 import com.sep490.vsa.feature.moderation.ImageModerator.Verdict;
+import com.sep490.vsa.feature.tag.TagTestSupport;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -73,7 +74,7 @@ class CommentEditFlowTest {
         writer = user("USER");
         commenter = user("USER");
         other = user("USER");
-        topic = jdbc.queryForObject("SELECT id FROM blog_topics WHERE name = 'Visa và cư trú'", Long.class);
+        topic = jdbc.queryForObject("SELECT id FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND name = 'Visa và cư trú'", Long.class);
     }
 
     @Test
@@ -156,8 +157,7 @@ class CommentEditFlowTest {
 
         // An account with an identity tag may write it
         long mentorTag = jdbc.queryForObject("SELECT id FROM tag_types WHERE name = 'Mentor'", Long.class);
-        jdbc.update("INSERT INTO user_tags (user_id, tag_type_id, granted_by) VALUES (?, ?, ?)",
-                other, mentorTag, user("MODERATOR"));
+        TagTestSupport.grant(jdbc, other, mentorTag, user("MODERATOR"));
         long tagged = comment(other, blog, null, "ib zalo 0901 234 567");
         assertThat(jdbc.queryForObject("SELECT content FROM comments WHERE id = ?", String.class, tagged))
                 .isEqualTo("ib zalo 0901 234 567");

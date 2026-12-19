@@ -438,10 +438,10 @@ class ChatEmailNotifierTest {
         }
 
         @Test
-        @DisplayName("UTC-192 Chỉ Thành viên ACTIVE đang bật e-mail (không có dòng = bật)")
+        @DisplayName("UTC-192 Chỉ Thành viên ACTIVE đang bật e-mail (mặc định bật)")
         void utc192_repoDigest_onlyActiveMembersWithEmailOn() {
             assertThat(digestSql()).contains("u.role = 'USER' AND u.status = 'ACTIVE'")
-                    .contains("(s.user_id IS NULL OR s.email_enabled)");
+                    .contains("AND u.chat_email_enabled").doesNotContain("s.email_enabled");
         }
 
         @Test
@@ -459,14 +459,14 @@ class ChatEmailNotifierTest {
                     .contains("m.id > GREATEST(me.last_read_id, me.cleared_id, me.notified_up_to_id)")
                     .contains("m.recalled_at IS NULL")
                     .contains("p.status = 'ACTIVE'")
-                    .contains("NOT EXISTS (SELECT 1 FROM chat_blocks b WHERE b.blocker_id = me.user_id "
-                            + "AND b.blocked_id = p.id)");
+                    .contains("NOT EXISTS (SELECT 1 FROM interactions b")
+                    .contains("WHERE b.kind = 'BLOCK' AND b.user_id = me.user_id AND b.member_id = p.id)");
         }
 
         @Test
         @DisplayName("UTC-195 Không bao giờ đọc nội dung tin nhắn; nhóm theo thành viên, mới nhất trước")
         void utc195_repoDigest_neverReadsTextAndOrdersByMember() {
-            assertThat(digestSql()).doesNotContain("m.content", "ciphertext", "m.body")
+            assertThat(digestSql()).doesNotContain("m.content", "ciphertext", "m.body", "pm.")
                     .contains("ORDER BY me.user_id, newest_id DESC");
         }
 
@@ -496,10 +496,15 @@ class ChatEmailNotifierTest {
         void utc197_repoMarkEmailed_neverMovesBack() {
             real.markEmailed(5, 10, 900, NOW);
 
+            // once per side of the conversation (V44: low_* / high_*), the same arguments; only the member's side matches
             ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
-            verify(jdbc).update(sql.capture(), eq(900L), eq(Timestamp.from(NOW)), eq(5L), eq(10L));
-            assertThat(sql.getValue()).contains("notified_up_to_id = GREATEST(notified_up_to_id, ?)")
-                    .contains("WHERE conversation_id = ? AND user_id = ?");
+            verify(jdbc, times(2)).update(sql.capture(), eq(900L), eq(Timestamp.from(NOW)), eq(5L), eq(10L));
+            assertThat(sql.getAllValues().get(0))
+                    .contains("c.low_notified_up_to_id = GREATEST(c.low_notified_up_to_id, ?), c.low_emailed_at = ?")
+                    .contains("WHERE c.id = ? AND c.user_low_id = ?");
+            assertThat(sql.getAllValues().get(1))
+                    .contains("c.high_notified_up_to_id = GREATEST(c.high_notified_up_to_id, ?), c.high_emailed_at = ?")
+                    .contains("WHERE c.id = ? AND c.user_high_id = ?");
         }
     }
 }

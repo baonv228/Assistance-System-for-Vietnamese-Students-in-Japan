@@ -157,8 +157,8 @@ class FeedCardsFlowTest {
         long first = media(post, "VIDEO", "PASSED", 0, false, null, null);
         media(post, "IMAGE", "REJECTED", 2, false, 800, 800);
         media(post, "IMAGE", "PROCESSING", 3, false, 800, 800);
-        long topic = jdbc.queryForObject("SELECT id FROM blog_topics WHERE is_active ORDER BY sort_order LIMIT 1", Long.class);
-        jdbc.update("INSERT INTO blog_topic_links (blog_id, topic_id) VALUES (?, ?)", post, topic);
+        long topic = jdbc.queryForObject("SELECT id FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND is_active ORDER BY sort_order LIMIT 1", Long.class);
+        jdbc.update("INSERT INTO content_links (blog_id, topic_id) VALUES (?, ?)", post, topic);
         jdbc.update("UPDATE users SET avatar_url = 'https://example.test/a.png' WHERE id = ?", author);
         long plain = blog("POST", "PUBLISHED");
 
@@ -280,7 +280,7 @@ class FeedCardsFlowTest {
                 deleted ? Timestamp.from(Instant.now()) : null);
         long id = jdbc.queryForObject("SELECT id FROM media WHERE storage_key = ?", Long.class, key);
         media.add(id);
-        jdbc.update("INSERT INTO blog_media (blog_id, media_id, sort_order) VALUES (?, ?, ?)", blogId, id, order);
+        jdbc.update("UPDATE media SET blog_id = ?, sort_order = ? WHERE id = ?", blogId, order, id);
         return id;
     }
 

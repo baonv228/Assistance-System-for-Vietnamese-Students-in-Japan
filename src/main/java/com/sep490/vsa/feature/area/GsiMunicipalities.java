@@ -22,7 +22,7 @@ import java.util.regex.Pattern;
  * Answers are kept {@value #KEEP_MS} ms per point (rounded to about 1 m; the boundaries hardly ever change). After a
  * failure (no answer within the timeout, an error status, an answer that is not the expected JSON) the service is not
  * asked for {@value #PAUSE_MS} ms, and the callers use the nearest point meanwhile. Every request sent is counted in
- * {@code api_usage} as {@value #USAGE}.
+ * {@code usage_counters} as {@value #USAGE}.
  */
 public class GsiMunicipalities implements Municipalities {
 

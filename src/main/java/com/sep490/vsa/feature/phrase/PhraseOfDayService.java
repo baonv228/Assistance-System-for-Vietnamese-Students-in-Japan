@@ -2,30 +2,30 @@ package com.sep490.vsa.feature.phrase;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Isolation;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-import java.sql.Date;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.Arrays;
 import java.util.Optional;
 
 /**
  * "Câu tiếng Nhật hôm nay": one phrase (kind PHRASE) for everyone on a Japan day, shown on the Home (guest and member)
- * and listened to by the quest PHRASE_OF_DAY. The phrase is chosen the first time a day needs it (the day number
- * modulo the phrases not deleted, in id order: the rule the Home always used) and kept in {@code daily_phrases}, so it
- * stays the same all day even when the Academic Manager adds or deletes phrases meanwhile. A kept phrase deleted later
- * that day is still answered, so the Home and the quest keep agreeing.
+ * and listened to by the quest PHRASE_OF_DAY. Computed when read, nothing stored: among the PHRASE entries that existed
+ * at 00:00 of the day in Japan (created before it, not deleted before it), in id order, the one at the day number
+ * modulo their count. Entries added during the day count from the next day; an entry deleted during the day stays the
+ * day's phrase until the day ends (it is still answered), so the Home and the quest agree all day. When no PHRASE
+ * existed at 00:00 (a library first filled that day), the entries not deleted now are used, the rule of before, which
+ * may change during that day.
  * <p>
- * Joins the caller's transaction, so a request never holds two pooled connections (with REQUIRES_NEW, ten requests
- * each holding one connection and waiting for a second stalled the whole pool). A read-write caller (the quests, or
- * no transaction at all) keeps the day's row at once; a read-only caller (the Home) cannot write, so
- * {@code HomeController} keeps it just before the Home's read-only transaction starts, and if the day still has no row
- * (a request crossing midnight) the read-only caller gets the phrase the rule chooses without keeping it. Two first
- * requests of a day at the same moment both try to insert; the primary key keeps one and both read it back.
+ * The 00:00 set is read with today's {@code kind}: a PHRASE ↔ VOCAB change of any entry that existed at 00:00 changes
+ * the count or the order and can move the day's phrase (accepted, README of docs/database/rut-gon-50-bang, 5.3), and
+ * so would a future "restore" of a soft-deleted entry (deleted_at set back to NULL). A PHRASE_OF_DAY quest keeps the
+ * phrase it was made with ({@code params.phraseId}).
+ * <p>
+ * Plain reads, no lock and no write: it joins the caller's transaction (the read-only Home, quest generation under the
+ * users row lock) or runs without one.
  */
 @Service
 public class PhraseOfDayService {
@@ -50,63 +50,48 @@ public class PhraseOfDayService {
         return LocalDate.now(clock.withZone(JAPAN));
     }
 
-    /**
-     * The phrase of today (Japan date); empty when the library holds no phrase. Called without a transaction (as
-     * {@code HomeController} does before the Home), it keeps the day's row in a short transaction of its own.
-     */
-    @Transactional(isolation = Isolation.READ_COMMITTED)
+    /** The phrase of today (Japan date); empty when the library holds no phrase. */
     public Optional<PhraseOfDay> phraseOfToday() {
         return find(today());
     }
 
-    /** The phrase of a Japan day, chosen and kept on first need; empty when the library holds no phrase. */
-    @Transactional(isolation = Isolation.READ_COMMITTED)
+    /** The phrase of a Japan day by the rule above; empty when the library holds no phrase. */
     public Optional<PhraseOfDay> phraseOf(LocalDate day) {
         return find(day);
     }
 
     private Optional<PhraseOfDay> find(LocalDate day) {
-        Long id = stored(day);
+        Timestamp dayStart = Timestamp.from(day.atStartOfDay(JAPAN).toInstant());
+        Long id = pick("ph.kind = 'PHRASE' AND ph.created_at < ? AND (ph.deleted_at IS NULL OR ph.deleted_at >= ?)",
+                day, dayStart, dayStart);
         if (id == null) {
-            Long chosen = choose(day);
-            if (chosen == null) {
-                return Optional.empty();
-            }
-            if (TransactionSynchronizationManager.isCurrentTransactionReadOnly()) {
-                return read(chosen);            // the Home: its controller kept the day's row just before
-            }
-            jdbc.update("INSERT IGNORE INTO daily_phrases (phrase_date, phrase_id, created_at) VALUES (?, ?, ?)",
-                    Date.valueOf(day), chosen, Timestamp.from(clock.instant()));
-            id = stored(day);
-            if (id == null) {                   // the chosen phrase was removed for good at this very moment
-                return Optional.empty();
-            }
+            id = pick("ph.kind = 'PHRASE' AND ph.deleted_at IS NULL", day);     // no PHRASE existed at 00:00
         }
-        return read(id);
+        return id == null ? Optional.empty() : read(id);
     }
 
-    private Long stored(LocalDate day) {
-        return jdbc.query("SELECT phrase_id FROM daily_phrases WHERE phrase_date = ?", (rs, i) -> rs.getLong(1),
-                Date.valueOf(day)).stream().findFirst().orElse(null);
-    }
-
-    /** The rule the Home used before phrases were kept: day number modulo the phrases not deleted, in id order. */
-    private Long choose(LocalDate day) {
-        Long total = jdbc.queryForObject("SELECT COUNT(*) FROM phrases WHERE kind = 'PHRASE' AND deleted_at IS NULL",
-                Long.class);
-        if (total == null || total == 0) {
-            return null;
-        }
-        long offset = Math.floorMod(day.toEpochDay(), total);
+    /**
+     * The entry at (day number modulo their count) of the phrases matching {@code where}, in id order, read in one
+     * statement (MySQL 8 window functions), so the count and the order come from one snapshot. {@code toEpochDay()} is
+     * positive for every date after 1970, so MySQL {@code MOD} equals {@code Math.floorMod}.
+     */
+    private Long pick(String where, LocalDate day, Object... args) {
+        Object[] all = Arrays.copyOf(args, args.length + 1);
+        all[args.length] = day.toEpochDay();
         return jdbc.query("""
-                SELECT id FROM phrases WHERE kind = 'PHRASE' AND deleted_at IS NULL ORDER BY id LIMIT 1 OFFSET ?""",
-                (rs, i) -> rs.getLong(1), offset).stream().findFirst().orElse(null);
+                SELECT x.id FROM (
+                  SELECT ph.id, ROW_NUMBER() OVER (ORDER BY ph.id) - 1 AS n, COUNT(*) OVER () AS total
+                  FROM phrases ph WHERE %s) x
+                WHERE x.n = MOD(?, x.total)""".formatted(where), (rs, i) -> rs.getLong(1), all)
+                .stream().findFirst().orElse(null);
     }
 
     private Optional<PhraseOfDay> read(long phraseId) {
         return jdbc.query("""
                 SELECT ph.id, ph.japanese, ph.romaji, ph.meaning_vi, c.id, c.name_vi, c.icon,
-                       (SELECT MIN(l.topic_id) FROM phrase_topic_links l WHERE l.phrase_id = ph.id)
+                       (SELECT MIN(t.code) FROM content_links l
+                        JOIN catalog_items t ON t.id = l.topic_id AND t.scope = 'LEARNING_TOPIC'
+                        WHERE l.phrase_id = ph.id)
                 FROM phrases ph JOIN place_categories c ON c.id = ph.category_id
                 WHERE ph.id = ?""",
                 (rs, i) -> new PhraseOfDay(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4),

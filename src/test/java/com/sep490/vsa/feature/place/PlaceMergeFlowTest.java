@@ -107,13 +107,19 @@ class PlaceMergeFlowTest {
         long oldReview = review(both, kept, Instant.now().minus(Duration.ofDays(9)));
         long newReview = review(both, other, Instant.now().minus(Duration.ofDays(1)));
         long keptReview = review(onlyKept, kept, Instant.now().minus(Duration.ofDays(3)));
-        jdbc.update("INSERT INTO saved_places (user_id, place_id) VALUES (?, ?)", saver, other);
+        jdbc.update("INSERT INTO interactions (user_id, place_id, kind) VALUES (?, ?, 'SAVE')", saver, other);
         jdbc.update("INSERT INTO guide_items (stage_code, title, place_id) VALUES ('ARR', ?, ?)", "Ăn phở " + word, other);
+        // a post linked to the merged place only, and one linked to both places
+        long postOnOther = postBy(both, "Phở ngon " + word);
+        long postOnBoth = postBy(both, "Hai quán phở " + word);
+        jdbc.update("INSERT INTO content_links (blog_id, place_id) VALUES (?, ?), (?, ?), (?, ?)",
+                postOnOther, other, postOnBoth, kept, postOnBoth, other);
 
         mvc.perform(get("/api/moderator/merges/compare").param("a", String.valueOf(kept)).param("b", String.valueOf(other))
                         .session(session(mod, "MODERATOR")))
                 .andExpect(jsonPath("$.data.b.counts.reviews").value(1))
                 .andExpect(jsonPath("$.data.b.counts.saves").value(1))
+                .andExpect(jsonPath("$.data.b.counts.posts").value(2))
                 .andExpect(jsonPath("$.data.b.counts.guideItems").value(1))
                 .andExpect(jsonPath("$.data.sameAuthors").value(1));
 
@@ -131,10 +137,17 @@ class PlaceMergeFlowTest {
         assertThat(jdbc.queryForList("SELECT id FROM reviews WHERE place_id = ? ORDER BY id", Long.class, kept))
                 .containsExactly(newReview, keptReview);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM reviews WHERE id = ?", Integer.class, oldReview)).isZero();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM saved_places WHERE place_id = ?", Integer.class, kept)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE place_id = ? AND kind = 'SAVE'", Integer.class, kept)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT place_id FROM guide_items WHERE title = ?", Long.class, "Ăn phở " + word))
                 .isEqualTo(kept);
         assertThat(jdbc.queryForObject("SELECT merged_into_id FROM places WHERE id = ?", Long.class, older)).isEqualTo(kept);
+        // the post links moved: one row each on the kept place (the post on both keeps one), none on the merged one
+        assertThat(jdbc.queryForList("SELECT place_id FROM content_links WHERE blog_id = ? AND place_id IS NOT NULL",
+                Long.class, postOnOther)).containsExactly(kept);
+        assertThat(jdbc.queryForList("SELECT place_id FROM content_links WHERE blog_id = ? AND place_id IS NOT NULL",
+                Long.class, postOnBoth)).containsExactly(kept);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM content_links WHERE place_id = ?", Integer.class, other))
+                .isZero();
         mvc.perform(get("/api/map/places/" + other)).andExpect(jsonPath("$.data.id").value((int) kept))
                 .andExpect(jsonPath("$.data.reviewCount").value(2));
         mvc.perform(get("/api/moderator/places/" + kept).session(session(mod, "MODERATOR")))
@@ -172,6 +185,13 @@ class PlaceMergeFlowTest {
                 INSERT INTO places (name_vi, name_en, category_id, lat, lng, source, status, created_by)
                 VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', ?)""", nameVi, nameEn, category, atLat, atLng, source, mod);
         return jdbc.queryForObject("SELECT MAX(id) FROM places WHERE name_vi = ?", Long.class, nameVi);
+    }
+
+    /** A published post of this author (no topic: enough for the place links). */
+    private long postBy(long author, String title) {
+        jdbc.update("INSERT INTO blogs (author_id, blog_type, title, content, status) VALUES (?, 'POST', ?, 'x', 'PUBLISHED')",
+                author, title);
+        return jdbc.queryForObject("SELECT id FROM blogs WHERE title = ?", Long.class, title);
     }
 
     private long review(long author, long placeId, Instant at) {

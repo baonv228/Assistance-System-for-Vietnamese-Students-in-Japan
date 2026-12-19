@@ -16,7 +16,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
-/** Plain SQL of the identity tags: tag_types, tag_proof_types, tag_requests, user_tags. */
+/**
+ * Plain SQL of the identity tags: tag_types (with their proof types, the JSON list {@code proof_types}) and
+ * tag_requests (the requests and the held tags: a held tag is the APPROVED row, see {@link HeldTags}).
+ */
 @Repository
 public class TagRepository {
 
@@ -40,19 +43,27 @@ public class TagRepository {
         return activeTags().stream().filter(t -> t.id() == id).findFirst();
     }
 
-    /** Proof types of every tag, keyed by tag id, in the order they were added. */
+    /**
+     * Proof types of every tag, keyed by tag id, in the order of the tag's {@code proof_types} list (V38 wrote it in
+     * the order they were added). The string column names its character set: a JSON_TABLE column without one takes
+     * the connection's, and a latin1 connection would read every Vietnamese name as NULL.
+     */
     public Map<Long, List<ProofType>> proofTypes() {
         Map<Long, List<ProofType>> out = new LinkedHashMap<>();
-        jdbc.query("SELECT tag_type_id, id, name FROM tag_proof_types ORDER BY tag_type_id, id", rs -> {
+        jdbc.query("""
+                SELECT t.id, p.proof_id, p.name FROM tag_types t,
+                  JSON_TABLE(t.proof_types, '$[*]' COLUMNS (ord FOR ORDINALITY, proof_id BIGINT PATH '$.id',
+                             name VARCHAR(120) CHARACTER SET utf8mb4 PATH '$.name')) p
+                ORDER BY t.id, p.ord""", rs -> {
             out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new ProofType(rs.getLong(2), rs.getString(3)));
         });
         return out;
     }
 
-    /** Tags the user holds now (not revoked). */
+    /** Tags the user holds now (the APPROVED rows, {@link HeldTags}). */
     public Set<Long> ownedTagIds(long userId) {
         return Set.copyOf(jdbc.queryForList(
-                "SELECT tag_type_id FROM user_tags WHERE user_id = ? AND revoked_at IS NULL", Long.class, userId));
+                "SELECT tag_type_id FROM tag_requests WHERE user_id = ? AND status = 'APPROVED'", Long.class, userId));
     }
 
     public Optional<PendingRequest> pendingOf(long userId) {
@@ -63,7 +74,10 @@ public class TagRepository {
                         rs.getTimestamp(3).toInstant()), userId).stream().findFirst();
     }
 
-    /** One request at a time per user: the users row is locked while the request is checked and saved. */
+    /**
+     * One request at a time per user: the users row is locked while the request is checked and saved. A Moderator's
+     * decision and the expiry job lock it too, before the request row (TagService).
+     */
     public String lockUser(long userId) {
         return jdbc.query("SELECT status FROM users WHERE id = ? FOR UPDATE", (rs, i) -> rs.getString(1), userId)
                 .stream().findFirst().orElse(null);
@@ -85,13 +99,21 @@ public class TagRepository {
 
     // ---------------------------------------------------------------- Moderator
 
+    /**
+     * The proof type's name is read from the tag's JSON list by a scalar subquery, not a join: a request never drops
+     * out of the queue or repeats when the list lacks or repeats its id (nothing in the database checks that any
+     * more), and {@code request(id, true)} keeps a plain {@code FOR UPDATE} (over a joined JSON_TABLE MySQL refuses
+     * it, error 3569). The 6th column stays the proof name.
+     */
     private static final String ROW_COLUMNS = """
-            r.id, r.user_id, u.display_name, t.name, t.color, p.name, r.submitted_at, r.expires_at, t.selfie_only,
-            r.proof_media_id, r.status
+            r.id, r.user_id, u.display_name, t.name, t.color,
+            (SELECT p.name FROM JSON_TABLE(t.proof_types, '$[*]' COLUMNS (proof_id BIGINT PATH '$.id',
+                    name VARCHAR(120) CHARACTER SET utf8mb4 PATH '$.name')) p
+             WHERE p.proof_id = r.proof_type_id LIMIT 1),
+            r.submitted_at, r.expires_at, t.selfie_only, r.proof_media_id, r.status
             """;
     private static final String ROW_FROM = """
             FROM tag_requests r JOIN users u ON u.id = r.user_id JOIN tag_types t ON t.id = r.tag_type_id
-            JOIN tag_proof_types p ON p.id = r.proof_type_id
             """;
 
     /** Waiting requests, oldest first, filtered by tag and by the user's name (accents ignored). */
@@ -131,7 +153,11 @@ public class TagRepository {
                                Long mediaId, String status, long tagId) {
     }
 
-    /** @param lock {@code FOR UPDATE}: two Moderators handling the same request wait for each other */
+    /**
+     * @param lock {@code FOR UPDATE}: two Moderators handling the same request wait for each other (locks the request,
+     *             the member and the tag type rows, as before). Callers lock the member's users row first
+     *             ({@link #lockUser}), the order of "Xóa tài khoản"
+     */
     public Optional<RequestState> request(long id, boolean lock) {
         return jdbc.query("SELECT " + ROW_COLUMNS + ", r.tag_type_id " + ROW_FROM + " WHERE r.id = ?"
                         + (lock ? " FOR UPDATE" : ""),
@@ -141,20 +167,33 @@ public class TagRepository {
                         rs.getString(11), rs.getLong(12)), id).stream().findFirst();
     }
 
+    /** Closes a waiting request as REJECTED or EXPIRED. */
     public boolean close(long id, String status, String reason, Long moderatorId, Instant now) {
         return jdbc.update("""
                 UPDATE tag_requests SET status = ?, reject_reason = ?, reviewed_by = ?, reviewed_at = ?
                 WHERE id = ? AND status = 'PENDING'""", status, reason, moderatorId, Timestamp.from(now), id) > 0;
     }
 
-    /** Grants the tag (again, if it was revoked before). */
-    public void grant(long userId, long tagId, long requestId, long moderatorId, Instant now) {
+    /**
+     * Grants the tag: the waiting request becomes the held tag (APPROVED, {@code granted_by}). Its {@code reviewed_at}
+     * is the grant time, which orders a member's tags ({@link HeldTags#ORDER}).
+     */
+    public boolean approve(long id, long moderatorId, Instant now) {
+        return jdbc.update("""
+                UPDATE tag_requests SET status = 'APPROVED', reject_reason = NULL, reviewed_by = ?, reviewed_at = ?,
+                                        granted_by = ?
+                WHERE id = ? AND status = 'PENDING'""", moderatorId, Timestamp.from(now), moderatorId, id) > 0;
+    }
+
+    /**
+     * Ends an earlier grant of the same tag (REVOKED), so the approval that follows is the only held one
+     * ({@code uq_tagreq_active}): granting again replaces the old grant, as before. {@code status} is assigned last
+     * (a single-table UPDATE assigns left to right).
+     */
+    public void supersedeHeld(long userId, long tagId, Instant now) {
         jdbc.update("""
-                INSERT INTO user_tags (user_id, tag_type_id, request_id, granted_by, granted_at)
-                VALUES (?, ?, ?, ?, ?)
-                ON DUPLICATE KEY UPDATE request_id = VALUES(request_id), granted_by = VALUES(granted_by),
-                                        granted_at = VALUES(granted_at), revoked_at = NULL""",
-                userId, tagId, requestId, moderatorId, Timestamp.from(now));
+                UPDATE tag_requests SET revoked_at = ?, status = 'REVOKED'
+                WHERE user_id = ? AND tag_type_id = ? AND status = 'APPROVED'""", Timestamp.from(now), userId, tagId);
     }
 
     /** Waiting requests whose 14 days are over, oldest first. */

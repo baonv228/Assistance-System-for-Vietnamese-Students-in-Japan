@@ -273,7 +273,7 @@ class GuideFlowTest {
         guideService.updateWithImages(guide.id(), preparationRequest("No checklist", List.of(), false), principal(moderator), List.of());
         mvc.perform(get(base).session(user)).andExpect(status().isNotFound());
         mvc.perform(get("/api/guides/" + guide.id())).andExpect(jsonPath("$.data.preparationEnabled").value(false));
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM guide_preparation_progress WHERE user_id=?", Integer.class, principal(user).id())).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE user_id=? AND kind='DONE' AND guide_task_id IS NOT NULL", Integer.class, principal(user).id())).isZero();
     }
 
     @Test
@@ -416,9 +416,10 @@ class GuideFlowTest {
                 .andExpect(jsonPath("$.data.total").value(0));
         // Seeded guides may share this topic; derive the expected count independently of the browse endpoint.
         long proceduresCount = jdbc.queryForObject("SELECT COUNT(*) FROM guide_items WHERE deleted_at IS NULL "
-                + "AND published = TRUE AND stage_code = 'ARR' AND topic_code = 'PROCEDURES'", Long.class);
+                + "AND published = TRUE AND stage_code = 'ARR' AND topic_id = "
+                + "(SELECT id FROM catalog_items WHERE scope = 'GUIDE_TOPIC' AND code = 'PROCEDURES')", Long.class);
         String topicKeyword = "Subject-" + UUID.randomUUID();
-        jdbc.update("UPDATE guide_topics SET title=? WHERE code='PROCEDURES'", topicKeyword);
+        jdbc.update("UPDATE catalog_items SET name=? WHERE scope='GUIDE_TOPIC' AND code='PROCEDURES'", topicKeyword);
         mvc.perform(get("/api/guides/browse").param("q", topicKeyword).param("category", "ARR"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.total").value(proceduresCount))

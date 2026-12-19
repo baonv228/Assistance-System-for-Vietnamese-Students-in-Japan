@@ -4,6 +4,7 @@ import com.sep490.vsa.common.exception.ApiException;
 import com.sep490.vsa.common.security.AppUserPrincipal;
 import com.sep490.vsa.feature.blog.ActiveAuthors;
 import com.sep490.vsa.feature.qa.QaRepository;
+import com.sep490.vsa.feature.tag.HeldTags;
 import com.sep490.vsa.feature.user.PublicProfileDtos.BlogLine;
 import com.sep490.vsa.feature.user.PublicProfileDtos.Page;
 import com.sep490.vsa.feature.user.PublicProfileDtos.PublicProfile;
@@ -48,12 +49,9 @@ public class PublicProfileService {
         boolean member = Role.USER.name().equals(user.role());
         boolean self = viewer != null && viewer.id() == id;
         boolean viewerCanWrite = viewer == null || Role.USER.name().equals(viewer.role());
-        String rank = !member ? null : jdbc.query(
-                "SELECT name FROM ranks WHERE min_points <= ? ORDER BY min_points DESC LIMIT 1",
-                (rs, i) -> rs.getString(1), user.points()).stream().findFirst().orElse(null);
-        List<Tag> tags = jdbc.query("""
-                SELECT t.name, t.color FROM user_tags ut JOIN tag_types t ON t.id = ut.tag_type_id
-                WHERE ut.user_id = ? AND ut.revoked_at IS NULL AND t.is_active ORDER BY ut.granted_at""",
+        String rank = !member ? null : Ranks.nameOf(user.points());   // null below every rank, as before
+        List<Tag> tags = jdbc.query("SELECT t.name, t.color FROM " + HeldTags.FROM
+                        + " WHERE tr.user_id = ? AND t.is_active ORDER BY " + HeldTags.ORDER,
                 (rs, i) -> new Tag(rs.getString(1), rs.getString(2)), id);
         return new PublicProfile(id, user.displayName(), user.avatarUrl(), tags, rank,
                 member ? null : Role.valueOf(user.role()).label(), user.createdAt(),
@@ -86,8 +84,9 @@ public class PublicProfileService {
         List<BlogLine> rows = jdbc.query("""
                 SELECT b.id, b.title, LEFT(b.content, 400) AS content_start, b.like_count, b.comment_count, b.created_at,
                        %s AS solved,
-                       (SELECT t.name FROM blog_topic_links btl JOIN blog_topics t ON t.id = btl.topic_id
-                        WHERE btl.blog_id = b.id AND t.is_active ORDER BY t.is_other, t.sort_order, t.name LIMIT 1)
+                       (SELECT t.name FROM content_links btl JOIN catalog_items t ON t.id = btl.topic_id
+                        WHERE btl.blog_id = b.id AND t.scope = 'BLOG_TOPIC' AND t.is_active
+                        ORDER BY t.is_other, t.sort_order, t.name LIMIT 1)
                          AS topic_name
                 FROM blogs b WHERE b.author_id = ? AND b.blog_type = ? AND b.status = 'PUBLISHED'
                 ORDER BY b.created_at DESC, b.id DESC LIMIT ? OFFSET ?""".formatted(QaRepository.SOLVED_SQL),

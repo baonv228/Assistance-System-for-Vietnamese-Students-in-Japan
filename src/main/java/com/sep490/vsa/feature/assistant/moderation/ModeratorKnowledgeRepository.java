@@ -24,8 +24,13 @@ import java.util.Optional;
 @Repository
 public class ModeratorKnowledgeRepository {
 
-    /** The gaps: answers to a typed question (never the reading of a letter). */
-    private static final String GAP_BASE = " FROM assistant_messages a WHERE a.role = 'ASSISTANT' AND a.kind = 'TEXT'";
+    /**
+     * The gaps: answers to a typed question, never the reading of a letter nor a question asked after one in the same
+     * conversation (such a question and its answer may quote the letter: what the Member received stays theirs).
+     */
+    private static final String GAP_BASE = " FROM assistant_messages a WHERE a.role = 'ASSISTANT' AND a.kind = 'TEXT'"
+            + " AND NOT EXISTS (SELECT 1 FROM assistant_messages d WHERE d.conversation_id = a.conversation_id"
+            + " AND d.role = 'ASSISTANT' AND d.kind = 'DOCUMENT' AND d.answer_type = 'ANSWERED' AND d.id < a.id)";
     /** Found nothing. */
     static final String NOT_FOUND = "a.answer_type = 'NOT_FOUND'";
     /** A Member pressed 👎 on an answer the assistant gave (not on "Trợ lý đang bận" or an error). */

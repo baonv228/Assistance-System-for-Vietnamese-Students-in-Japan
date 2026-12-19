@@ -271,7 +271,7 @@ class BrowsePersonalizedFeedTest extends FeedTestSupport {
         like(liked, viewer);
         long saved = post(author, "Đã lưu " + t, "Khác", hoursAgo(1));
         score(saved, 999, 0);
-        jdbc.update("INSERT INTO saved_blogs (blog_id, user_id) VALUES (?, ?)", saved, viewer);
+        jdbc.update("INSERT INTO interactions (blog_id, user_id, kind) VALUES (?, ?, 'SAVE')", saved, viewer);
         long fresh = post(author, "Chưa xem " + t, "Khác", hoursAgo(20));
 
         JsonNode items = forYou(viewer, t).get("items");
@@ -361,8 +361,8 @@ class BrowsePersonalizedFeedTest extends FeedTestSupport {
         Map<String, Object> row = jdbc.queryForMap("SELECT like_count, comment_count FROM blogs WHERE id = ?", id);
         assertThat(((Number) row.get("like_count")).intValue()).isEqualTo(7);
         assertThat(((Number) row.get("comment_count")).intValue()).isEqualTo(3);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM blog_likes WHERE user_id = ?", Integer.class, viewer)).isZero();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM saved_blogs WHERE user_id = ?", Integer.class, viewer)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE user_id = ? AND kind = 'LIKE' AND blog_id IS NOT NULL", Integer.class, viewer)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE user_id = ? AND kind = 'SAVE' AND blog_id IS NOT NULL", Integer.class, viewer)).isZero();
     }
 
     @Test

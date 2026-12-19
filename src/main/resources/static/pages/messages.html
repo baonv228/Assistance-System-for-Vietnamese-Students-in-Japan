@@ -30,25 +30,33 @@
 <main class="chatpage" id="chat">
     <aside class="chat-side" aria-label="Các cuộc trò chuyện">
         <div class="chat-side-head"><h2>Tin nhắn</h2>
-            <button class="btn sm ghost" type="button" id="notify-settings" title="Cài đặt thông báo tin nhắn" hidden>
+            <button class="chat-round" type="button" id="blocks-toggle" title="Người đã chặn" aria-expanded="false" aria-controls="blocks-panel">
+                <span class="ic" aria-hidden="true">person_off</span><span class="sr-only">Người đã chặn</span></button>
+            <button class="chat-round" type="button" id="notify-settings" title="Cài đặt thông báo tin nhắn" hidden>
                 <span class="ic" aria-hidden="true">settings</span><span class="sr-only">Cài đặt thông báo tin nhắn</span></button>
+        </div>
+        <div class="chat-blocks-panel" id="blocks-panel" hidden>
+            <p class="chat-blocks-title"><b>Người đã chặn</b></p>
+            <ul class="chat-blocks" id="blocks"></ul>
+        </div>
+        <div class="chat-find">
+            <span class="ic" aria-hidden="true">search</span>
+            <label class="sr-only" for="find">Tìm cuộc trò chuyện theo tên</label>
+            <input type="search" id="find" placeholder="Tìm theo tên" autocomplete="off" enterkeyhint="search">
         </div>
         <div class="chat-key-banner" id="key-banner" role="status" hidden></div>
         <div class="chat-tabs" role="tablist" aria-label="Hộp thư">
-            <button type="button" role="tab" id="tab-INBOX" data-box="INBOX" aria-selected="true" aria-controls="list">
-                Tin nhắn</button>
-            <button type="button" role="tab" id="tab-REQUESTS" data-box="REQUESTS" aria-selected="false" aria-controls="list">
+            <button type="button" role="tab" id="tab-ALL" data-view="ALL" aria-selected="true" aria-controls="list">
+                Tất cả</button>
+            <button type="button" role="tab" id="tab-UNREAD" data-view="UNREAD" aria-selected="false" aria-controls="list">
+                Chưa đọc</button>
+            <button type="button" role="tab" id="tab-REQUESTS" data-view="REQUESTS" aria-selected="false" aria-controls="list">
                 Lời mời<span class="chat-count" id="count-REQUESTS" hidden></span></button>
         </div>
         <div class="chat-side-body">
             <p class="note chat-side-note" id="list-note" aria-live="polite">Đang tải…</p>
-            <ul class="chat-list" id="list" role="tabpanel" aria-labelledby="tab-INBOX"></ul>
+            <ul class="chat-list" id="list" role="tabpanel" aria-labelledby="tab-ALL"></ul>
             <p class="chat-more"><button class="btn sm" type="button" id="more" hidden>Xem thêm</button></p>
-        </div>
-        <div class="chat-side-foot">
-            <button class="link" type="button" id="blocks-toggle" aria-expanded="false" aria-controls="blocks">
-                <span class="ic" aria-hidden="true">block</span>Người đã chặn</button>
-            <ul class="chat-blocks" id="blocks" hidden></ul>
         </div>
     </aside>
 
@@ -86,17 +94,22 @@
                 <div class="chat-pending" id="pending" hidden></div>
                 <div class="chat-compose-row">
                     <div class="chat-attach" id="attach-tools" hidden>
-                        <button class="btn ghost" type="button" id="attach" title="Gửi ảnh hoặc video">
+                        <button class="chat-round brand" type="button" id="record" title="Ghi âm">
+                            <span class="ic" aria-hidden="true">mic</span><span class="sr-only">Ghi âm</span></button>
+                        <button class="chat-round brand" type="button" id="attach" title="Gửi ảnh hoặc video">
                             <span class="ic" aria-hidden="true">photo_library</span><span class="sr-only">Ảnh/Video</span></button>
                         <input type="file" id="attach-input" multiple hidden>
-                        <button class="btn ghost" type="button" id="record" title="Ghi âm">
-                            <span class="ic" aria-hidden="true">mic</span><span class="sr-only">Ghi âm</span></button>
                     </div>
-                    <label class="sr-only" for="text">Tin nhắn</label>
-                    <textarea id="text" name="content" rows="1" maxlength="2000" placeholder="Nhập tin nhắn…"></textarea>
-                    <button class="btn pri" type="submit" id="send" title="Gửi (Enter)"><span class="ic" aria-hidden="true">send</span><span class="sr-only">Gửi</span></button>
+                    <div class="chat-input">
+                        <label class="sr-only" for="text">Tin nhắn</label>
+                        <textarea id="text" name="content" rows="1" maxlength="2000" placeholder="Tin nhắn"
+                            aria-describedby="compose-hint"></textarea>
+                    </div>
+                    <!-- an empty box makes it the like button (👍), as in Messenger; messages.js sendLook -->
+                    <button class="chat-round brand chat-send like" type="submit" id="send" title="Gửi 👍"><span class="ic" aria-hidden="true">thumb_up</span><span class="sr-only">Gửi 👍</span></button>
                 </div>
-                <p class="note chat-hint"><span id="counter"></span> Enter để gửi · Shift + Enter để xuống dòng</p>
+                <p class="sr-only" id="compose-hint">Enter để gửi, Shift + Enter để xuống dòng.</p>
+                <p class="note chat-counter" id="counter" aria-live="polite" hidden></p>
                 <p class="note chat-progress" id="progress" aria-live="polite" hidden></p>
                 <p class="field-error" id="send-error" role="alert" hidden></p>
             </form>

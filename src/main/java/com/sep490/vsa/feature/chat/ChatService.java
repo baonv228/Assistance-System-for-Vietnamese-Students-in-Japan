@@ -589,7 +589,7 @@ public class ChatService {
      * "Sửa": the viewer's own message, shown and not recalled, within {@value #EDIT_MINUTES} minutes of sending and
      * edited fewer than {@value #EDIT_MAX} times, while the conversation is not cut off (deleted, blocked,
      * unavailable). A plain message takes new text (length, keywords and links checked again), an encrypted one a new
-     * envelope with the current key ids. The version before goes to {@code chat_message_edits}.
+     * envelope with the current key ids. The version before is appended to the message's {@code edits}.
      */
     public Message edit(AppUserPrincipal me, long conversationId, long messageId, EditRequest request) {
         Account viewer = member(me);
@@ -936,7 +936,8 @@ public class ChatService {
      * Report Content (UC-16) for a message the viewer received and that is not recalled: a report case of target
      * MESSAGE for the Moderator queue (a message has one possible reporter, so it never reaches the hiding threshold).
      * For an encrypted message the reporter also reveals its body P and franking key fk; the server recomputes the
-     * franking tag, and only when it matches the stored one is P kept as evidence ({@code chat_report_evidence}).
+     * franking tag, and only when it matches the stored one is P kept as evidence on the report
+     * ({@code reports.evidence_plaintext}).
      * {@code block} also blocks its writer. The conversation row is locked first, as ContentReportService asks.
      */
     public void reportMessage(AppUserPrincipal me, long messageId, ReportRequest request) {

@@ -1,12 +1,12 @@
 package com.sep490.vsa.feature.blog;
 
+import com.sep490.vsa.common.usage.UsageCounters;
 import com.sep490.vsa.feature.blog.BlogDetailDtos.Media;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Repository;
 
-import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -121,7 +121,7 @@ public class BlogDetailRepository {
 
     /** Ids of the post's photos and videos (their files are removed when the post is deleted). */
     public List<Long> mediaIds(long blogId) {
-        return jdbc.query("SELECT media_id FROM blog_media WHERE blog_id = ?", (rs, i) -> rs.getLong(1), blogId);
+        return jdbc.query("SELECT id FROM media WHERE blog_id = ?", (rs, i) -> rs.getLong(1), blogId);
     }
 
     /** Ids of every comment of the post (used to close their report cases when the post is deleted). */
@@ -135,37 +135,29 @@ public class BlogDetailRepository {
      */
     public List<Media> media(long blogId, boolean includeProcessing, String publicBaseUrl) {
         return jdbc.query("""
-                SELECT m.id, m.media_type, m.storage_key, m.mime_type, m.width, m.height FROM blog_media bm
-                JOIN media m ON m.id = bm.media_id
-                WHERE bm.blog_id = ? AND m.deleted_at IS NULL
+                SELECT m.id, m.media_type, m.storage_key, m.mime_type, m.width, m.height FROM media m
+                WHERE m.blog_id = ? AND m.deleted_at IS NULL
                   AND (m.scan_status = 'PASSED' OR (? AND m.scan_status = 'PROCESSING'))
-                ORDER BY bm.sort_order, m.id""",
+                ORDER BY m.sort_order, m.id""",
                 (rs, i) -> new Media(rs.getLong(1), rs.getString(2), publicBaseUrl + rs.getString(3), rs.getString(4),
                         (Integer) rs.getObject(5), (Integer) rs.getObject(6)),
                 blogId, includeProcessing);
     }
 
-    public record RankRow(String name, int minPoints) {
-    }
-
-    /** Ranks from the highest threshold down. */
-    public List<RankRow> ranks() {
-        return jdbc.query("SELECT name, min_points FROM ranks ORDER BY min_points DESC",
-                (rs, i) -> new RankRow(rs.getString(1), rs.getInt(2)));
-    }
-
     public boolean likedBlog(long blogId, long userId) {
-        return count("SELECT COUNT(*) FROM blog_likes WHERE blog_id = ? AND user_id = ?", blogId, userId) > 0;
+        return count("SELECT COUNT(*) FROM interactions WHERE blog_id = ? AND user_id = ? AND kind = 'LIKE'",
+                blogId, userId) > 0;
     }
 
     public boolean savedBlog(long blogId, long userId) {
-        return count("SELECT COUNT(*) FROM saved_blogs WHERE blog_id = ? AND user_id = ?", blogId, userId) > 0;
+        return count("SELECT COUNT(*) FROM interactions WHERE blog_id = ? AND user_id = ? AND kind = 'SAVE'",
+                blogId, userId) > 0;
     }
 
     public Set<Long> likedComments(long blogId, long userId) {
         return new HashSet<>(jdbc.query("""
-                SELECT cl.comment_id FROM comment_likes cl JOIN comments c ON c.id = cl.comment_id
-                WHERE c.blog_id = ? AND cl.user_id = ?""", (rs, i) -> rs.getLong(1), blogId, userId));
+                SELECT cl.comment_id FROM interactions cl JOIN comments c ON c.id = cl.comment_id
+                WHERE c.blog_id = ? AND cl.user_id = ? AND cl.kind = 'LIKE'""", (rs, i) -> rs.getLong(1), blogId, userId));
     }
 
     public record Member(String role, String status, Instant createdAt) {
@@ -180,15 +172,13 @@ public class BlogDetailRepository {
     // ---------------------------------------------------------------- comment limits (spam)
 
     /**
-     * Locks the user's {@code user_daily_usage} row of {@code day} (made when missing) until the transaction ends:
-     * the same lock Write Post takes, so one user's comments (and posts) run one after another. The upsert takes
+     * Locks the member's DAY row of {@code day} in {@code usage_counters} (made when missing) until the transaction
+     * ends: the same lock Write Post takes, so one user's comments (and posts) run one after another. The upsert takes
      * the row lock directly. Not the {@code users} row: other people's comments, likes and notifications take shared
      * locks on users rows (foreign keys), so two users answering each other at the same moment would deadlock.
      */
     public void lockUserDay(long userId, LocalDate day) {
-        jdbc.update("""
-                INSERT INTO user_daily_usage (user_id, usage_date) VALUES (?, ?)
-                ON DUPLICATE KEY UPDATE posts = posts""", userId, Date.valueOf(day));
+        UsageCounters.lockDay(jdbc, userId, day);
     }
 
     /** When the user last wrote a comment, reply or answer (any status); null if never. */
@@ -220,14 +210,14 @@ public class BlogDetailRepository {
     /** @return the new like count */
     public int setBlogLike(long blogId, long userId, boolean on, Instant now) {
         if (on) {
-            jdbc.update("INSERT IGNORE INTO blog_likes (blog_id, user_id, created_at) VALUES (?, ?, ?)",
+            jdbc.update("INSERT IGNORE INTO interactions (blog_id, user_id, kind, created_at) VALUES (?, ?, 'LIKE', ?)",
                     blogId, userId, Timestamp.from(now));
         } else {
-            jdbc.update("DELETE FROM blog_likes WHERE blog_id = ? AND user_id = ?", blogId, userId);
+            jdbc.update("DELETE FROM interactions WHERE blog_id = ? AND user_id = ? AND kind = 'LIKE'", blogId, userId);
         }
         // Recount instead of +1/-1 so the cached number can never drift
         jdbc.update("""
-                UPDATE blogs SET like_count = (SELECT COUNT(*) FROM blog_likes WHERE blog_id = ?),
+                UPDATE blogs SET like_count = (SELECT COUNT(*) FROM interactions WHERE blog_id = ? AND kind = 'LIKE'),
                                  updated_at = updated_at
                 WHERE id = ?""", blogId, blogId);
         return (int) count("SELECT like_count FROM blogs WHERE id = ?", blogId);
@@ -235,13 +225,16 @@ public class BlogDetailRepository {
 
     public int setCommentLike(long commentId, long userId, boolean on, Instant now) {
         if (on) {
-            jdbc.update("INSERT IGNORE INTO comment_likes (comment_id, user_id, created_at) VALUES (?, ?, ?)",
-                    commentId, userId, Timestamp.from(now));
+            jdbc.update("""
+                    INSERT IGNORE INTO interactions (comment_id, user_id, kind, created_at)
+                    VALUES (?, ?, 'LIKE', ?)""", commentId, userId, Timestamp.from(now));
         } else {
-            jdbc.update("DELETE FROM comment_likes WHERE comment_id = ? AND user_id = ?", commentId, userId);
+            jdbc.update("DELETE FROM interactions WHERE comment_id = ? AND user_id = ? AND kind = 'LIKE'",
+                    commentId, userId);
         }
         jdbc.update("""
-                UPDATE comments SET like_count = (SELECT COUNT(*) FROM comment_likes WHERE comment_id = ?),
+                UPDATE comments SET like_count = (SELECT COUNT(*) FROM interactions
+                                                  WHERE comment_id = ? AND kind = 'LIKE'),
                                     updated_at = updated_at
                 WHERE id = ?""", commentId, commentId);
         return (int) count("SELECT like_count FROM comments WHERE id = ?", commentId);
@@ -252,32 +245,35 @@ public class BlogDetailRepository {
     /** Gives or changes ({@code stars} 1–5) the user's rating of the post, or removes it (null). */
     public void setBlogRating(long blogId, long userId, Integer stars, Instant now) {
         if (stars == null) {
-            jdbc.update("DELETE FROM blog_ratings WHERE blog_id = ? AND user_id = ?", blogId, userId);
+            jdbc.update("DELETE FROM interactions WHERE blog_id = ? AND user_id = ? AND kind = 'RATING'", blogId, userId);
             return;
         }
         Timestamp at = Timestamp.from(now);
         jdbc.update("""
-                INSERT INTO blog_ratings (blog_id, user_id, stars, created_at, updated_at) VALUES (?, ?, ?, ?, ?)
-                ON DUPLICATE KEY UPDATE stars = ?, updated_at = ?""", blogId, userId, stars, at, at, stars, at);
+                INSERT INTO interactions (blog_id, user_id, kind, value, created_at, updated_at)
+                VALUES (?, ?, 'RATING', ?, ?, ?)
+                ON DUPLICATE KEY UPDATE value = ?, updated_at = ?""", blogId, userId, stars, at, at, stars, at);
     }
 
     /** The same for a comment, answer or reply. */
     public void setCommentRating(long commentId, long userId, Integer stars, Instant now) {
         if (stars == null) {
-            jdbc.update("DELETE FROM comment_ratings WHERE comment_id = ? AND user_id = ?", commentId, userId);
+            jdbc.update("DELETE FROM interactions WHERE comment_id = ? AND user_id = ? AND kind = 'RATING'",
+                    commentId, userId);
             return;
         }
         Timestamp at = Timestamp.from(now);
         jdbc.update("""
-                INSERT INTO comment_ratings (comment_id, user_id, stars, created_at, updated_at) VALUES (?, ?, ?, ?, ?)
-                ON DUPLICATE KEY UPDATE stars = ?, updated_at = ?""", commentId, userId, stars, at, at, stars, at);
+                INSERT INTO interactions (comment_id, user_id, kind, value, created_at, updated_at)
+                VALUES (?, ?, 'RATING', ?, ?, ?)
+                ON DUPLICATE KEY UPDATE value = ?, updated_at = ?""", commentId, userId, stars, at, at, stars, at);
     }
 
     /** How many active accounts gave the post each number of stars (stars → ratings; missing = none). */
     public Map<Integer, Integer> blogStars(long blogId) {
         Map<Integer, Integer> result = new HashMap<>();
-        jdbc.query("SELECT r.stars, COUNT(*) FROM blog_ratings r WHERE r.blog_id = ? AND " + Ratings.ACTIVE_RATER
-                + " GROUP BY r.stars", (ResultSet rs) -> {
+        jdbc.query("SELECT r.value, COUNT(*) FROM interactions r WHERE r.blog_id = ? AND r.kind = 'RATING' AND "
+                + Ratings.ACTIVE_RATER + " GROUP BY r.value", (ResultSet rs) -> {
                     while (rs.next()) {
                         result.put(rs.getInt(1), rs.getInt(2));
                     }
@@ -288,7 +284,7 @@ public class BlogDetailRepository {
 
     /** The user's own stars for the post, or null. */
     public Integer myBlogStars(long blogId, long userId) {
-        return jdbc.query("SELECT stars FROM blog_ratings WHERE blog_id = ? AND user_id = ?",
+        return jdbc.query("SELECT value FROM interactions WHERE blog_id = ? AND user_id = ? AND kind = 'RATING'",
                 (rs, i) -> rs.getInt(1), blogId, userId).stream().findFirst().orElse(null);
     }
 
@@ -299,9 +295,9 @@ public class BlogDetailRepository {
     public Map<Long, Ratings.Sum> commentRatings(long blogId) {
         Map<Long, Ratings.Sum> result = new HashMap<>();
         jdbc.query("""
-                SELECT r.comment_id, COUNT(*), SUM(r.stars), SUM(r.stars >= %d)
-                FROM comment_ratings r JOIN comments c ON c.id = r.comment_id
-                WHERE c.blog_id = ? AND %s GROUP BY r.comment_id""".formatted(Ratings.HELPFUL_FROM,
+                SELECT r.comment_id, COUNT(*), SUM(r.value), SUM(r.value >= %d)
+                FROM interactions r JOIN comments c ON c.id = r.comment_id
+                WHERE c.blog_id = ? AND r.kind = 'RATING' AND %s GROUP BY r.comment_id""".formatted(Ratings.HELPFUL_FROM,
                 Ratings.ACTIVE_RATER), (ResultSet rs) -> {
                     while (rs.next()) {
                         // SUM of a comparison is a DECIMAL in MySQL; read as a whole number
@@ -316,8 +312,8 @@ public class BlogDetailRepository {
     public Map<Long, Integer> myCommentStars(long blogId, long userId) {
         Map<Long, Integer> result = new HashMap<>();
         jdbc.query("""
-                SELECT r.comment_id, r.stars FROM comment_ratings r JOIN comments c ON c.id = r.comment_id
-                WHERE c.blog_id = ? AND r.user_id = ?""", (ResultSet rs) -> {
+                SELECT r.comment_id, r.value FROM interactions r JOIN comments c ON c.id = r.comment_id
+                WHERE c.blog_id = ? AND r.user_id = ? AND r.kind = 'RATING'""", (ResultSet rs) -> {
                     while (rs.next()) {
                         result.put(rs.getLong(1), rs.getInt(2));
                     }
@@ -328,8 +324,8 @@ public class BlogDetailRepository {
 
     /** Ratings of active accounts for one comment. */
     public Ratings.Sum commentRating(long commentId) {
-        return jdbc.queryForObject("SELECT COUNT(*), COALESCE(SUM(r.stars), 0) FROM comment_ratings r "
-                        + "WHERE r.comment_id = ? AND " + Ratings.ACTIVE_RATER,
+        return jdbc.queryForObject("SELECT COUNT(*), COALESCE(SUM(r.value), 0) FROM interactions r "
+                        + "WHERE r.comment_id = ? AND r.kind = 'RATING' AND " + Ratings.ACTIVE_RATER,
                 (rs, i) -> new Ratings.Sum(rs.getInt(1), rs.getLong(2)), commentId);
     }
 
@@ -345,15 +341,15 @@ public class BlogDetailRepository {
      */
     public List<String> otherBlogRaterEmails(long blogId, long exceptUserId) {
         return jdbc.query("""
-                SELECT u.email FROM blog_ratings r JOIN users u ON u.id = r.user_id
-                WHERE r.blog_id = ? AND r.user_id <> ?""", (rs, i) -> rs.getString(1), blogId, exceptUserId);
+                SELECT u.email FROM interactions r JOIN users u ON u.id = r.user_id
+                WHERE r.blog_id = ? AND r.kind = 'RATING' AND r.user_id <> ?""", (rs, i) -> rs.getString(1), blogId, exceptUserId);
     }
 
     /** {@link #otherBlogRaterEmails} for a comment, answer or reply. */
     public List<String> otherCommentRaterEmails(long commentId, long exceptUserId) {
         return jdbc.query("""
-                SELECT u.email FROM comment_ratings r JOIN users u ON u.id = r.user_id
-                WHERE r.comment_id = ? AND r.user_id <> ?""", (rs, i) -> rs.getString(1), commentId, exceptUserId);
+                SELECT u.email FROM interactions r JOIN users u ON u.id = r.user_id
+                WHERE r.comment_id = ? AND r.kind = 'RATING' AND r.user_id <> ?""", (rs, i) -> rs.getString(1), commentId, exceptUserId);
     }
 
     /**
@@ -370,10 +366,10 @@ public class BlogDetailRepository {
 
     public void setSaved(long blogId, long userId, boolean on, Instant now) {
         if (on) {
-            jdbc.update("INSERT IGNORE INTO saved_blogs (blog_id, user_id, created_at) VALUES (?, ?, ?)",
+            jdbc.update("INSERT IGNORE INTO interactions (blog_id, user_id, kind, created_at) VALUES (?, ?, 'SAVE', ?)",
                     blogId, userId, Timestamp.from(now));
         } else {
-            jdbc.update("DELETE FROM saved_blogs WHERE blog_id = ? AND user_id = ?", blogId, userId);
+            jdbc.update("DELETE FROM interactions WHERE blog_id = ? AND user_id = ? AND kind = 'SAVE'", blogId, userId);
         }
     }
 
@@ -448,8 +444,7 @@ public class BlogDetailRepository {
     public void blankComment(long commentId, Instant now) {
         jdbc.update("UPDATE comments SET status = 'REMOVED', content = '', removed_at = ? WHERE id = ?",
                 Timestamp.from(now), commentId);
-        jdbc.update("DELETE FROM comment_likes WHERE comment_id = ?", commentId);
-        jdbc.update("DELETE FROM comment_ratings WHERE comment_id = ?", commentId);
+        jdbc.update("DELETE FROM interactions WHERE comment_id = ? AND kind IN ('LIKE', 'RATING')", commentId);
         jdbc.update("UPDATE comments SET like_count = 0 WHERE id = ?", commentId);
     }
 
@@ -474,7 +469,8 @@ public class BlogDetailRepository {
     }
 
     /**
-     * Deletes the post; topics, places, media links, likes, saves and snapshots go with it (CASCADE). Its comments
+     * Deletes the post; topics, places, likes and saves go with it (CASCADE); its media rows stay, unlinked
+     * ({@code media.blog_id} SET NULL), already marked deleted by {@code MediaService.discard}. Its comments
      * are deleted first, newest first: a reply is always newer than the comment it answers, so each comment goes
      * after its replies and no cascade runs down a chain of replies (MySQL refuses cascades deeper than 15 levels,
      * which a thread of 15 nested replies already reaches).

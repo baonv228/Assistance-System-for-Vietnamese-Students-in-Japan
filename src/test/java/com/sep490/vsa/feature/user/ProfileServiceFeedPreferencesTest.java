@@ -6,9 +6,12 @@ import com.sep490.vsa.common.settings.SystemSettings;
 import com.sep490.vsa.feature.blog.AuthorStatusSync;
 import com.sep490.vsa.feature.home.InterestService;
 import com.sep490.vsa.feature.media.MediaService;
+import com.sep490.vsa.feature.quest.QuestSettings;
 import com.sep490.vsa.feature.saved.SavedRepository;
+import com.sep490.vsa.feature.tag.HeldTags;
 import com.sep490.vsa.feature.user.ProfileDtos.FeedPreferencesResponse;
 import com.sep490.vsa.feature.user.ProfileDtos.ProfileResponse;
+import com.sep490.vsa.feature.user.ProfileDtos.QuestPointRule;
 import com.sep490.vsa.feature.user.ProfileDtos.UpdateFeedPreferencesRequest;
 import com.sep490.vsa.feature.user.ProfileDtos.UpdateProfileRequest;
 import jakarta.validation.ConstraintViolation;
@@ -131,9 +134,16 @@ class ProfileServiceFeedPreferencesTest {
         settings = mock(SystemSettings.class);
         saved = mock(SavedRepository.class);
         interests = mock(InterestService.class);
-        service = new ProfileService(users, mock(UserAuthProviderRepository.class), jdbc,
-                Clock.fixed(NOW, ZoneOffset.UTC), settings, saved, mock(ActiveAdminGuard.class),
-                mock(AuthorStatusSync.class), mock(MediaService.class), mock(LiveEvents.class), interests);
+        // quest point values other than the defaults, so the profile shows that it reads them from the settings
+        QuestSettings quests = new QuestSettings();
+        quests.setPointsPerQuest(2);
+        quests.setBonusPoints(3);
+        quests.setStreakEvery(5);
+        quests.setStreakPoints(4);
+        quests.setPointsMonthCap(12);
+        service = new ProfileService(users, jdbc, Clock.fixed(NOW, ZoneOffset.UTC), settings, saved,
+                mock(ActiveAdminGuard.class), mock(AuthorStatusSync.class), mock(MediaService.class), mock(LiveEvents.class),
+                interests, quests);
         member = account(MEMBER_ID, Role.USER, UserStatus.ACTIVE, AREA_ID, "ARR");
     }
 
@@ -151,13 +161,10 @@ class ProfileServiceFeedPreferencesTest {
                     String name = ALL_AREAS.get((Long) args[2]);
                     return name == null ? List.of() : List.of(name);
                 }
-                return List.of();               // ranks, tags, tag requests, daily usage, sign-in providers: none
+                return List.of();               // tags, tag requests, daily usage, sign-in providers: none
             case "queryForObject":
                 if (sql.equals(AREA_CHECK)) {
                     return ACTIVE_AREAS.containsKey((Long) args[2]) ? 1 : 0;
-                }
-                if (sql.startsWith("SELECT coins")) {
-                    return 35;
                 }
                 return null;
             default:
@@ -449,6 +456,8 @@ class ProfileServiceFeedPreferencesTest {
             assertThat(profile.areaId()).isEqualTo(OTHER_AREA_ID);
             assertThat(profile.areaName()).isEqualTo(OTHER_AREA_NAME);
             assertThat(profile.stage()).isEqualTo("LEAVE");
+            // the point rules of "Tôi" show what the quests pay (app.quests.*), not numbers written into the page
+            assertThat(profile.questPointRule()).isEqualTo(new QuestPointRule(2, 3, 5, 4, 12));
         }
 
         @Test
@@ -460,8 +469,11 @@ class ProfileServiceFeedPreferencesTest {
             order.verify(users).findById(MEMBER_ID);
             order.verify(jdbc).queryForObject(eq(AREA_CHECK), eq(Integer.class), eq(OTHER_AREA_ID));
             order.verify(users).flush();
-            order.verify(jdbc).query(eq("SELECT name, min_points, featured_bonus FROM ranks ORDER BY min_points"),
-                    any(RowMapper.class));
+            // The ranks are a code constant since K2: the profile is read again from its tags on
+            // (held tags = the APPROVED tag_requests rows since V38)
+            order.verify(jdbc).query(eq("SELECT t.name, t.color FROM " + HeldTags.FROM
+                    + " WHERE tr.user_id = ? ORDER BY " + HeldTags.ORDER), any(RowMapper.class), eq(MEMBER_ID));
+            assertThat(sqlRun()).noneMatch(sql -> sql.contains("FROM ranks"));
         }
 
         @ParameterizedTest(name = "[{index}] giai đoạn {0}")
@@ -501,7 +513,7 @@ class ProfileServiceFeedPreferencesTest {
             assertApiError(() -> service.update(MEMBER_ID, OFF_AREA_ID, "HOME"), HttpStatus.BAD_REQUEST, INVALID_AREA);
 
             assertUnchanged(member, AREA_ID, "ARR");
-            assertThat(sqlRun()).noneMatch(sql -> sql.contains("FROM ranks"));
+            assertThat(sqlRun()).noneMatch(sql -> sql.contains("FROM " + HeldTags.FROM));
         }
 
         @ParameterizedTest(name = "[{index}] {0}")

@@ -34,12 +34,19 @@ public class QuestSettings {
     private Map<String, Integer> target = new LinkedHashMap<>(Map.of(
             "FLASH_REVIEW", 10, "LISTEN_PHRASES", 3, "LEARN_NEW", 3, "REVIEW_LEARNING", 5, "TOPIC", 5,
             "PHRASE_OF_DAY", 1));
-    private int coinsPerQuest = 10;
-    private int bonusCoins = 20;
-    /** Xu of quests + the all-done bonus in one day, at most. */
-    private int dailyCap = 50;
+    /** Rank points of a completed quest (block K2: the quests pay rank points, no more xu). */
+    private int pointsPerQuest = 1;
+    /** Rank points when every quest of the day is done. */
+    private int bonusPoints = 1;
+    /** Every this many days in a row ... */
     private int streakEvery = 7;
-    private int streakCoins = 50;
+    /** ... gives these rank points. */
+    private int streakPoints = 3;
+    /**
+     * Quest points (quests, day bonus and streak, with the points bought with xu this month) in one Japan month, at most
+     * (QuestPoints). The rank stays as fast to reach as with "Đổi" of before (10 points a month).
+     */
+    private int pointsMonthCap = 10;
     /** Two answers closer than this: the second is kept as a mark but not counted for the quests. */
     private long minAnswerIntervalMs = 1500;
     /** POST /api/me/quests/events per Member and minute. */
@@ -52,7 +59,8 @@ public class QuestSettings {
 
     /**
      * {@code app.quests.interest.*}: how the Member's interests are read and the "Luyện tập" groups each one leads to.
-     * A group is {@code topic:<learning_topics.id>} or {@code category:<place_categories.id>}, preferred ones first.
+     * A group is {@code topic:<catalog_items.code of a LEARNING_TOPIC>} or {@code category:<place_categories.id>},
+     * preferred ones first.
      */
     public static class Interest {
         /** Activity older than this many days is not read (topics the Member chose never expire). */
@@ -67,7 +75,7 @@ public class QuestSettings {
         private int minPerDay = 1;
         /** Blog topic, keyed by its name folded by {@link VietnameseText#squash} ("Y tế" → "yte") → groups. */
         private Map<String, List<String>> blogTopics = new LinkedHashMap<>();
-        /** Guide topic code ({@code guide_topics.code}, e.g. HEALTH) → groups. */
+        /** Guide topic code ({@code catalog_items.code} of a GUIDE_TOPIC, e.g. HEALTH) → groups. */
         private Map<String, List<String>> guideTopics = new LinkedHashMap<>();
 
         /** The groups a blog topic leads to, by its name (accents, case and spaces ignored); empty for none. */
@@ -236,28 +244,20 @@ public class QuestSettings {
         this.target = target;
     }
 
-    public int getCoinsPerQuest() {
-        return coinsPerQuest;
+    public int getPointsPerQuest() {
+        return pointsPerQuest;
     }
 
-    public void setCoinsPerQuest(int coinsPerQuest) {
-        this.coinsPerQuest = coinsPerQuest;
+    public void setPointsPerQuest(int pointsPerQuest) {
+        this.pointsPerQuest = pointsPerQuest;
     }
 
-    public int getBonusCoins() {
-        return bonusCoins;
+    public int getBonusPoints() {
+        return bonusPoints;
     }
 
-    public void setBonusCoins(int bonusCoins) {
-        this.bonusCoins = bonusCoins;
-    }
-
-    public int getDailyCap() {
-        return dailyCap;
-    }
-
-    public void setDailyCap(int dailyCap) {
-        this.dailyCap = dailyCap;
+    public void setBonusPoints(int bonusPoints) {
+        this.bonusPoints = bonusPoints;
     }
 
     public int getStreakEvery() {
@@ -268,12 +268,20 @@ public class QuestSettings {
         this.streakEvery = streakEvery;
     }
 
-    public int getStreakCoins() {
-        return streakCoins;
+    public int getStreakPoints() {
+        return streakPoints;
     }
 
-    public void setStreakCoins(int streakCoins) {
-        this.streakCoins = streakCoins;
+    public void setStreakPoints(int streakPoints) {
+        this.streakPoints = streakPoints;
+    }
+
+    public int getPointsMonthCap() {
+        return pointsMonthCap;
+    }
+
+    public void setPointsMonthCap(int pointsMonthCap) {
+        this.pointsMonthCap = pointsMonthCap;
     }
 
     public long getMinAnswerIntervalMs() {

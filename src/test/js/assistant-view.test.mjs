@@ -7,7 +7,8 @@ import assert from "node:assert/strict";
 import {
     answerHtml, askQaHref, callNumbers, callsHtml, citationsHtml, cut, documentHtml, documentsLeftText,
     emergencyCardHtml, FALLBACK_URGENT, faqSearchHref, feedbackHtml, followUpsHtml, messageHtml, otherHeading,
-    ownAnswer, questionBefore, questionFits, questionLength, questionsLeftText, safeHref, telHref, urgentContacts
+    letterBefore, ownAnswer, questionBefore, questionFits, questionLength, questionsLeftText, safeHref, telHref,
+    urgentContacts
 } from "../../main/resources/static/assets/js/lib/assistant-view.js";
 
 const XSS = `<img src=x onerror="alert(1)">`;
@@ -364,4 +365,52 @@ test("a FAQ source shows its question once: a heading equal to the title is left
     const guide = citationsHtml([{ n: 1, title: "Thẻ cư trú", heading: "4. Đăng ký địa chỉ", sourceType: "GUIDE",
         link: "/guides/2" }]);
     assert.ok(guide.includes("› 4. Đăng ký địa chỉ"));
+});
+
+// ------------------------------------------------------------------ questions about a letter (c=177, 17/12/2026)
+
+test("the reading's translation is headed Bản dịch, not a summary", () => {
+    const html = documentHtml({ docType: "Thiệp chúc Tết", translation: "Chúc mừng năm mới." }, "m3");
+    assert.match(html, /translate<\/span>Bản dịch<\/h4>/);
+    assert.ok(!html.includes("Bản dịch tóm tắt"));
+});
+
+test("an answer citing the letter: its source without a link, the machine-translation disclaimer", () => {
+    const letter = { n: 1, title: "Giấy tờ bạn đã gửi", heading: "Thiệp chúc Tết (年賀状)", sourceType: "LETTER",
+        link: null, sourceUrl: null };
+    const html = messageHtml(answer({ text: "Bản dịch đầy đủ: Chúc mừng năm mới. [1]", citations: [letter] }));
+    assert.match(html, /<span class="as-src-title">Giấy tờ bạn đã gửi<\/span>/);
+    assert.match(html, /› Thiệp chúc Tết \(年賀状\)/);
+    assert.match(html, /mail<\/span>Giấy tờ bạn gửi/);
+    assert.match(html, /Bản dịch máy, chỉ để tham khảo/);
+    assert.ok(!html.includes("thủ tục có thể khác tùy địa phương"));
+    assert.match(html, /data-feedback/);
+    // with a guide as well, both disclaimers
+    const both = messageHtml(answer({ text: "Nộp ở konbini [1][2]", citations: [letter, { ...CITES[0], n: 2 }] }));
+    assert.match(both, /Bản dịch máy/);
+    assert.match(both, /thủ tục có thể khác tùy địa phương/);
+});
+
+test("NOT_FOUND after a letter offers neither the community nor the FAQ", () => {
+    const html = messageHtml(answer({ answerType: "NOT_FOUND", text: "Ảnh giấy tờ không được lưu lại…", citations: [] }),
+        { question: "Đầy đủ ra", afterLetter: true });
+    assert.ok(!html.includes("/qa/ask"));
+    assert.ok(!html.includes("tab=faq"));
+    assert.match(html, /Ảnh giấy tờ không được lưu lại/);
+    assert.match(html, /data-feedback/);
+});
+
+test("letterBefore: only an ANSWERED reading earlier in the conversation counts", () => {
+    const messages = [
+        { role: "USER", kind: "TEXT", text: "Câu 1" }, { role: "ASSISTANT", kind: "TEXT", answerType: "ANSWERED" },
+        { role: "USER", kind: "DOCUMENT", text: "1 ảnh" }, { role: "ASSISTANT", kind: "DOCUMENT", answerType: "BUSY" },
+        { role: "USER", kind: "DOCUMENT", text: "1 ảnh" }, { role: "ASSISTANT", kind: "DOCUMENT", answerType: "ANSWERED" },
+        { role: "USER", kind: "TEXT", text: "Đầy đủ ra" }, { role: "ASSISTANT", kind: "TEXT", answerType: "NOT_FOUND" }
+    ];
+    assert.equal(letterBefore(messages, 1), false);
+    assert.equal(letterBefore(messages, 4), false);
+    assert.equal(letterBefore(messages, 5), false);
+    assert.equal(letterBefore(messages, 7), true);
+    assert.equal(letterBefore(messages, 99), true);
+    assert.equal(letterBefore([], 0), false);
 });

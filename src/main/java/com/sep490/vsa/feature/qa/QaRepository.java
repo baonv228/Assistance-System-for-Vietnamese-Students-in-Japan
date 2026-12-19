@@ -109,14 +109,15 @@ public class QaRepository {
         }
         if (!query.topicIds().isEmpty()) {
             parts.add("""
-                    EXISTS (SELECT 1 FROM blog_topic_links btl JOIN blog_topics t ON t.id = btl.topic_id
-                            WHERE btl.blog_id = b.id AND t.is_active AND btl.topic_id IN (:topicIds))""");
+                    EXISTS (SELECT 1 FROM content_links btl JOIN catalog_items t ON t.id = btl.topic_id
+                            WHERE btl.blog_id = b.id AND t.scope = 'BLOG_TOPIC' AND t.is_active
+                              AND btl.topic_id IN (:topicIds))""");
             params.addValue("topicIds", query.topicIds());
         }
         if (query.keyword() != null) {
             // Question, description, or the name (vi/ja/en) of a linked place; accents and case are ignored
             parts.add("(" + folded("b.title") + " LIKE :kw OR " + folded("b.content") + " LIKE :kw OR EXISTS ("
-                    + "SELECT 1 FROM blog_place_links bpl JOIN places p ON p.id = bpl.place_id "
+                    + "SELECT 1 FROM content_links bpl JOIN places p ON p.id = bpl.place_id "
                     + "WHERE bpl.blog_id = b.id AND p.status = 'ACTIVE' AND (" + folded("p.name_vi") + " LIKE :kw OR "
                     + folded("p.name_ja") + " LIKE :kw OR " + folded("p.name_en") + " LIKE :kw)))");
             params.addValue("kw", "%" + escapeLike(query.keyword()) + "%");
@@ -149,9 +150,9 @@ public class QaRepository {
     /** Topics with the most published questions of active accounts. */
     public List<TopicCount> popularTopics(int limit) {
         return jdbc.query("""
-                SELECT t.id, t.name, COUNT(*) AS questions FROM blog_topic_links btl
-                JOIN blog_topics t ON t.id = btl.topic_id JOIN blogs b ON b.id = btl.blog_id
-                WHERE t.is_active AND b.status = 'PUBLISHED' AND b.blog_type = 'QA' AND %s
+                SELECT t.id, t.name, COUNT(*) AS questions FROM content_links btl
+                JOIN catalog_items t ON t.id = btl.topic_id JOIN blogs b ON b.id = btl.blog_id
+                WHERE t.scope = 'BLOG_TOPIC' AND t.is_active AND b.status = 'PUBLISHED' AND b.blog_type = 'QA' AND %s
                 GROUP BY t.id, t.name, t.is_other, t.sort_order
                 ORDER BY questions DESC, t.is_other, t.sort_order LIMIT :limit""".formatted(ActiveAuthors.of("b")),
                 Map.of("limit", limit), (rs, i) -> new TopicCount(rs.getLong(1), rs.getString(2), rs.getLong(3)));

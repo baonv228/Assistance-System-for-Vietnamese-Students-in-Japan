@@ -16,9 +16,9 @@ import java.util.Map;
  * theo", "Dành cho bạn") and "Tôi".
  * <ul>
  *   <li>A guide with a checklist ("Hướng dẫn chuẩn bị": {@code preparation_enabled} and at least one task) is done
- *   when every task is ticked ({@code guide_preparation_progress}). A row in {@code user_guide_progress} does not
- *   count for it.</li>
- *   <li>Any other guide is done when the Member pressed "Đánh dấu đã xong" ({@code user_guide_progress}).</li>
+ *   when every task is ticked (DONE rows of {@code interactions} with {@code guide_task_id}). A DONE row with
+ *   {@code guide_id} does not count for it.</li>
+ *   <li>Any other guide is done when the Member pressed "Đánh dấu đã xong" (a DONE row with {@code guide_id}).</li>
  * </ul>
  * Read only: ticks are written by {@link GuidePreparationService}, the "đã xong" mark by the guide page's API.
  */
@@ -72,20 +72,20 @@ public class GuideProgressService {
         named.query("""
                 SELECT g.id,
                        (g.preparation_enabled AND COUNT(t.id) > 0) AS checklist,
-                       COUNT(p.task_id) AS tasks_done,
+                       COUNT(p.id) AS tasks_done,
                        COUNT(t.id) AS tasks_total,
-                       MAX(p.completed_at) AS last_tick,
-                       u.done_at AS marked_at,
+                       MAX(p.created_at) AS last_tick,
+                       u.created_at AS marked_at,
                        (SELECT nt.title FROM guide_preparation_tasks nt
-                        LEFT JOIN guide_preparation_progress np ON np.task_id = nt.id AND np.user_id = :user
-                        WHERE nt.guide_id = g.id AND g.preparation_enabled AND np.task_id IS NULL
+                        LEFT JOIN interactions np ON np.guide_task_id = nt.id AND np.user_id = :user AND np.kind = 'DONE'
+                        WHERE nt.guide_id = g.id AND g.preparation_enabled AND np.id IS NULL
                         ORDER BY nt.sort_order, nt.id LIMIT 1) AS next_task
                 FROM guide_items g
                 LEFT JOIN guide_preparation_tasks t ON t.guide_id = g.id AND g.preparation_enabled
-                LEFT JOIN guide_preparation_progress p ON p.task_id = t.id AND p.user_id = :user
-                LEFT JOIN user_guide_progress u ON u.item_id = g.id AND u.user_id = :user
+                LEFT JOIN interactions p ON p.guide_task_id = t.id AND p.user_id = :user AND p.kind = 'DONE'
+                LEFT JOIN interactions u ON u.guide_id = g.id AND u.user_id = :user AND u.kind = 'DONE'
                 WHERE g.id IN (:ids)
-                GROUP BY g.id, g.preparation_enabled, u.done_at""", params, rs -> {
+                GROUP BY g.id, g.preparation_enabled, u.created_at""", params, rs -> {
             long id = rs.getLong("id");
             boolean checklist = rs.getBoolean("checklist");
             int tasksDone = rs.getInt("tasks_done");

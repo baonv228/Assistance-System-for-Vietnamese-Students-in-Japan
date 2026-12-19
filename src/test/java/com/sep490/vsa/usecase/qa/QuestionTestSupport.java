@@ -191,26 +191,28 @@ abstract class QuestionTestSupport extends UseCaseTestBase {
     }
 
     int usagePosts(long userId) {
-        List<Integer> rows = jdbc.queryForList(
-                "SELECT posts FROM user_daily_usage WHERE user_id = ? AND usage_date = ?", Integer.class, userId,
-                java.sql.Date.valueOf(japanToday()));
-        return rows.isEmpty() ? 0 : rows.get(0);
+        return usageCounter(userId, "POSTS");
     }
 
     int usageVideos(long userId) {
+        return usageCounter(userId, "VIDEOS");
+    }
+
+    /** Today's (Japan date) counter of the member in usage_counters; 0 when there is none. */
+    private int usageCounter(long userId, String counter) {
         List<Integer> rows = jdbc.queryForList(
-                "SELECT videos FROM user_daily_usage WHERE user_id = ? AND usage_date = ?", Integer.class, userId,
-                java.sql.Date.valueOf(japanToday()));
+                "SELECT amount FROM usage_counters WHERE owner_key = ? AND usage_date = ? AND counter = ?",
+                Integer.class, userId, java.sql.Date.valueOf(japanToday()), counter);
         return rows.isEmpty() ? 0 : rows.get(0);
     }
 
     List<Long> topicLinks(long blogId) {
-        return jdbc.queryForList("SELECT topic_id FROM blog_topic_links WHERE blog_id = ? ORDER BY topic_id",
+        return jdbc.queryForList("SELECT topic_id FROM content_links WHERE blog_id = ? AND topic_id IS NOT NULL ORDER BY topic_id",
                 Long.class, blogId);
     }
 
     List<Long> placeLinks(long blogId) {
-        return jdbc.queryForList("SELECT place_id FROM blog_place_links WHERE blog_id = ? ORDER BY place_id",
+        return jdbc.queryForList("SELECT place_id FROM content_links WHERE blog_id = ? AND place_id IS NOT NULL ORDER BY place_id",
                 Long.class, blogId);
     }
 
@@ -227,12 +229,13 @@ abstract class QuestionTestSupport extends UseCaseTestBase {
     /** A Blog topic switched off by the Admin (not offered any more), named after the token. */
     long inactiveTopic(String token) {
         String name = "UC tắt " + token;
-        jdbc.update("INSERT INTO blog_topics (name, is_other, sort_order, is_active) VALUES (?, FALSE, 500, FALSE)", name);
-        return jdbc.queryForObject("SELECT id FROM blog_topics WHERE name = ?", Long.class, name);
+        jdbc.update("INSERT INTO catalog_items (scope, name, is_other, sort_order, is_active) VALUES ('BLOG_TOPIC', ?, FALSE, 500, FALSE)", name);
+        return jdbc.queryForObject("SELECT id FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND name = ?", Long.class, name);
     }
 
-    /** Points needed for the highest rank, "Senpai tin cậy". */
+    /** Points needed for the highest rank, "Senpai tin cậy" (a code constant since K2). */
     int senpaiPoints() {
-        return jdbc.queryForObject("SELECT MAX(min_points) FROM ranks", Integer.class);
+        return com.sep490.vsa.feature.user.Ranks.ALL.stream()
+                .mapToInt(com.sep490.vsa.feature.user.Ranks.Rank::minPoints).max().orElseThrow();
     }
 }

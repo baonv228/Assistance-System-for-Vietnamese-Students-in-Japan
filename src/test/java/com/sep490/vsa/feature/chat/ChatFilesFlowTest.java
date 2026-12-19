@@ -239,7 +239,8 @@ class ChatFilesFlowTest extends ChatTestBase {
         assertThat(count("SELECT COUNT(*) FROM chat_files WHERE id IN (?, ?)", freshFile, sentFile)).isEqualTo(2);
         assertThat(jdbc.queryForMap("SELECT content, recalled_at IS NOT NULL AS r FROM chat_messages WHERE id = ?",
                 longAgo)).containsEntry("content", null);
-        assertThat(count("SELECT COUNT(*) FROM chat_message_edits WHERE message_id = ?", longAgo)).isZero();
+        assertThat(count("SELECT COUNT(*) FROM chat_messages WHERE id = ? AND edits IS NULL AND reactions IS NULL",
+                longAgo)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT content FROM chat_messages WHERE id = ?", String.class, recent))
                 .isEqualTo("Tin vừa thu hồi");
         assertThat(count("""

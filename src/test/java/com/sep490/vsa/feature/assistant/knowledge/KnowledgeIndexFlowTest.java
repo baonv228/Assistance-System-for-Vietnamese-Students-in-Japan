@@ -604,9 +604,10 @@ class KnowledgeIndexFlowTest {
     private long guide(String title, String summary, boolean published, boolean deleted, boolean checklist,
                        Section... sections) {
         long id = insert("""
-                INSERT INTO guide_items(stage_code, title, summary, published, topic_code, source_url,
+                INSERT INTO guide_items(stage_code, title, summary, published, topic_id, source_url,
                                         preparation_enabled, deleted_at, created_by)
-                VALUES ('ARR', ?, ?, ?, 'PROCEDURES', 'https://www.moj.go.jp/isa/', ?, ?, ?)""",
+                VALUES ('ARR', ?, ?, ?, (SELECT id FROM catalog_items WHERE scope = 'GUIDE_TOPIC' AND code = 'PROCEDURES'),
+                        'https://www.moj.go.jp/isa/', ?, ?, ?)""",
                 title, summary, published, checklist, deleted ? java.sql.Timestamp.from(Instant.now()) : null, author);
         guides.add(id);
         int order = 1;
@@ -624,17 +625,20 @@ class KnowledgeIndexFlowTest {
 
     private long faq(String question, String answer, boolean published) {
         long id = insert("""
-                INSERT INTO faq_entries(question, answer, topic_code, published, created_by, updated_by)
-                VALUES (?, ?, 'LIVING', ?, ?, ?)""", question, answer, published, author, author);
+                INSERT INTO faq_entries(question, answer, topic_id, published, created_by, updated_by)
+                VALUES (?, ?, (SELECT id FROM catalog_items WHERE scope = 'FAQ_TOPIC' AND code = 'LIVING'), ?, ?, ?)""",
+                question, answer, published, author, author);
         faqs.add(id);
         return id;
     }
 
     private void faqAnswer(long faq, String content) {
-        // Made-up source ids (no foreign key on them): only the text is read
+        // Made-up source ids (no foreign key on them since V38): only the text is read. A USED faq_sources row
         long source = 9_000_000_000L + random.nextInt(1_000_000_000);
-        jdbc.update("INSERT INTO faq_answers(faq_id, question_id, answer_id, content) VALUES (?, ?, ?, ?)", faq,
-                source, source + 1, content);
+        Long author = jdbc.queryForObject("SELECT created_by FROM faq_entries WHERE id = ?", Long.class, faq);
+        jdbc.update("""
+                INSERT INTO faq_sources (question_id, answer_id, status, faq_id, content, processed_by)
+                VALUES (?, ?, 'USED', ?, ?, ?)""", source, source + 1, faq, content, author);
     }
 
     private long manual(String title, String body, String status) {

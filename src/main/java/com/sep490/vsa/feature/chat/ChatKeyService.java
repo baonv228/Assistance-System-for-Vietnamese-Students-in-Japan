@@ -30,7 +30,7 @@ import java.time.ZoneId;
  *       sizes the browser makes (salt 16–48 bytes, iv 12, PBKDF2 iterations 100,000–5,000,000).</li>
  *   <li>A key is shown to its owner and to members who share a conversation with them; anyone else gets 404.</li>
  * </ul>
- * Creating a key locks the member's day row ({@code user_daily_usage}), so two keys made at once are counted and
+ * Creating a key locks the member's DAY row ({@code usage_counters}), so two keys made at once are counted and
  * revoked one after the other and the member always ends with exactly one current key.
  */
 @Service

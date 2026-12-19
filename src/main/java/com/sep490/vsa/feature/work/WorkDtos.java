@@ -113,9 +113,16 @@ public final class WorkDtos {
     public record Blocking(String code, String message, Long shiftId) {
     }
 
-    /** "Kiểm tra nhận thêm ca": nothing is written. */
+    /**
+     * "Kiểm tra nhận thêm ca": nothing is written. {@code after} = the worst window or date the proposed shift counts
+     * in, {@code before} = that same one without it (an edit: without its old version too), both under
+     * {@code allocation} (SPLIT or START_DAY), {@code addedMinutes} = after − before. {@code warnings} = the warnings of
+     * the windows, dates and shift the proposed shift counts in; {@code otherWarnings} = the other warnings of the
+     * dates around, which the shift does not change (QA report 16/12/2026, BUG-W002 / BUG-W003).
+     */
     public record CheckResult(int minutes, boolean crossesMidnight, List<Blocking> blocking, WindowSummary before,
-                              WindowSummary after, List<WorkWarning> warnings, boolean needsConfirmation,
+                              WindowSummary after, Integer addedMinutes, String allocation,
+                              List<WorkWarning> warnings, List<WorkWarning> otherWarnings, boolean needsConfirmation,
                               Integer maxAdditionalMinutes, LocalDate maxAdditionalDate, String disclaimer) {
     }
 

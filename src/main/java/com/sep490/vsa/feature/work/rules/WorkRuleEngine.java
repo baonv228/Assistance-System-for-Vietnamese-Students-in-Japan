@@ -8,6 +8,7 @@ import com.sep490.vsa.feature.work.calc.ShiftSpan;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -19,7 +20,9 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.SortedMap;
+import java.util.SortedSet;
 import java.util.TreeMap;
+import java.util.TreeSet;
 
 /**
  * Runs every {@link WorkRule} under both allocations, keeps the worse level per window (BR-W03), groups consecutive
@@ -182,6 +185,100 @@ public final class WorkRuleEngine {
             worst = worse(worst, vacationSummary(ctx, totals, day));
         }
         return worst;
+    }
+
+    /**
+     * The simulation's main result (QA report 16/12/2026, BUG-W002 / BUG-W003): among the windows and dates a shift
+     * with minutes on {@code dates} counts in — the TERM_WEEK windows holding one of those dates that is a term date
+     * (a vacation date's minutes are not counted there) and the VACATION_DAY dates among them — the worst one in
+     * {@code after} (higher severity, then larger forecast − limit, then earlier), and that same window or date in
+     * {@code baseline}, read under the allocation {@code after} shows there. Windows or dates the shift has no minutes
+     * in are never taken, however bad they are. {@code baseline} and {@code after} hold the same vacations and rules;
+     * {@code dates} are the shift's dates (start date to the date of its last minute, at most a few).
+     */
+    public WindowComparison compare(WorkContext baseline, WorkContext after, Collection<LocalDate> dates) {
+        requireContext(baseline);
+        requireContext(after);
+        Objects.requireNonNull(dates, "dates");
+        SortedSet<LocalDate> days = new TreeSet<>(dates);
+        if (days.isEmpty()) {
+            return WindowComparison.NONE;
+        }
+        LocalDate first = days.first();
+        LocalDate last = days.last();
+        requireRange(after, first, last);
+        Totals withShift = Totals.of(after, first.minusDays(WEEK), last.plusDays(WEEK));
+        Totals without = Totals.of(baseline, first.minusDays(WEEK), last.plusDays(WEEK));
+        Set<LocalDate> windowEnds = new HashSet<>();
+        Set<LocalDate> vacationDays = new HashSet<>();
+        for (LocalDate day : days) {
+            if (withShift.split.vacation(day)) {
+                vacationDays.add(day);
+            } else {
+                for (int k = 0; k < WEEK; k++) {
+                    windowEnds.add(day.plusDays(k));
+                }
+            }
+        }
+        WindowSummary worst = null;
+        Allocation allocation = null;
+        LocalDate kept = null;
+        String keptRule = null;
+        for (LocalDate day = first; !day.isAfter(last.plusDays(WEEK - 1)); day = day.plusDays(1)) {
+            if (windowEnds.contains(day)) {
+                WindowSummary candidate = termSummary(after, withShift, day);
+                if (candidate != null && worse(worst, candidate) == candidate) {
+                    worst = candidate;
+                    allocation = termAllocation(withShift, day);
+                    kept = day;
+                    keptRule = RuleBook.TERM_WEEK;
+                }
+            }
+            if (vacationDays.contains(day)) {
+                WindowSummary candidate = vacationSummary(after, withShift, day);
+                if (candidate != null && worse(worst, candidate) == candidate) {
+                    worst = candidate;
+                    allocation = vacationAllocation(withShift, day);
+                    kept = day;
+                    keptRule = RuleBook.VACATION_DAY;
+                }
+            }
+        }
+        if (worst == null) {
+            return WindowComparison.NONE;
+        }
+        WindowSummary before = RuleBook.TERM_WEEK.equals(keptRule)
+                ? termSummary(baseline, without, kept, allocation)
+                : vacationSummary(baseline, without, kept, allocation);
+        return new WindowComparison(before, worst, allocation);
+    }
+
+    /**
+     * True when a shift with minutes on {@code dates} and the id {@code shiftId} counts in the check, so the check is
+     * one the shift can change: a LABOR_BREAK check is that shift's own; a TERM_WEEK window holds one of the dates that
+     * is a term date (its rule counts term dates only); any other check holds one of the dates.
+     */
+    public static boolean counts(WorkContext ctx, WindowCheck check, Collection<LocalDate> dates, long shiftId) {
+        Objects.requireNonNull(check, "check");
+        if (check.shiftId() != null) {
+            return check.shiftId() == shiftId;
+        }
+        boolean term = RuleBook.TERM_WEEK.equals(check.ruleCode());
+        for (LocalDate day : dates) {
+            boolean inside = !day.isBefore(check.from()) && !day.isAfter(check.to());
+            if (inside && (!term || ctx.vacations().at(day).isEmpty())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The warnings of some checks of one evaluation, grouped and sorted as {@link #evaluate} does. */
+    public List<WorkWarning> warningsOf(WorkContext ctx, Collection<WindowCheck> checks) {
+        requireContext(ctx);
+        List<WindowCheck> sorted = new ArrayList<>(checks);
+        sorted.sort(CHECK_ORDER);
+        return warnings(ctx, sorted, wholeWeekCodes);
     }
 
     /**
@@ -398,6 +495,21 @@ public final class WorkRuleEngine {
     // ---------------------------------------------------------------- summaries and capacity
 
     private static WindowSummary termSummary(WorkContext ctx, Totals totals, LocalDate end) {
+        return termSummary(ctx, totals, end, null);
+    }
+
+    /** The allocation whose numbers a TERM_WEEK summary shows: the higher forecast, then the higher actual, then SPLIT. */
+    private static Allocation termAllocation(Totals totals, LocalDate end) {
+        int i = totals.splitSums.index(end);
+        WindowSums s = totals.splitSums;
+        WindowSums d = totals.startDaySums;
+        boolean takeStartDay = d.termForecast[i] > s.termForecast[i]
+                || (d.termForecast[i] == s.termForecast[i] && d.termActual[i] > s.termActual[i]);
+        return takeStartDay ? Allocation.START_DAY : Allocation.SPLIT;
+    }
+
+    /** The TERM_WEEK summary with the numbers of {@code take}; null = {@link #termAllocation}. */
+    private static WindowSummary termSummary(WorkContext ctx, Totals totals, LocalDate end, Allocation take) {
         Optional<Integer> limitOf = Levels.limit(ctx.rules(), RuleBook.TERM_WEEK, end);
         if (limitOf.isEmpty()) {
             return null;
@@ -410,9 +522,8 @@ public final class WorkRuleEngine {
         int warn = ctx.warnMinutes();
         WindowSums s = totals.splitSums;
         WindowSums d = totals.startDaySums;
-        boolean takeStartDay = d.termForecast[i] > s.termForecast[i]
-                || (d.termForecast[i] == s.termForecast[i] && d.termActual[i] > s.termActual[i]);
-        WindowSums c = takeStartDay ? d : s;
+        Allocation taken = take == null ? termAllocation(totals, end) : take;
+        WindowSums c = taken == Allocation.START_DAY ? d : s;
         boolean sensitive = Levels.term(s.termForecast[i], warn, limit) != Levels.term(d.termForecast[i], warn, limit);
         int forecast = c.termForecast[i];
         int actual = c.termActual[i];
@@ -423,6 +534,20 @@ public final class WorkRuleEngine {
     }
 
     private static WindowSummary vacationSummary(WorkContext ctx, Totals totals, LocalDate day) {
+        return vacationSummary(ctx, totals, day, null);
+    }
+
+    /** The allocation whose numbers a VACATION_DAY summary shows: the higher forecast, then the higher actual, then SPLIT. */
+    private static Allocation vacationAllocation(Totals totals, LocalDate day) {
+        DayTotals s = totals.split;
+        DayTotals d = totals.startDay;
+        boolean takeStartDay = d.forecast(day) > s.forecast(day)
+                || (d.forecast(day) == s.forecast(day) && d.actual(day) > s.actual(day));
+        return takeStartDay ? Allocation.START_DAY : Allocation.SPLIT;
+    }
+
+    /** The VACATION_DAY summary with the numbers of {@code take}; null = {@link #vacationAllocation}. */
+    private static WindowSummary vacationSummary(WorkContext ctx, Totals totals, LocalDate day, Allocation take) {
         if (!totals.split.vacation(day)) {
             return null;
         }
@@ -433,9 +558,8 @@ public final class WorkRuleEngine {
         int limit = limitOf.get();
         DayTotals s = totals.split;
         DayTotals d = totals.startDay;
-        boolean takeStartDay = d.forecast(day) > s.forecast(day)
-                || (d.forecast(day) == s.forecast(day) && d.actual(day) > s.actual(day));
-        DayTotals c = takeStartDay ? d : s;
+        Allocation taken = take == null ? vacationAllocation(totals, day) : take;
+        DayTotals c = taken == Allocation.START_DAY ? d : s;
         boolean sensitive = Levels.day(s.forecast(day), limit) != Levels.day(d.forecast(day), limit);
         int forecast = c.forecast(day);
         int actual = c.actual(day);

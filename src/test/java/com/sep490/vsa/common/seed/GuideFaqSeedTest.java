@@ -39,9 +39,13 @@ class GuideFaqSeedTest {
         assertThat(count("guide_sections")).isEqualTo(26);
         assertThat(count("guide_preparation_tasks")).isEqualTo(12);
         assertThat(count("faq_entries")).isEqualTo(10);
-        assertThat(count("faq_resources")).isEqualTo(2);
+        // the links live in faq_entries.resources since V38 (copied from the rows V19 wrote)
+        assertThat(resourceCount()).isEqualTo(2);
         assertThat(jdbc.queryForObject("""
-                SELECT COUNT(*) FROM faq_resources r JOIN guide_items g ON g.id=r.target_id
+                SELECT COUNT(*) FROM faq_entries f,
+                  JSON_TABLE(f.resources, '$[*]' COLUMNS (kind VARCHAR(20) CHARACTER SET utf8mb4 PATH '$.kind',
+                             target_id BIGINT PATH '$.targetId')) r
+                JOIN guide_items g ON g.id=r.target_id
                 WHERE r.kind='GUIDE' AND g.deleted_at IS NULL AND g.published=TRUE
                 """, Integer.class)).isEqualTo(2);
         for (String key : jdbc.queryForList("SELECT storage_key FROM media WHERE owner_id=(SELECT id FROM users WHERE email='seed-content@local.invalid')", String.class)) {
@@ -56,11 +60,16 @@ class GuideFaqSeedTest {
         assertThat(count("guide_items")).isEqualTo(24);
         assertThat(count("guide_sections")).isEqualTo(26);
         assertThat(count("faq_entries")).isEqualTo(10);
-        assertThat(count("faq_resources")).isEqualTo(2);
+        assertThat(resourceCount()).isEqualTo(2);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM faq_entries WHERE answer='Locally edited answer'", Integer.class)).isEqualTo(1);
     }
 
     private int count(String table) {
         return jdbc.queryForObject("SELECT COUNT(*) FROM " + table, Integer.class);
+    }
+
+    /** Links of every FAQ entry (faq_entries.resources). */
+    private int resourceCount() {
+        return jdbc.queryForObject("SELECT COALESCE(SUM(JSON_LENGTH(resources)), 0) FROM faq_entries", Integer.class);
     }
 }

@@ -184,10 +184,9 @@ public class PlaceAdminService {
         } catch (DuplicateKeyException e) {
             throw ApiException.conflict("Địa điểm này vừa được thêm vào Senpai ơi.");
         }
-        repository.history(id, "CREATED", moderatorId,
-                toJson(Map.of("source", osmId == null ? "MODERATOR" : "OSM", "via", "MODERATOR")), now);
-        activityLog.recordLog(moderatorId, "PLACE_CREATED", "PLACE", id, null, values(v, osmId),
-                "Thêm địa điểm “" + v.nameVi() + "”");
+        activityLog.recordPlaceEvent(moderatorId, "PLACE_CREATED", id, null, values(v, osmId),
+                Map.of("source", osmId == null ? "MODERATOR" : "OSM", "via", "MODERATOR"),
+                "Thêm địa điểm “" + v.nameVi() + "”", now);
         return new PlaceSaved("Đã thêm “" + v.nameVi() + "” vào Senpai ơi.", id, List.of());
     }
 
@@ -245,13 +244,12 @@ public class PlaceAdminService {
         }
         Instant now = clock.instant();
         repository.updatePlace(id, v, now);
-        repository.history(id, "EDITED", moderatorId, toJson(Map.of("changes", changes)), now);
+        activityLog.recordPlaceEvent(moderatorId, "PLACE_UPDATED", id, null, Map.of("changes", changes),
+                Map.of("changes", changes), "Sửa địa điểm “" + v.nameVi() + "”", now);
         if ("USER".equals(p.source())) {
             notifications.send(p.createdBy(), "PLACE_UPDATED", "Moderator đã cập nhật thông tin địa điểm “"
                     + v.nameVi() + "” bạn cắm ghim.", "PLACE", id);
         }
-        activityLog.recordLog(moderatorId, "PLACE_UPDATED", "PLACE", id, null, Map.of("changes", changes),
-                "Sửa địa điểm “" + v.nameVi() + "”");
         return new PlaceSaved("Đã lưu thay đổi.", id, List.of());
     }
 
@@ -277,14 +275,13 @@ public class PlaceAdminService {
         if (!note.isEmpty()) {
             detail.put("note", note);
         }
-        repository.history(id, "REMOVED", moderatorId, toJson(detail), now);
+        activityLog.recordPlaceEvent(moderatorId, "PLACE_REMOVED", id, Map.of("status", "ACTIVE"),
+                withStatus("REMOVED", detail), detail, "Gỡ địa điểm “" + p.nameVi() + "”: " + reason, now);
         pins.closeReportsOnRemoval(id, p.nameVi(), now);
         if ("USER".equals(p.source())) {
             notifications.send(p.createdBy(), "PLACE_REMOVED", "Địa điểm “" + p.nameVi()
                     + "” bạn cắm ghim đã được gỡ khỏi bản đồ: " + reason + ".", "PLACE", id);
         }
-        activityLog.recordLog(moderatorId, "PLACE_REMOVED", "PLACE", id, Map.of("status", "ACTIVE"),
-                withStatus("REMOVED", detail), "Gỡ địa điểm “" + p.nameVi() + "”: " + reason);
         return new Done("Đã gỡ “" + p.nameVi() + "” khỏi bản đồ.", id);
     }
 
@@ -296,9 +293,8 @@ public class PlaceAdminService {
         if (!repository.restore(id, now)) {
             throw ApiException.conflict("Địa điểm này không ở trạng thái đã gỡ.");
         }
-        repository.history(id, "RESTORED", moderatorId, "{}", now);
-        activityLog.recordLog(moderatorId, "PLACE_RESTORED", "PLACE", id, Map.of("status", "REMOVED"),
-                Map.of("status", "ACTIVE"), "Khôi phục địa điểm “" + p.nameVi() + "”");
+        activityLog.recordPlaceEvent(moderatorId, "PLACE_RESTORED", id, Map.of("status", "REMOVED"),
+                Map.of("status", "ACTIVE"), Map.of(), "Khôi phục địa điểm “" + p.nameVi() + "”", now);
         return new Done("Đã khôi phục “" + p.nameVi() + "” lên bản đồ.", id);
     }
 
@@ -394,6 +390,7 @@ public class PlaceAdminService {
             case "MERGED" -> d.has("into") ? "Gộp vào địa điểm #" + d.path("into").asLong()
                     : join("Nhận gộp từ địa điểm #" + d.path("from").asLong()
                     + (d.path("movedReviews").asInt(0) > 0 ? " (" + d.path("movedReviews").asInt() + " review)" : ""), d);
+            case "NOT_DUPLICATE" -> "Đánh dấu không trùng với địa điểm #" + d.path("otherPlaceId").asLong();
             default -> row.action();
         };
         return new HistoryItem(row.action(), row.actorName(), row.at(), text);
@@ -439,14 +436,6 @@ public class PlaceAdminService {
         Map<String, Object> m = new LinkedHashMap<>(detail);
         m.put("status", status);
         return m;
-    }
-
-    private String toJson(Map<String, ?> value) {
-        try {
-            return json.writeValueAsString(value);
-        } catch (JsonProcessingException e) {
-            throw new IllegalStateException(e);
-        }
     }
 
     private static ApiException notFound(String message) {

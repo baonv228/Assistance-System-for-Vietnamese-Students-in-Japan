@@ -1,6 +1,7 @@
 package com.sep490.vsa.feature.admin;
 
 import com.sep490.vsa.common.exception.ApiException;
+import com.sep490.vsa.common.usage.UsageCounters;
 import com.sep490.vsa.feature.admin.AdminAccountDtos.ModeratorCapacity;
 import com.sep490.vsa.feature.admin.AdminOverviewDtos.AccountTiles;
 import com.sep490.vsa.feature.admin.AdminOverviewDtos.Overview;
@@ -201,10 +202,9 @@ public class AdminOverviewService {
         return meters;
     }
 
+    /** The day's server counter in usage_counters, 0 when nothing was counted. */
     private double usageToday(String service, LocalDate today) {
-        List<Double> rows = jdbc.query("SELECT amount FROM api_usage WHERE service = ? AND usage_date = ?",
-                (rs, i) -> rs.getDouble(1), service, java.sql.Date.valueOf(today));
-        return rows.isEmpty() ? 0 : rows.get(0);
+        return UsageCounters.serverAmount(jdbc, today, service);
     }
 
     /** Một thanh hạn mức: cảnh báo khi used*100 >= limit*80 (so sánh không làm tròn), độ rộng tối đa 100%. */

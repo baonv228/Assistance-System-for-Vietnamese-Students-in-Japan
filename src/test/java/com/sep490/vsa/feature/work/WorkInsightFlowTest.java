@@ -318,7 +318,7 @@ class WorkInsightFlowTest extends WorkTestSupport {
 
     private long[] counts(long userId) {
         return new long[]{count("work_shifts", userId), count("work_places", userId), count("work_vacations", userId),
-                total("notifications"), total("point_transactions"), total("coin_transactions"),
+                total("notifications"), total("point_transactions"),
                 total("activity_logs"),
                 jdbc.queryForObject("SELECT COALESCE(SUM(UNIX_TIMESTAMP(updated_at)), 0) FROM work_shifts WHERE user_id = ?",
                         Long.class, userId)};

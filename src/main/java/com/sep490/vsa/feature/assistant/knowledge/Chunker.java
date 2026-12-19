@@ -10,7 +10,7 @@ import java.util.regex.Pattern;
  * <ul>
  *   <li>Guide: an opening passage when it has a summary (summary + stage and topic), one passage per section (heading =
  *       section heading) and one for the preparation checklist when the guide shows it.</li>
- *   <li>FAQ entry: heading = the question, content = the question, the answer and the answers kept in faq_answers
+ *   <li>FAQ entry: heading = the question, content = the question, the answer and the answers kept in faq_sources
  *       (oldest first, as the FAQ page shows them). An entry without any answer text is left out.</li>
  *   <li>MANUAL document: paragraphs grouped under the last heading line before them.</li>
  * </ul>
@@ -48,7 +48,7 @@ public final class Chunker {
     public record Task(String title, String notes) {
     }
 
-    /** A published FAQ entry; {@code answers} = faq_answers contents, oldest first. */
+    /** A published FAQ entry; {@code answers} = the contents kept in faq_sources, oldest first. */
     public record Faq(long id, String question, String answer, List<String> answers) {
     }
 

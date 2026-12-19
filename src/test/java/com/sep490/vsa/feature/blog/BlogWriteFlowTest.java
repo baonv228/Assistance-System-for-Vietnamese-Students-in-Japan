@@ -9,6 +9,7 @@ import com.sep490.vsa.feature.moderation.ImageModerator.Verdict;
 import com.sep490.vsa.feature.moderation.MediaScanService;
 import com.sep490.vsa.feature.notification.NotificationService;
 import com.sep490.vsa.feature.user.PointService;
+import com.sep490.vsa.feature.tag.TagTestSupport;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -120,9 +121,9 @@ class BlogWriteFlowTest {
         tagged = user("USER", 30);
         staff = user("MODERATOR", 30);
         long mentorTag = jdbc.queryForObject("SELECT id FROM tag_types WHERE name = 'Mentor'", Long.class);
-        jdbc.update("INSERT INTO user_tags (user_id, tag_type_id, granted_by) VALUES (?, ?, ?)", tagged, mentorTag, staff);
-        experience = jdbc.queryForObject("SELECT id FROM blog_topics WHERE name = 'Kinh nghiệm'", Long.class);
-        scam = jdbc.queryForObject("SELECT id FROM blog_topics WHERE name = 'Cảnh báo lừa đảo'", Long.class);
+        TagTestSupport.grant(jdbc, tagged, mentorTag, staff);
+        experience = jdbc.queryForObject("SELECT id FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND name = 'Kinh nghiệm'", Long.class);
+        scam = jdbc.queryForObject("SELECT id FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND name = 'Cảnh báo lừa đảo'", Long.class);
         place = jdbc.queryForObject("SELECT MIN(id) FROM places WHERE status = 'ACTIVE'", Long.class);
     }
 
@@ -137,9 +138,9 @@ class BlogWriteFlowTest {
                 .andExpect(jsonPath("$.data.status").value("PUBLISHED")));
 
         assertThat(blogStatus(id)).isEqualTo("PUBLISHED");
-        assertThat(jdbc.queryForList("SELECT topic_id FROM blog_topic_links WHERE blog_id = ?", Long.class, id))
+        assertThat(jdbc.queryForList("SELECT topic_id FROM content_links WHERE blog_id = ? AND topic_id IS NOT NULL", Long.class, id))
                 .containsExactly(experience);
-        assertThat(jdbc.queryForList("SELECT place_id FROM blog_place_links WHERE blog_id = ?", Long.class, id))
+        assertThat(jdbc.queryForList("SELECT place_id FROM content_links WHERE blog_id = ? AND place_id IS NOT NULL", Long.class, id))
                 .containsExactly(place);
         assertThat(points(newbie)).isEqualTo(10);
         assertThat(jdbc.queryForObject("SELECT reason FROM point_transactions WHERE ref_type = 'BLOG' AND ref_id = ?",
@@ -177,6 +178,11 @@ class BlogWriteFlowTest {
         send(veteran, post("POST", "t", "ok", List.of(experience, 999_999L), List.of()))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.data.topicIds").value(containsString("chọn lại")));
+        // A topic of another list in catalog_items (an FAQ topic) is no blog topic
+        long faqTopic = jdbc.queryForObject("SELECT MIN(id) FROM catalog_items WHERE scope = 'FAQ_TOPIC'", Long.class);
+        send(veteran, post("POST", "t", "ok", List.of(experience, faqTopic), List.of()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.data.topicIds").value(BlogWriteService.TOPICS_GONE));
         assertThat(postsBy(veteran)).isZero();
     }
 
@@ -381,7 +387,7 @@ class BlogWriteFlowTest {
         try {
             await().atMost(Duration.ofSeconds(15)).until(() -> jdbc.queryForObject("""
                     SELECT COUNT(*) FROM moderation_scans WHERE target_type = 'MEDIA'
-                    AND target_id = (SELECT media_id FROM blog_media WHERE blog_id = ?)""", Integer.class, id) > 0);
+                    AND target_id = (SELECT id FROM media WHERE blog_id = ?)""", Integer.class, id) > 0);
 
             // Meanwhile the keyword is banned, and the scanner works again
             jdbc.update("INSERT INTO banned_keywords (keyword) VALUES (?)", keyword);
@@ -389,7 +395,7 @@ class BlogWriteFlowTest {
             when(moderator.check(any(byte[].class))).thenReturn(new Verdict("PASS", "{}"));
             jdbc.update("""
                     UPDATE moderation_scans SET created_at = created_at - INTERVAL 2 MINUTE
-                    WHERE target_type = 'MEDIA' AND target_id = (SELECT media_id FROM blog_media WHERE blog_id = ?)""", id);
+                    WHERE target_type = 'MEDIA' AND target_id = (SELECT id FROM media WHERE blog_id = ?)""", id);
             await().atMost(Duration.ofSeconds(10)).until(() -> {
                 publisher.process(id);
                 return "REJECTED".equals(blogStatus(id));
@@ -397,7 +403,7 @@ class BlogWriteFlowTest {
 
             // Rejected without scanning the photo again, no points, and the author is told which keyword
             assertThat(jdbc.queryForObject("""
-                    SELECT m.scan_status FROM blog_media bm JOIN media m ON m.id = bm.media_id WHERE bm.blog_id = ?""",
+                    SELECT m.scan_status FROM media m WHERE m.blog_id = ?""",
                     String.class, id)).isEqualTo("PROCESSING");
             assertThat(points(veteran)).isZero();
             assertThat(jdbc.queryForObject("""
@@ -417,8 +423,9 @@ class BlogWriteFlowTest {
         send(veteran, post("POST", "vay nóng", "https://www.example.com", List.of(experience), List.of()))
                 .andExpect(jsonPath("$.message").value(containsString("tag định danh")));
         // Daily limit (step 3) is reported before the keyword (step 4)
-        jdbc.update("INSERT INTO user_daily_usage (user_id, usage_date, posts) VALUES (?, ?, 3)",
-                newbie, java.sql.Date.valueOf(today()));
+        jdbc.update("""
+                INSERT INTO usage_counters (usage_date, owner_key, user_id, counter, amount)
+                VALUES (?, ?, ?, 'POSTS', 3)""", java.sql.Date.valueOf(today()), newbie, newbie);
         send(newbie, post("POST", "vay nóng", "nội dung", List.of(experience), List.of()))
                 .andExpect(status().isTooManyRequests());
         // Missing fields (step 1) come before everything else
@@ -437,13 +444,13 @@ class BlogWriteFlowTest {
 
         assertThat(points(veteran)).isEqualTo(10);
         Map<String, Object> media = jdbc.queryForMap("""
-                SELECT m.scan_status, m.mime_type, m.width, m.storage_key FROM blog_media bm JOIN media m ON m.id = bm.media_id
-                WHERE bm.blog_id = ?""", id);
+                SELECT m.scan_status, m.mime_type, m.width, m.storage_key FROM media m
+                WHERE m.blog_id = ?""", id);
         assertThat(media).containsEntry("scan_status", "PASSED").containsEntry("mime_type", "image/jpeg");
         assertThat(Files.exists(Path.of(mediaDir).resolve((String) media.get("storage_key")))).isTrue();
         assertThat(jdbc.queryForObject("""
                 SELECT result FROM moderation_scans WHERE target_type = 'MEDIA'
-                AND target_id = (SELECT media_id FROM blog_media WHERE blog_id = ?)""", String.class, id)).isEqualTo("PASS");
+                AND target_id = (SELECT id FROM media WHERE blog_id = ?)""", String.class, id)).isEqualTo("PASS");
         mvc.perform(get("/api/blogs/" + id)).andExpect(jsonPath("$.data.media[0].url").value(containsString("/media/blog/")));
         // The file is served at its public URL
         mvc.perform(get("/media/" + media.get("storage_key")))
@@ -472,7 +479,7 @@ class BlogWriteFlowTest {
         // The pause is over and the scanner works again: the retry publishes the post
         jdbc.update("""
                 UPDATE moderation_scans SET created_at = created_at - INTERVAL 2 MINUTE
-                WHERE target_type = 'MEDIA' AND target_id = (SELECT media_id FROM blog_media WHERE blog_id = ?)""", id);
+                WHERE target_type = 'MEDIA' AND target_id = (SELECT id FROM media WHERE blog_id = ?)""", id);
         publisher.process(id);
         assertThat(blogStatus(id)).isEqualTo("PUBLISHED");
         assertThat(points(veteran)).isEqualTo(10);
@@ -488,8 +495,8 @@ class BlogWriteFlowTest {
 
         assertThat(points(veteran)).isZero();
         Map<String, Object> media = jdbc.queryForMap("""
-                SELECT m.scan_status, m.deleted_at, m.storage_key FROM blog_media bm JOIN media m ON m.id = bm.media_id
-                WHERE bm.blog_id = ?""", id);
+                SELECT m.scan_status, m.deleted_at, m.storage_key FROM media m
+                WHERE m.blog_id = ?""", id);
         assertThat(media.get("scan_status")).isEqualTo("REJECTED");
         assertThat(media.get("deleted_at")).isNotNull();
         await().atMost(Duration.ofSeconds(5))
@@ -517,7 +524,7 @@ class BlogWriteFlowTest {
             posts.add(newer);
             jdbc.update("""
                     INSERT INTO moderation_scans (target_type, target_id, engine, result, detail, created_at)
-                    SELECT 'MEDIA', media_id, 'OPENAI', 'ERROR', '{}', ? FROM blog_media WHERE blog_id = ?""",
+                    SELECT 'MEDIA', id, 'OPENAI', 'ERROR', '{}', ? FROM media WHERE blog_id = ?""",
                     Timestamp.from(Instant.now().minus(Duration.ofMinutes(5))), newer);
             // Waiting posts before it in the job's order (21 here, unless other runs left some): one page of 20 each
             long before = jdbc.queryForObject("""
@@ -536,18 +543,18 @@ class BlogWriteFlowTest {
             assertThat(posts.subList(0, 21)).allSatisfy(id -> assertThat(blogStatus(id)).isEqualTo("PROCESSING"));
             // The stuck ones were tried too (one failed scan each), and the next run starts again from the oldest
             assertThat(jdbc.queryForObject("""
-                    SELECT COUNT(DISTINCT bm.blog_id) FROM moderation_scans s JOIN blog_media bm ON bm.media_id = s.target_id
+                    SELECT COUNT(DISTINCT bm.blog_id) FROM moderation_scans s JOIN media bm ON bm.id = s.target_id
                     WHERE s.target_type = 'MEDIA' AND s.result = 'ERROR' AND bm.blog_id IN (%s)"""
                     .formatted(String.join(",", posts.subList(0, 21).stream().map(String::valueOf).toList())),
                     Integer.class)).isEqualTo(21);
         } finally {
             for (long id : posts) {
                 List<String> keys = jdbc.queryForList("""
-                        SELECT m.storage_key FROM blog_media bm JOIN media m ON m.id = bm.media_id WHERE bm.blog_id = ?""",
+                        SELECT m.storage_key FROM media m WHERE m.blog_id = ?""",
                         String.class, id);
                 jdbc.update("""
                         DELETE FROM moderation_scans WHERE target_type = 'MEDIA'
-                          AND target_id IN (SELECT media_id FROM blog_media WHERE blog_id = ?)""", id);
+                          AND target_id IN (SELECT id FROM media WHERE blog_id = ?)""", id);
                 jdbc.update("DELETE FROM point_transactions WHERE ref_type = 'BLOG' AND ref_id = ?", id);
                 jdbc.update("DELETE FROM blogs WHERE id = ?", id);
                 for (String key : keys) {
@@ -573,7 +580,7 @@ class BlogWriteFlowTest {
         jdbc.update("""
                 INSERT INTO media (owner_id, media_type, storage_key, mime_type, size_bytes, scan_status)
                 VALUES (?, 'IMAGE', ?, 'image/jpeg', 3, 'PROCESSING')""", veteran, key);
-        jdbc.update("INSERT INTO blog_media (blog_id, media_id) SELECT ?, id FROM media WHERE storage_key = ?", id, key);
+        jdbc.update("UPDATE media SET blog_id = ? WHERE storage_key = ?", id, key);
         return id;
     }
 
@@ -581,8 +588,8 @@ class BlogWriteFlowTest {
     void deletingAPostRemovesItsFiles() throws Exception {
         long id = created(send(veteran, post("POST", "Sẽ xóa", "nội dung", List.of(experience), List.of()), photo()));
         await().atMost(Duration.ofSeconds(15)).until(() -> "PUBLISHED".equals(blogStatus(id)));
-        String key = jdbc.queryForObject("SELECT m.storage_key FROM blog_media bm JOIN media m ON m.id = bm.media_id "
-                + "WHERE bm.blog_id = ?", String.class, id);
+        String key = jdbc.queryForObject("SELECT m.storage_key FROM media m "
+                + "WHERE m.blog_id = ?", String.class, id);
         mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/api/blogs/" + id)
                         .session(session(veteran, "USER")).cookie(new Cookie("XSRF-TOKEN", CSRF)).header("X-XSRF-TOKEN", CSRF))
                 .andExpect(status().isOk());
@@ -720,14 +727,15 @@ class BlogWriteFlowTest {
         return LocalDate.now(ZoneId.of("Asia/Tokyo"));
     }
 
+    /** Today's POSTS and VIDEOS counters of usage_counters (block K6); a missing counter is 0. */
     private Map<String, Object> usage(long userId) {
-        List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT posts, videos FROM user_daily_usage WHERE user_id = ? AND usage_date = ?",
-                userId, java.sql.Date.valueOf(today()));
-        if (rows.isEmpty()) {
-            return Map.of("posts", 0, "videos", 0);
-        }
-        return Map.of("posts", ((Number) rows.get(0).get("posts")).intValue(),
-                "videos", ((Number) rows.get(0).get("videos")).intValue());
+        Map<String, Object> usage = new java.util.HashMap<>(Map.of("posts", 0, "videos", 0));
+        jdbc.query("""
+                SELECT counter, amount FROM usage_counters
+                WHERE owner_key = ? AND usage_date = ? AND counter IN ('POSTS', 'VIDEOS')""",
+                (java.sql.ResultSet rs) -> {
+                    usage.put(rs.getString(1).toLowerCase(java.util.Locale.ROOT), rs.getInt(2));
+                }, userId, java.sql.Date.valueOf(today()));
+        return usage;
     }
 }

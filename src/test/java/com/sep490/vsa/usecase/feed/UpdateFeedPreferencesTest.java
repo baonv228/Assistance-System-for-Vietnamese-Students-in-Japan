@@ -261,7 +261,7 @@ class UpdateFeedPreferencesTest extends FeedTestSupport {
     void atMostFiveInterestTopics() throws Exception {
         long me = member();
         List<Long> six = jdbc.queryForList("""
-                SELECT id FROM blog_topics WHERE is_active AND NOT is_other ORDER BY sort_order LIMIT 6""", Long.class);
+                SELECT id FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND is_active AND NOT is_other ORDER BY sort_order LIMIT 6""", Long.class);
 
         putAs(me, prefs(null, "ARR", six.subList(0, 5)), "/api/me/feed-preferences").andExpect(status().isOk());
         assertThat(storedTopics(me)).hasSize(5);
@@ -340,7 +340,7 @@ class UpdateFeedPreferencesTest extends FeedTestSupport {
     }
 
     private List<Long> storedTopics(long userId) {
-        return jdbc.queryForList("SELECT topic_id FROM user_interest_topics WHERE user_id = ?", Long.class, userId);
+        return jdbc.queryForList("SELECT topic_id FROM interactions WHERE user_id = ? AND kind = 'INTEREST'", Long.class, userId);
     }
 
     private static List<Long> longs(JsonNode array) {

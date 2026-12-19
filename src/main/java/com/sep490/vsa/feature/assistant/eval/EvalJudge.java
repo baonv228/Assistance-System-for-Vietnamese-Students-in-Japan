@@ -17,7 +17,7 @@ import java.util.List;
  * LLM-as-judge of faithfulness: the model reads the passages the assistant was given, the question and the answer, and
  * scores 1–5 how well every statement of the answer is supported by the passages. It is the same model that wrote the
  * answer (a known limitation: a model tends to accept its own wording), so the score only complements the
- * deterministic checks of {@link AnswerChecks}. Requests count in {@code api_usage} as {@link #USAGE}.
+ * deterministic checks of {@link AnswerChecks}. Requests count in {@code usage_counters} as {@link #USAGE}.
  */
 public final class EvalJudge {
 

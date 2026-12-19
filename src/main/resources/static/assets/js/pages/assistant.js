@@ -8,8 +8,8 @@
 import { apiClient, ApiError } from "../api/client.js";
 import { mountSiteHeader, showSiteNotice } from "../components/site-header.js";
 import {
-    callNumbers, callsHtml, documentsLeftText, messageHtml, PHOTOS_MAX, QUESTION_MAX, QUESTION_MIN, questionBefore,
-    questionFits, questionLength, questionsLeftText, urgentContacts
+    callNumbers, callsHtml, documentsLeftText, letterBefore, messageHtml, PHOTOS_MAX, QUESTION_MAX, QUESTION_MIN,
+    questionBefore, questionFits, questionLength, questionsLeftText, urgentContacts
 } from "../lib/assistant-view.js";
 import { touchOnly } from "../lib/device.js";
 import { isImageFile, unreadableImage } from "../lib/media-files.js";
@@ -190,7 +190,9 @@ function drawConversation() {
     els.del.hidden = false;
     const messages = conversation.messages;
     setLog(messages.length
-        ? messages.map((m, i) => messageHtml(m, { question: questionBefore(messages, i), urgent: urgentNow })).join("")
+        ? messages.map((m, i) => messageHtml(m, {
+            question: questionBefore(messages, i), urgent: urgentNow, afterLetter: letterBefore(messages, i)
+        })).join("")
         : welcomeHtml(), true);
     fillEmergency();
     markCurrent();
@@ -431,7 +433,9 @@ function received(result, mine, pending) {
     }
     const asked = result.question?.kind === "DOCUMENT" ? "" : String(result.question?.text ?? "");
     // an emergency card comes with the answer, already holding the numbers when they were read (nothing redrawn after)
-    els.log.insertAdjacentHTML("beforeend", messageHtml(result.answer, { question: asked, urgent: urgentNow }));
+    const afterLetter = letterBefore(conversation.messages, conversation.messages.length - 1);
+    els.log.insertAdjacentHTML("beforeend",
+        messageHtml(result.answer, { question: asked, urgent: urgentNow, afterLetter }));
     const answer = els.log.lastElementChild;
     fillEmergency();
     markCurrent();

@@ -89,6 +89,18 @@
 .check:hover { background: var(--surface-2); }
 .check input { width: 18px; height: 18px; accent-color: var(--brand); margin: 0; }
 
+/* blog.html: "Số sao" (lib/star-filter.js): one choice, the averages each holds, how many posts it would show */
+.stars-panel { width: min(300px, calc(100vw - 32px)); max-height: none; }
+.star-opt { align-items: center; }
+.star-opt input { flex: none; }
+.so-text { display: grid; gap: 1px; flex: 1; min-width: 0; }
+.so-text b { font-size: 14px; }
+.so-text small { color: var(--muted); font-size: 12.5px; }
+.so-count { flex: none; font-size: 12.5px; white-space: nowrap; }
+.star-opt.off { color: var(--muted); cursor: not-allowed; }
+.star-opt.off:hover { background: none; }
+.stars-note { margin: 4px 10px 6px; font-size: 12.5px; line-height: 1.45; }
+
 .chips { gap: 6px; }
 .chip { border: 0; cursor: pointer; font: inherit; font-size: 13px; font-weight: 600; }
 .chip .ic { font-size: 15px; }
@@ -618,6 +630,13 @@ html.pm-lock { overflow: hidden; }
 .corder-text b { font-size: 16px; }
 .corder-text span { color: var(--muted); font-size: 13.5px; font-weight: 400; line-height: 1.4; }
 .pmenu-item .corder-check { flex: none; margin-top: 1px; color: var(--brand); }
+/* "Số sao ▾" beside it (lib/star-filter.js): the comments of one number of stars, with a line saying how many */
+.corder-btn + .corder-btn { margin-left: 0; }
+.cstars-btn .ic:first-child { font-size: 19px; margin-right: 2px; }
+.cstars-btn.on { background: var(--brand-soft); color: var(--brand-text); }
+.cstars-summary { margin: 0 0 8px; }
+.cstars-ctx-note { display: flex; align-items: center; gap: 4px; margin: 0 0 4px; font-size: 13px; }
+.cstars-ctx-note .ic { font-size: 17px; }
 
 /* report dialog of the cards (post-menu.js reportPostDialog); the post page has its own .dlg */
 .post-report-dlg {

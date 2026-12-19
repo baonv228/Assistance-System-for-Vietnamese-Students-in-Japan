@@ -1,7 +1,5 @@
 package com.sep490.vsa.feature.user;
 
-import com.sep490.vsa.feature.coin.CoinLedger;
-import com.sep490.vsa.feature.coin.CoinText;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -9,6 +7,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
 
@@ -16,9 +16,11 @@ import java.util.Map;
  * UC-U10 "Lịch sử điểm" on Tôi: the user's point changes, newest first, 20 a page, each with its reason and the
  * content it is about. The content is linked only while people can still see it (a published post or question, a
  * published review of an active place or of an event not deleted, an approved place); otherwise the line says what it
- * was without a link. Reads other features' tables with plain SQL and never writes them. Points bought with "xu"
- * (reason COIN_EXCHANGE, ref COIN = the EXCHANGE row of coin_transactions) read "Đổi 150 xu" and always lead to the
- * quests ("/quests").
+ * was without a link. Reads other features' tables with plain SQL and never writes them. The daily quests pay rank
+ * points since block K2 (QUEST_DONE ref QUEST = the quest row; QUEST_DAY_DONE and QUEST_STREAK ref QUEST_DAY = the done
+ * day): their lines name the quest or the day and lead to the quests ("/quests", sent on to "Nhật ngữ" on the web). The
+ * lines of points bought with the "xu" of before (reason COIN_EXCHANGE, ref COIN) stay with their label only: the xu are
+ * gone, so they have neither title nor link.
  */
 @Service
 public class PointHistoryService {
@@ -26,19 +28,25 @@ public class PointHistoryService {
     static final int PAGE_SIZE = 20;
 
     /** Reasons written by PointService callers, as the page shows them. */
-    static final Map<String, String> REASONS = Map.of(
-            "REVIEW_CREATED", "Viết review",
-            "BLOG_CREATED", "Đăng bài viết",
-            "BEST_ANSWER", "Câu trả lời hay nhất",
-            "BEST_ANSWER_CHANGED", "Không còn là câu trả lời hay nhất",
-            "PIN_APPROVED", "Ghim được duyệt",
-            "CONTENT_DELETED", "Tự xóa nội dung, điểm được thu lại",
-            "CONTENT_REMOVED", "Nội dung bị Moderator gỡ",
-            "CONTENT_RESTORED", "Moderator khôi phục nội dung",
-            CoinLedger.POINT_REASON, "Đổi xu nhiệm vụ");
+    static final Map<String, String> REASONS = Map.ofEntries(
+            Map.entry("REVIEW_CREATED", "Viết review"),
+            Map.entry("BLOG_CREATED", "Đăng bài viết"),
+            Map.entry("BEST_ANSWER", "Câu trả lời hay nhất"),
+            Map.entry("BEST_ANSWER_CHANGED", "Không còn là câu trả lời hay nhất"),
+            Map.entry("PIN_APPROVED", "Ghim được duyệt"),
+            Map.entry("CONTENT_DELETED", "Tự xóa nội dung, điểm được thu lại"),
+            Map.entry("CONTENT_REMOVED", "Nội dung bị Moderator gỡ"),
+            Map.entry("CONTENT_RESTORED", "Moderator khôi phục nội dung"),
+            Map.entry("QUEST_DONE", "Nhiệm vụ hằng ngày"),
+            Map.entry("QUEST_DAY_DONE", "Xong mọi nhiệm vụ trong ngày"),
+            Map.entry("QUEST_STREAK", "Chuỗi ngày học"),
+            // Points bought with xu before block K2 (no new line is written): the label only, no title or link
+            Map.entry("COIN_EXCHANGE", "Đổi xu nhiệm vụ"));
 
-    /** Where the line of an exchange of xu leads: the quests that earned them (the web sends /quests to "Nhật ngữ"). */
-    static final String COIN_LINK = "/quests";
+    /** Where the lines of the daily quests lead (the web sends /quests to "Nhật ngữ", the app opens its quests). */
+    static final String QUEST_LINK = "/quests";
+
+    private static final DateTimeFormatter DAY_MONTH = DateTimeFormatter.ofPattern("dd/MM");
 
     public record PointLine(long id, int delta, String reason, String reasonLabel, String title, String link,
                             Instant createdAt) {
@@ -64,7 +72,7 @@ public class PointHistoryService {
                        e.id, e.title, e.deleted_at IS NULL AND r.status = 'PUBLISHED' AS review_event_shown,
                        COALESCE(pm.id, pl.id), COALESCE(pm.name_vi, pl.name_vi),
                        COALESCE(pm.status, pl.status) = 'ACTIVE' AS place_shown,
-                       -ct.delta AS coins_spent
+                       uq.title AS quest_title, ud.quest_date AS quest_day, ud.streak AS quest_streak
                 FROM point_transactions t
                 LEFT JOIN blogs b ON t.ref_type = 'BLOG' AND b.id = t.ref_id
                 LEFT JOIN comments c ON t.ref_type = 'COMMENT' AND c.id = t.ref_id
@@ -74,7 +82,8 @@ public class PointHistoryService {
                 LEFT JOIN events e ON e.id = r.event_id
                 LEFT JOIN places pl ON t.ref_type = 'PLACE' AND pl.id = t.ref_id
                 LEFT JOIN places pm ON pm.id = pl.merged_into_id AND pl.status = 'MERGED'
-                LEFT JOIN coin_transactions ct ON t.ref_type = 'COIN' AND ct.id = t.ref_id AND ct.user_id = t.user_id
+                LEFT JOIN user_daily_quests uq ON t.ref_type = 'QUEST' AND uq.id = t.ref_id AND uq.user_id = t.user_id
+                LEFT JOIN user_quest_days ud ON t.ref_type = 'QUEST_DAY' AND ud.id = t.ref_id AND ud.user_id = t.user_id
                 WHERE t.user_id = ?
                 ORDER BY t.created_at DESC, t.id DESC
                 LIMIT ? OFFSET ?""", (rs, i) -> line(rs), userId, PAGE_SIZE, p * PAGE_SIZE);
@@ -115,18 +124,35 @@ public class PointHistoryService {
                     link = "/map?place=" + rs.getLong(20);
                 }
             }
-            case CoinLedger.POINT_REF -> {
-                // Points bought with xu: the EXCHANGE row of coin_transactions says how many xu they cost
-                long coins = rs.getLong("coins_spent");
-                title = rs.wasNull() ? null : CoinText.pointLineTitle(coins);
-                link = COIN_LINK;
+            case "QUEST" -> {
+                // A completed quest (QUEST_DONE): its title as shown that day
+                title = rs.getString("quest_title");
+                link = QUEST_LINK;
             }
+            case "QUEST_DAY" -> {
+                // A day with every quest done (QUEST_DAY_DONE) or a streak milestone of that day (QUEST_STREAK)
+                title = questDayTitle(rs);
+                link = QUEST_LINK;
+            }
+            // "COIN" (COIN_EXCHANGE lines of before): the xu are gone, nothing to name or open
             default -> {
             }
         }
         String reason = rs.getString("reason");
         return new PointLine(rs.getLong("id"), rs.getInt("delta"), reason, REASONS.getOrDefault(reason, reason), title,
                 link, rs.getTimestamp("created_at").toInstant());
+    }
+
+    private static String questDayTitle(ResultSet rs) throws SQLException {
+        LocalDate day = rs.getObject("quest_day", LocalDate.class);
+        if (day == null) {
+            return null;
+        }
+        if ("QUEST_STREAK".equals(rs.getString("reason"))) {
+            int streak = rs.getInt("quest_streak");
+            return rs.wasNull() ? null : "Học " + streak + " ngày liên tiếp";
+        }
+        return "Nhiệm vụ ngày " + DAY_MONTH.format(day);
     }
 
     private static String blogLink(String type, long id) {

@@ -217,10 +217,10 @@ class NotificationServiceTest {
         @Test
         @DisplayName("UTC-011 Không có ref_type, ref_id: ghi NULL, vẫn báo live")
         void utc011_send_storesNullReference() {
-            service.send(USER_ID, "QUEST_STREAK", "Bạn đã học 7 ngày liên tiếp. +50 xu.", null, null);
+            service.send(USER_ID, "QUEST_STREAK", "Bạn đã học 7 ngày liên tiếp. +3 điểm.", null, null);
 
             verify(jdbc).update(contains("INSERT INTO notifications"), eq(USER_ID), eq("QUEST_STREAK"),
-                    eq("Bạn đã học 7 ngày liên tiếp. +50 xu."), isNull(), isNull(), eq(Timestamp.from(NOW)));
+                    eq("Bạn đã học 7 ngày liên tiếp. +3 điểm."), isNull(), isNull(), eq(Timestamp.from(NOW)));
             verify(live).publish(eq(USER_ID), eq("notification"), any());
         }
 

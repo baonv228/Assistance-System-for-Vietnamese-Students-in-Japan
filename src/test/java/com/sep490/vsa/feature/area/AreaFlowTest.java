@@ -150,7 +150,6 @@ class AreaFlowTest {
                     .isEqualTo(ADACHI);
             assertThat(jdbc.queryForObject("SELECT area_id FROM places WHERE id = ?", Long.class, vn)).isNull();
         } finally {
-            jdbc.update("DELETE FROM place_history WHERE place_id IN (?, ?)", jp, vn);
             jdbc.update("DELETE FROM places WHERE id IN (?, ?)", jp, vn);
         }
     }

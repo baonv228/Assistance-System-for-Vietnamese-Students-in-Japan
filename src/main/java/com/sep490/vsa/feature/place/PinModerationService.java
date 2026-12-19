@@ -1,7 +1,5 @@
 package com.sep490.vsa.feature.place;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sep490.vsa.common.exception.ApiException;
 import com.sep490.vsa.common.settings.SystemSettings;
 import com.sep490.vsa.common.text.VietnameseText;
@@ -44,7 +42,8 @@ import java.util.stream.Stream;
 /**
  * The Moderator's place queues: "Ghim mới" (UC-M05 browse, UC-M06 approve / reject / merge a community pin) and
  * "Báo đóng cửa" (UC-M04 AF4/AF5: confirm the label, or keep the place open and drop the reports; the label can be
- * taken off again when the place reopens). Every action writes {@code place_history}, the activity log and, for a
+ * taken off again when the place reopens). Every action writes one activity log row per place it changes (target
+ * PLACE, with the line of the place's "Lịch sử" tab, {@link ActivityLogService#recordPlaceEvent}) and, for a
  * community pin, a notification to its author. A place another Moderator handled a moment ago answers 409.
  */
 @Service
@@ -62,14 +61,13 @@ public class PinModerationService {
     private final NotificationService notifications;
     private final ActivityLogService activityLog;
     private final SystemSettings settings;
-    private final ObjectMapper json;
     private final Clock clock;
     private final String mediaBaseUrl;
 
     public PinModerationService(PlaceModerationRepository repository, MapRepository mapRepository, MediaService media,
                                 PointService points, ContentReportService reports,
                                 NotificationService notifications, ActivityLogService activityLog,
-                                SystemSettings settings, ObjectMapper json, Clock clock,
+                                SystemSettings settings, Clock clock,
                                 @Value("${app.media.public-base-url:/media/}") String mediaBaseUrl) {
         this.repository = repository;
         this.mapRepository = mapRepository;
@@ -79,7 +77,6 @@ public class PinModerationService {
         this.notifications = notifications;
         this.activityLog = activityLog;
         this.settings = settings;
-        this.json = json;
         this.clock = clock;
         this.mediaBaseUrl = mediaBaseUrl;
     }
@@ -150,12 +147,11 @@ public class PinModerationService {
             changes.put("categoryId", List.of(p.categoryId(), categoryId));
             shown.add(change("Danh mục", categoryOf(p.categoryId()).name(), categoryOf(categoryId).name()));
         }
-        repository.history(id, "APPROVED", moderatorId, toJson(Map.of("changes", shown)), now);
+        activityLog.recordPlaceEvent(moderatorId, "PIN_APPROVED", id, Map.of("status", "PENDING"),
+                withStatus("ACTIVE", changes), Map.of("changes", shown), "Duyệt ghim “" + nameVi + "”", now);
         points.add(p.createdBy(), PointService.PIN_APPROVED, "PIN_APPROVED", "PLACE", id);
         notifications.send(p.createdBy(), "PIN_APPROVED",
                 "Ghim “" + nameVi + "” đã được duyệt. +" + PointService.PIN_APPROVED + " điểm.", "PLACE", id);
-        activityLog.recordLog(moderatorId, "PIN_APPROVED", "PLACE", id, Map.of("status", "PENDING"),
-                withStatus("ACTIVE", changes), "Duyệt ghim “" + nameVi + "”");
         return new Done("Đã duyệt ghim. Địa điểm đã hiện trên bản đồ.", id);
     }
 
@@ -174,11 +170,11 @@ public class PinModerationService {
             throw ApiException.conflict(HANDLED);
         }
         repository.reviewOf(id, p.createdBy()).ifPresent(this::deleteReview);
-        repository.history(id, "REJECTED", moderatorId, toJson(Map.of("reason", reason)), now);
+        activityLog.recordPlaceEvent(moderatorId, "PIN_REJECTED", id, Map.of("status", "PENDING"),
+                Map.of("status", "REJECTED", "reason", reason), Map.of("reason", reason),
+                "Từ chối ghim “" + p.nameVi() + "”: " + reason, now);
         notifications.send(p.createdBy(), "PIN_REJECTED", "Ghim “" + p.nameVi() + "” bị từ chối: " + reason + ".",
                 "PLACE", id);
-        activityLog.recordLog(moderatorId, "PIN_REJECTED", "PLACE", id, Map.of("status", "PENDING"),
-                Map.of("status", "REJECTED", "reason", reason), "Từ chối ghim “" + p.nameVi() + "”: " + reason);
         return new Done("Đã từ chối ghim.", null);
     }
 
@@ -216,15 +212,17 @@ public class PinModerationService {
             throw ApiException.conflict(HANDLED);
         }
         repository.moveSaves(id, target.id());
-        repository.insertMerge(target.id(), id, "{}", moved, moderatorId, now);
-        repository.history(id, "MERGED", moderatorId, toJson(Map.of("into", target.id(), "pin", true)), now);
-        repository.history(target.id(), "MERGED", moderatorId, toJson(Map.of("from", id, "pin", true)), now);
+        // One row on each place (before K5: a row of the merges table and a history row on each place)
+        activityLog.recordPlaceEvent(moderatorId, "PIN_MERGED", id, Map.of("status", "PENDING"),
+                Map.of("status", "MERGED", "into", target.id(), "movedReviews", moved),
+                Map.of("into", target.id(), "pin", true),
+                "Gộp ghim “" + p.nameVi() + "” vào “" + target.nameVi() + "”", now);
+        activityLog.recordPlaceEvent(moderatorId, "PIN_MERGED", target.id(), null,
+                Map.of("pin", id, "movedReviews", moved), Map.of("from", id, "pin", true),
+                "“" + target.nameVi() + "” nhận gộp ghim “" + p.nameVi() + "”", now);
         notifications.send(p.createdBy(), "PIN_MERGED", "Ghim “" + p.nameVi() + "” trùng với “" + target.nameVi()
                 + "” đã có trên Senpai ơi" + (moved > 0 ? ", review của bạn đã được chuyển sang đó." : "."),
                 "PLACE", target.id());
-        activityLog.recordLog(moderatorId, "PIN_MERGED", "PLACE", id, Map.of("status", "PENDING"),
-                Map.of("status", "MERGED", "into", target.id(), "movedReviews", moved),
-                "Gộp ghim “" + p.nameVi() + "” vào “" + target.nameVi() + "”");
         return new Done("Đã gộp ghim vào “" + target.nameVi() + "”.", target.id());
     }
 
@@ -257,14 +255,13 @@ public class PinModerationService {
         } else {
             repository.deleteClosedReports(id);
         }
-        repository.history(id, closed ? "CLOSED" : "REOPENED", moderatorId, toJson(Map.of("reports", handled)), now);
+        activityLog.recordPlaceEvent(moderatorId, closed ? "PLACE_CLOSED" : "PLACE_REOPENED", id,
+                Map.of("closed", !closed), Map.of("closed", closed, "reports", handled), Map.of("reports", handled),
+                (closed ? "Gắn nhãn đã đóng cửa “" : "Gỡ nhãn đóng cửa “") + p.nameVi() + "”", now);
         if (closed && "USER".equals(p.source())) {
             notifications.send(p.createdBy(), "PLACE_CLOSED", "Địa điểm “" + p.nameVi()
                     + "” đã được gắn nhãn đã đóng cửa theo báo cáo của cộng đồng.", "PLACE", id);
         }
-        activityLog.recordLog(moderatorId, closed ? "PLACE_CLOSED" : "PLACE_REOPENED", "PLACE", id,
-                Map.of("closed", !closed), Map.of("closed", closed, "reports", handled),
-                (closed ? "Gắn nhãn đã đóng cửa “" : "Gỡ nhãn đóng cửa “") + p.nameVi() + "”");
         return new Done(closed ? "Đã gắn nhãn đã đóng cửa." : "Đã gỡ nhãn đóng cửa.", id);
     }
 
@@ -302,11 +299,10 @@ public class PinModerationService {
         if (handled == 0) {
             throw ApiException.conflict("Các báo cáo của địa điểm này đã được xử lý.");
         }
-        repository.history(id, "REPORTS_HANDLED", moderatorId,
-                toJson(Map.of("kind", "WRONG_INFO", "outcome", fixed ? "FIXED" : "DISMISSED", "reports", handled)), now);
-        activityLog.recordLog(moderatorId, fixed ? "PLACE_REPORTS_RESOLVED" : "PLACE_REPORTS_DISMISSED", "PLACE", id,
+        activityLog.recordPlaceEvent(moderatorId, fixed ? "PLACE_REPORTS_RESOLVED" : "PLACE_REPORTS_DISMISSED", id,
                 Map.of("reports", handled), null,
-                (fixed ? "Đã xử lý " : "Bỏ qua ") + handled + " báo cáo sai thông tin của “" + p.nameVi() + "”");
+                Map.of("kind", "WRONG_INFO", "outcome", fixed ? "FIXED" : "DISMISSED", "reports", handled),
+                (fixed ? "Đã xử lý " : "Bỏ qua ") + handled + " báo cáo sai thông tin của “" + p.nameVi() + "”", now);
         return new Done(fixed ? "Đã xử lý các báo cáo sai thông tin. Người báo được cảm ơn."
                 : "Đã đóng các báo cáo sai thông tin. Người báo được thông báo.", id);
     }
@@ -397,7 +393,7 @@ public class PinModerationService {
         return settings.getInt("closed_report_threshold", 5);
     }
 
-    /** One changed field as {@code place_history} keeps it: shown as "Danh mục: Quán ăn → Siêu thị". */
+    /** One changed field as the history_detail of a place event keeps it: shown as "Danh mục: Quán ăn → Siêu thị". */
     static Map<String, String> change(String field, String from, String to) {
         Map<String, String> c = new LinkedHashMap<>();
         c.put("field", field);
@@ -410,14 +406,6 @@ public class PinModerationService {
         Map<String, Object> v = new LinkedHashMap<>(changes);
         v.put("status", status);
         return v;
-    }
-
-    private String toJson(Map<String, ?> value) {
-        try {
-            return json.writeValueAsString(value);
-        } catch (JsonProcessingException e) {
-            throw new IllegalStateException(e);
-        }
     }
 
     private static ApiException notFound(String message) {

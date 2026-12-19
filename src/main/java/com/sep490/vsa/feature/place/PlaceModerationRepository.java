@@ -16,11 +16,13 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
  * Plain SQL for the Moderator's place work: pins waiting for approval, "đã đóng cửa" reports, place history.
- * Every change of a place is written with one {@code place_history} row ({@link #history}).
+ * Every change of a place is written as one {@code activity_logs} row with target PLACE
+ * ({@code ActivityLogService#recordPlaceEvent}, block K5); {@link #history(long)} reads the rows of the "Lịch sử" tab.
  */
 @Repository
 public class PlaceModerationRepository {
@@ -108,12 +110,6 @@ public class PlaceModerationRepository {
                 exceptId, lat - dLat, lat + dLat, lng - dLng, lng + dLng);
     }
 
-    public void history(long placeId, String action, long actorId, String detailJson, Instant now) {
-        jdbc.update("""
-                INSERT INTO place_history (place_id, action, actor_id, detail, created_at)
-                VALUES (?, ?, ?, ?, ?)""", placeId, action, actorId, detailJson, Timestamp.from(now));
-    }
-
     /** PENDING → ACTIVE with the corrected name and category. False when another Moderator was faster. */
     public boolean approve(long placeId, String nameVi, String categoryId, long moderatorId, Instant now) {
         return jdbc.update("""
@@ -136,14 +132,6 @@ public class PlaceModerationRepository {
                 UPDATE places SET status = 'MERGED', merged_into_id = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ?
                 WHERE id = ? AND status = 'PENDING'""",
                 targetId, moderatorId, Timestamp.from(now), Timestamp.from(now), placeId) > 0;
-    }
-
-    public void insertMerge(long keptId, long mergedId, String fieldChoicesJson, int movedReviews, long by,
-                            Instant now) {
-        jdbc.update("""
-                INSERT INTO place_merges (kept_place_id, merged_place_id, field_choices, moved_reviews, merged_by,
-                                          merged_at)
-                VALUES (?, ?, ?, ?, ?, ?)""", keptId, mergedId, fieldChoicesJson, movedReviews, by, Timestamp.from(now));
     }
 
     // ---------------------------------------------------------------- reviews of a place
@@ -172,24 +160,28 @@ public class PlaceModerationRepository {
     /** Saves of {@code fromId} move to {@code toId}; a user who saved both keeps one. */
     public void moveSaves(long fromId, long toId) {
         jdbc.update("""
-                INSERT IGNORE INTO saved_places (user_id, place_id, saved_at)
-                SELECT user_id, ?, saved_at FROM saved_places WHERE place_id = ?""", toId, fromId);
-        jdbc.update("DELETE FROM saved_places WHERE place_id = ?", fromId);
+                INSERT IGNORE INTO interactions (user_id, place_id, kind, created_at)
+                SELECT user_id, ?, 'SAVE', created_at FROM interactions WHERE place_id = ? AND kind = 'SAVE'""",
+                toId, fromId);
+        jdbc.update("DELETE FROM interactions WHERE place_id = ? AND kind = 'SAVE'", fromId);
     }
 
     public List<Long> reviewMediaIds(long reviewId) {
-        return jdbc.queryForList("SELECT media_id FROM review_media WHERE review_id = ?", Long.class, reviewId);
+        return jdbc.queryForList("SELECT id FROM media WHERE review_id = ?", Long.class, reviewId);
     }
 
-    /** Hard delete (its media links, likes and report rows go with it through the foreign keys). */
+    /**
+     * Hard delete (its likes and report rows go with it through the foreign keys; its media rows stay, unlinked:
+     * {@code media.review_id} SET NULL).
+     */
     public void deleteReview(long reviewId) {
         jdbc.update("DELETE FROM reviews WHERE id = ?", reviewId);
     }
 
     public boolean mediaScanning(long reviewId) {
         Integer n = jdbc.queryForObject("""
-                SELECT COUNT(*) FROM review_media rm JOIN media m ON m.id = rm.media_id
-                WHERE rm.review_id = ? AND m.deleted_at IS NULL AND m.scan_status = 'PROCESSING'""",
+                SELECT COUNT(*) FROM media m
+                WHERE m.review_id = ? AND m.deleted_at IS NULL AND m.scan_status = 'PROCESSING'""",
                 Integer.class, reviewId);
         return n != null && n > 0;
     }
@@ -401,7 +393,7 @@ public class PlaceModerationRepository {
                 SELECT p.osm_id, p.area_id, a.display_name, p.closed_at, p.removed_reason, p.reject_reason,
                        p.merged_into_id, m.name_vi,
                        (SELECT COUNT(*) FROM reviews r WHERE r.place_id = p.id AND r.status = 'PUBLISHED' AND %s),
-                       (SELECT COUNT(*) FROM saved_places s WHERE s.place_id = p.id)
+                       (SELECT COUNT(*) FROM interactions s WHERE s.place_id = p.id AND s.kind = 'SAVE')
                 FROM places p LEFT JOIN areas a ON a.id = p.area_id LEFT JOIN places m ON m.id = p.merged_into_id
                 WHERE p.id = ?""".formatted(ActiveAuthors.of("r")),
                 (rs, i) -> {
@@ -415,14 +407,39 @@ public class PlaceModerationRepository {
     public record HistoryRow(String action, String actorName, Instant at, String detail) {
     }
 
-    /** Newest first. */
+    /**
+     * The word of the place's "Lịch sử" tab for each place event code of {@code activity_logs} (block K5; the words
+     * are the actions of the history table before K5, plus NOT_DUPLICATE for "Không trùng").
+     * CLOSED_REPORTS_DISMISSED has no word: it never gets a history_detail, so it is not in the tab.
+     */
+    static final Map<String, String> HISTORY_WORDS = Map.ofEntries(
+            Map.entry("PIN_CREATED", "CREATED"),
+            Map.entry("PLACE_CREATED", "CREATED"),
+            Map.entry("PIN_APPROVED", "APPROVED"),
+            Map.entry("PIN_REJECTED", "REJECTED"),
+            Map.entry("PIN_MERGED", "MERGED"),
+            Map.entry("PLACE_MERGED", "MERGED"),
+            Map.entry("PLACE_UPDATED", "EDITED"),
+            Map.entry("PLACE_REMOVED", "REMOVED"),
+            Map.entry("PLACE_RESTORED", "RESTORED"),
+            Map.entry("PLACE_CLOSED", "CLOSED"),
+            Map.entry("PLACE_REOPENED", "REOPENED"),
+            Map.entry("PLACE_REPORTS_RESOLVED", "REPORTS_HANDLED"),
+            Map.entry("PLACE_REPORTS_DISMISSED", "REPORTS_HANDLED"),
+            Map.entry("PLACE_DUPLICATE_DISMISSED", "NOT_DUPLICATE"));
+
+    /**
+     * Newest first: the rows of {@code activity_logs} about this place that carry a history_detail. An actor whose
+     * account row is gone (the log keeps the row, actor_id NULL) reads "Hệ thống".
+     */
     public List<HistoryRow> history(long placeId) {
         return jdbc.query("""
-                SELECT h.action, u.display_name, h.created_at, h.detail
-                FROM place_history h JOIN users u ON u.id = h.actor_id
-                WHERE h.place_id = ? ORDER BY h.created_at DESC, h.id DESC""",
-                (rs, i) -> new HistoryRow(rs.getString(1), rs.getString(2), rs.getTimestamp(3).toInstant(),
-                        rs.getString(4)), placeId);
+                SELECT l.action, COALESCE(u.display_name, 'Hệ thống'), l.created_at, l.history_detail
+                FROM activity_logs l LEFT JOIN users u ON u.id = l.actor_id
+                WHERE l.target_type = 'PLACE' AND l.target_id = ? AND l.history_detail IS NOT NULL
+                ORDER BY l.created_at DESC, l.id DESC""",
+                (rs, i) -> new HistoryRow(HISTORY_WORDS.getOrDefault(rs.getString(1), rs.getString(1)),
+                        rs.getString(2), rs.getTimestamp(3).toInstant(), rs.getString(4)), placeId);
     }
 
     public Optional<Long> placeIdOfOsm(String osmId) {

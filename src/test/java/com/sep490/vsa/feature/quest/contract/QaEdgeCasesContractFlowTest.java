@@ -423,7 +423,7 @@ class QaEdgeCasesContractFlowTest extends QaContractSupport {
         JsonNode late = listen(m, p);
         SoftAssertions s = new SoftAssertions();
         s.assertThat(late.path("changed").size()).isZero();
-        s.assertThat(late.path("coinsAwarded").asInt()).isZero();
+        s.assertThat(late.path("pointsAwarded").asInt()).isZero();
         s.assertThat(jdbc.queryForObject("SELECT progress FROM user_daily_quests WHERE id = ?", Integer.class,
                 yesterdayPod.path("id").asLong())).as("yesterday's quest untouched").isZero();
         JsonNode t = today(m);
@@ -435,7 +435,7 @@ class QaEdgeCasesContractFlowTest extends QaContractSupport {
         s.assertAll();
     }
 
-    /** A day finished at 23:59:59 JST is yesterday's done day at 00:00:00; coinsToday starts again from 0. */
+    /** A day finished at 23:59:59 JST is yesterday's done day at 00:00:00; the new day starts fresh. */
     @Test
     void aDayFinishedAt235959IsDoneAndTheNextDayStartsFresh() throws Exception {
         LocalDate day = freshDay();
@@ -447,8 +447,9 @@ class QaEdgeCasesContractFlowTest extends QaContractSupport {
         SoftAssertions s = new SoftAssertions();
         s.assertThat(japanToday()).isEqualTo(day);
         s.assertThat(changes.get(changes.size() - 1).path("bonusJustCompleted").asBoolean()).isTrue();
-        s.assertThat(count("SELECT COUNT(*) FROM coin_transactions WHERE user_id = ? AND quest_date = ?", m,
-                day.toString())).as("xu lines of that day carry its quest_date").isEqualTo(4);
+        s.assertThat(count("SELECT COUNT(*) FROM point_transactions WHERE user_id = ? AND created_at < ?", m,
+                Timestamp.from(japanMidnight(day.plusDays(1))))).as("point lines of that day written that day")
+                .isEqualTo(4);
 
         clock.set(japanMidnight(day.plusDays(1)));
         JsonNode t = today(m);
@@ -461,7 +462,7 @@ class QaEdgeCasesContractFlowTest extends QaContractSupport {
         s.assertThat(t.path("recentDays").path(6).path("done").asBoolean()).isFalse();
         s.assertThat(t.path("coinsToday").asInt()).isZero();
         s.assertThat(t.path("bonus").path("completed").asBoolean()).isFalse();
-        s.assertThat(t.path("wallet").path("coins").asInt()).isEqualTo(50);
+        s.assertThat(t.path("wallet").path("points").asInt()).isEqualTo(4);
         for (JsonNode q : t.path("quests")) {
             s.assertThat(q.path("progress").asInt()).isZero();
             s.assertThat(q.path("completed").asBoolean()).isFalse();
@@ -493,27 +494,33 @@ class QaEdgeCasesContractFlowTest extends QaContractSupport {
         s.assertAll();
     }
 
-    // ------------------------------------------------------------ 3.4 cap by quest_date
+    // ------------------------------------------------------------ 3.4 monthly cap by the Japan month of the lines
 
     @Test
-    void theDailyCapCountsByQuestDateNotByCreationTime() throws Exception {
+    void theMonthlyCapCountsTheLinesOfThisJapanMonthOnly() throws Exception {
         LocalDate day = freshDay();
-        long yesterdaysXu = member();
-        long todaysXu = member();
-        payLibrary(5, yesterdaysXu, todaysXu);
-        // 45 xu of yesterday's quests written just now, and 45 xu of today's quests written yesterday evening.
-        insertQuestXu(yesterdaysXu, 45, day.minusDays(1), clock.instant());
-        insertQuestXu(todaysXu, 45, day, japanMidnight(day).minusSeconds(3600));
+        LocalDate first = day.withDayOfMonth(1);
+        setJapanTime(first, LocalTime.NOON);
+        long lastMonths = member();
+        long thisMonths = member();
+        payLibrary(5, lastMonths, thisMonths);
+        // 10 quest points written at 23:59:59 JST of the month before, and 9 at 00:00:00 JST of this month
+        insertQuestPoints(lastMonths, 10, japanMidnight(first).minusSeconds(1));
+        insertQuestPoints(thisMonths, 9, japanMidnight(first));
 
         SoftAssertions s = new SoftAssertions();
-        JsonNode a = today(yesterdaysXu);
-        s.assertThat(a.path("coinsToday").asInt()).isZero();
-        s.assertThat(listen(yesterdaysXu, requireQuest(a, "PHRASE_OF_DAY").path("phrase").path("id").asLong())
-                .path("coinsAwarded").asInt()).as("yesterday's xu do not use today's cap").isEqualTo(10);
-        JsonNode b = today(todaysXu);
-        s.assertThat(b.path("coinsToday").asInt()).isEqualTo(45);
-        s.assertThat(listen(todaysXu, requireQuest(b, "PHRASE_OF_DAY").path("phrase").path("id").asLong())
-                .path("coinsAwarded").asInt()).as("today's quest_date counts whatever its created_at").isEqualTo(5);
+        JsonNode a = today(lastMonths);
+        s.assertThat(a.path("questPoints").path("thisMonth").asInt()).isZero();
+        JsonNode la = listen(lastMonths, requireQuest(a, "PHRASE_OF_DAY").path("phrase").path("id").asLong());
+        s.assertThat(la.path("pointsAwarded").asInt()).as("last month's points do not use this month's cap")
+                .isEqualTo(1);
+        JsonNode b = today(thisMonths);
+        s.assertThat(b.path("questPoints").path("thisMonth").asInt()).isEqualTo(9);
+        JsonNode lb = listen(thisMonths, requireQuest(b, "PHRASE_OF_DAY").path("phrase").path("id").asLong());
+        s.assertThat(lb.path("pointsAwarded").asInt()).as("the last point under the cap").isEqualTo(1);
+        s.assertThat(lb.path("questPoints").path("monthLeft").asInt()).isZero();
+        s.assertThat(b.path("questPoints").path("monthResetAt").asText())
+                .isEqualTo(japanMidnight(first.plusMonths(1)).toString());
         s.assertAll();
     }
 
@@ -532,10 +539,10 @@ class QaEdgeCasesContractFlowTest extends QaContractSupport {
         Long oldDayId = jdbc.queryForObject("SELECT id FROM user_quest_days WHERE user_id = ? AND quest_date = ?",
                 Long.class, m, oldSeventh.toString());
         jdbc.update("""
-                INSERT INTO coin_transactions (user_id, delta, reason, title, ref_type, ref_id, quest_date, created_at)
-                VALUES (?, 50, 'QUEST_STREAK', 'Học 7 ngày liên tiếp', 'QUEST_DAY', ?, ?, ?)""", m, oldDayId,
-                oldSeventh.toString(), Timestamp.from(oldSeventh.atTime(21, 0).atZone(JAPAN).toInstant()));
-        jdbc.update("UPDATE users SET coins = coins + 50 WHERE id = ?", m);
+                INSERT INTO point_transactions (user_id, delta, reason, ref_type, ref_id, created_at)
+                VALUES (?, 3, 'QUEST_STREAK', 'QUEST_DAY', ?, ?)""", m, oldDayId,
+                Timestamp.from(oldSeventh.atTime(21, 0).atZone(JAPAN).toInstant()));
+        jdbc.update("UPDATE users SET points = points + 3 WHERE id = ?", m);
         for (int k = 1; k <= 6; k++) {
             seedDoneDay(m, day.minusDays(7 - k), k);
         }
@@ -545,9 +552,11 @@ class QaEdgeCasesContractFlowTest extends QaContractSupport {
         SoftAssertions s = new SoftAssertions();
         s.assertThat(last.path("streak").path("current").asInt()).isEqualTo(7);
         s.assertThat(last.path("streakMilestone").path("days").asInt()).as("milestone of the new run").isEqualTo(7);
-        s.assertThat(count("SELECT COUNT(*) FROM coin_transactions WHERE user_id = ? AND reason = 'QUEST_STREAK'", m))
+        s.assertThat(last.path("streakMilestone").path("points").asInt()).as("old 3 + 4 + 3 stay within 10")
+                .isEqualTo(3);
+        s.assertThat(count("SELECT COUNT(*) FROM point_transactions WHERE user_id = ? AND reason = 'QUEST_STREAK'", m))
                 .isEqualTo(2);
-        s.assertThat(coinsOf(m)).isEqualTo(50 + 50 + 50);
+        s.assertThat(pointsOf(m)).isEqualTo(3 + 4 + 3);
         s.assertThat(today(m).path("streak").path("best").asInt()).isEqualTo(7);
         s.assertAll();
     }
@@ -610,7 +619,7 @@ class QaEdgeCasesContractFlowTest extends QaContractSupport {
         s.assertThat(changedCodes(ok(flash(m, lib.get(5), true)).path("quests")))
                 .as("500 ms after LISTEN").isNotEmpty();
 
-        s.assertThat(count("SELECT COUNT(*) FROM phrase_answer_log WHERE user_id = ?", m))
+        s.assertThat(count("SELECT COUNT(answered_at) FROM interactions WHERE user_id = ? AND kind = 'CARD'", m))
                 .as("one log row per successful POST …/flash").isEqualTo(5);
         s.assertThat(progress(today(m), "FLASH_REVIEW")).isEqualTo(5);
         s.assertAll();
@@ -654,8 +663,7 @@ class QaEdgeCasesContractFlowTest extends QaContractSupport {
         JsonNode topic = requireQuest(before, "TOPIC");
         assertThat(topic.path("action").path("group").asText()).isEqualTo(t2);
 
-        jdbc.update("DELETE FROM phrase_topic_links WHERE topic_id = ?", t2);
-        jdbc.update("DELETE FROM learning_topics WHERE id = ?", t2);
+        deleteLearningTopic(t2);
         var r = getAs(m, "/api/me/quests/today").andReturn().getResponse();
         SoftAssertions s = new SoftAssertions();
         s.assertThat(r.getStatus()).as("GET today after the topic was deleted").isEqualTo(200);
@@ -717,9 +725,12 @@ class QaEdgeCasesContractFlowTest extends QaContractSupport {
         assertThat(requireQuest(t, "TOPIC").path("target").asInt()).as("1 phrase + 6 words of Thanh toán").isEqualTo(5);
     }
 
-    /** The new COIN branch of "Lịch sử điểm" keeps the old lines' titles and links. */
+    /**
+     * "Lịch sử điểm" keeps the old lines' titles and links next to a line of points bought with xu before K2, which
+     * keeps only its label (the xu are gone: no title, no link).
+     */
     @Test
-    void pointHistoryKeepsOldLinesNextToCoinExchanges() throws Exception {
+    void pointHistoryKeepsOldLinesNextToOldCoinExchanges() throws Exception {
         freshDay();
         long m = member();
         jdbc.update("""
@@ -732,8 +743,7 @@ class QaEdgeCasesContractFlowTest extends QaContractSupport {
                     VALUES (?, 15, 'PIN_APPROVED', 'PLACE', ?, ?)""", m, place,
                     Timestamp.from(clock.instant().minusSeconds(60)));
             jdbc.update("UPDATE users SET points = 15 WHERE id = ?", m);
-            seedCoins(m, 100);
-            ok(exchangeRaw(m, "2"));
+            seedExchangedPoints(m, 2);
 
             JsonNode page = ok(getAs(m, "/api/me/points"));
             SoftAssertions s = new SoftAssertions();
@@ -742,8 +752,9 @@ class QaEdgeCasesContractFlowTest extends QaContractSupport {
             JsonNode exchange = page.path("items").path(0);
             JsonNode pin = page.path("items").path(1);
             s.assertThat(exchange.path("reason").asText()).isEqualTo("COIN_EXCHANGE");
-            s.assertThat(exchange.path("title").asText()).isEqualTo("Đổi 100 xu");
-            s.assertThat(exchange.path("link").asText()).isEqualTo("/quests");
+            s.assertThat(exchange.path("reasonLabel").asText()).isEqualTo("Đổi xu nhiệm vụ");
+            s.assertThat(exchange.path("title").isNull()).as("title of " + exchange).isTrue();
+            s.assertThat(exchange.path("link").isNull()).as("link of " + exchange).isTrue();
             s.assertThat(pin.path("reason").asText()).isEqualTo("PIN_APPROVED");
             s.assertThat(pin.path("reasonLabel").asText()).isEqualTo("Ghim được duyệt");
             s.assertThat(pin.path("title").asText()).isEqualTo("QA Quán Điểm");
@@ -755,11 +766,11 @@ class QaEdgeCasesContractFlowTest extends QaContractSupport {
         }
     }
 
-    private void insertQuestXu(long userId, int coins, LocalDate questDate, Instant createdAt) {
+    private void insertQuestPoints(long userId, int points, Instant createdAt) {
         jdbc.update("""
-                INSERT INTO coin_transactions (user_id, delta, reason, title, ref_type, ref_id, quest_date, created_at)
-                VALUES (?, ?, 'DAILY_QUEST', 'QA: xu nhiệm vụ', 'QUEST', ?, ?, ?)""", userId, coins,
-                -ThreadLocalRandom.current().nextLong(1, 1L << 40), questDate.toString(), Timestamp.from(createdAt));
-        jdbc.update("UPDATE users SET coins = coins + ? WHERE id = ?", coins, userId);
+                INSERT INTO point_transactions (user_id, delta, reason, ref_type, ref_id, created_at)
+                VALUES (?, ?, 'QUEST_DONE', 'QUEST', ?, ?)""", userId, points,
+                -ThreadLocalRandom.current().nextLong(1, 1L << 40), Timestamp.from(createdAt));
+        jdbc.update("UPDATE users SET points = points + ? WHERE id = ?", points, userId);
     }
 }

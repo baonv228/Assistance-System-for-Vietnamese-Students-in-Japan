@@ -7,6 +7,7 @@ import com.google.zxing.qrcode.QRCodeWriter;
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel;
 import com.sep490.vsa.common.security.AppUserPrincipal;
 import com.sep490.vsa.feature.moderation.ImageModerator.Verdict;
+import com.sep490.vsa.feature.tag.TagTestSupport;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -100,8 +101,8 @@ class QrPhotoFlowTest {
         tagged = user("USER");
         staff = user("MODERATOR");
         long mentorTag = jdbc.queryForObject("SELECT id FROM tag_types WHERE name = 'Mentor'", Long.class);
-        jdbc.update("INSERT INTO user_tags (user_id, tag_type_id, granted_by) VALUES (?, ?, ?)", tagged, mentorTag, staff);
-        topic = jdbc.queryForObject("SELECT id FROM blog_topics WHERE name = 'Kinh nghiệm'", Long.class);
+        TagTestSupport.grant(jdbc, tagged, mentorTag, staff);
+        topic = jdbc.queryForObject("SELECT id FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND name = 'Kinh nghiệm'", Long.class);
     }
 
     // ---------------------------------------------------------------- posts and questions
@@ -124,7 +125,7 @@ class QrPhotoFlowTest {
         // Refused before anything is written: no post, no file, no daily usage
         assertThat(count("SELECT COUNT(*) FROM blogs WHERE author_id = ?", member)).isZero();
         assertThat(count("SELECT COUNT(*) FROM media WHERE owner_id = ?", member)).isZero();
-        assertThat(count("SELECT COUNT(*) FROM user_daily_usage WHERE user_id = ?", member)).isZero();
+        assertThat(count("SELECT COUNT(*) FROM usage_counters WHERE user_id = ?", member)).isZero();
 
         // The same post without the code goes through
         long id = created(send("/api/blogs", "post", member, blog("Ảnh thường"), plainPhoto()));
@@ -159,7 +160,7 @@ class QrPhotoFlowTest {
                 .andExpect(jsonPath("$.data.images").value("Ảnh thứ 1" + NEEDS_TAG));
         assertThat(jdbc.queryForMap("SELECT title, status FROM blogs WHERE id = ?", id))
                 .containsEntry("title", "Bài chữ").containsEntry("status", "PUBLISHED");
-        assertThat(count("SELECT COUNT(*) FROM blog_media WHERE blog_id = ?", id)).isZero();
+        assertThat(count("SELECT COUNT(*) FROM media WHERE blog_id = ?", id)).isZero();
     }
 
     // ---------------------------------------------------------------- reviews, pins, events

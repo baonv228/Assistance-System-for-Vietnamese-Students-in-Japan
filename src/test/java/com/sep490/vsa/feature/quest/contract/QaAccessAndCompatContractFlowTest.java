@@ -28,9 +28,33 @@ class QaAccessAndCompatContractFlowTest extends QaContractSupport {
         s.assertThat(status(guestGet("/api/me/quests/today"))).as("GET today").isEqualTo(401);
         s.assertThat(status(guestPost("/api/me/quests/events", "{\"type\":\"LISTEN\",\"phraseId\":1}")))
                 .as("POST events").isEqualTo(401);
+        // The xu endpoints were removed in K2; a guest still hears 401 first (sign in), as for any /api/me address
         s.assertThat(status(guestGet("/api/me/coins"))).as("GET coins").isEqualTo(401);
         s.assertThat(status(guestGet("/api/me/coins?page=1"))).as("GET coins page 1").isEqualTo(401);
         s.assertThat(status(guestPost("/api/me/coins/exchange", "{\"points\":1}"))).as("POST exchange").isEqualTo(401);
+        s.assertAll();
+    }
+
+    @Test
+    void theRemovedXuEndpointsAnswer404ToEverySignedInRole() throws Exception {
+        freshDay();
+        SoftAssertions s = new SoftAssertions();
+        for (String role : new String[]{"USER", "MODERATOR", "ACADEMIC_MANAGER", "ADMIN"}) {
+            long account = user(role, "ACTIVE");
+            s.assertThat(status(getAs(account, role, "/api/me/coins"))).as(role + " GET coins").isEqualTo(404);
+            s.assertThat(status(getAs(account, role, "/api/me/coins?page=1"))).as(role + " GET coins page 1")
+                    .isEqualTo(404);
+            s.assertThat(status(postAs(account, role, "/api/me/coins/exchange", "{\"points\":1}")))
+                    .as(role + " POST exchange").isEqualTo(404);
+            s.assertThat(pointsOf(account)).as(role + " exchanged nothing").isZero();
+        }
+        // Without the CSRF header Spring Security refuses the POST first (403), as for every other POST
+        long m = member();
+        var noCsrf = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .post("/api/me/coins/exchange").session(session(m, "USER"))
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON).content("{\"points\":1}"))
+                .andReturn().getResponse();
+        s.assertThat(noCsrf.getStatus()).as("POST exchange without CSRF").isEqualTo(403);
         s.assertAll();
     }
 
@@ -40,15 +64,12 @@ class QaAccessAndCompatContractFlowTest extends QaContractSupport {
         SoftAssertions s = new SoftAssertions();
         for (String role : new String[]{"MODERATOR", "ACADEMIC_MANAGER", "ADMIN"}) {
             long staff = user(role, "ACTIVE");
-            seedCoins(staff, 500);
             expect403(s, role + " GET today", getAs(staff, role, "/api/me/quests/today"));
             expect403(s, role + " POST events",
                     postAs(staff, role, "/api/me/quests/events", "{\"type\":\"LISTEN\",\"phraseId\":1}"));
-            expect403(s, role + " GET coins", getAs(staff, role, "/api/me/coins"));
-            expect403(s, role + " POST exchange", postAs(staff, role, "/api/me/coins/exchange", "{\"points\":1}"));
             s.assertThat(count("SELECT COUNT(*) FROM user_daily_quests WHERE user_id = ?", staff))
                     .as(role + " gets no quests").isZero();
-            s.assertThat(pointsOf(staff)).as(role + " exchanged nothing").isZero();
+            s.assertThat(pointsOf(staff)).as(role + " received no points").isZero();
         }
         s.assertAll();
     }
@@ -98,22 +119,22 @@ class QaAccessAndCompatContractFlowTest extends QaContractSupport {
         JsonNode wrong = listen(m, other);
         s.assertThat(wrong.path("changed").size()).as("wrong phrase: changed empty").isZero();
         s.assertThat(wrong.path("justCompleted").size()).isZero();
-        s.assertThat(wrong.path("coinsAwarded").asInt()).isZero();
+        s.assertThat(wrong.path("pointsAwarded").asInt()).isZero();
         JsonNode unknown = listen(m, 999_999_999L);
         s.assertThat(unknown.path("changed").size()).as("unknown phrase: changed empty").isZero();
 
         JsonNode first = listen(m, p);
-        s.assertThat(first.path("coinsAwarded").asInt()).isEqualTo(10);
+        s.assertThat(first.path("pointsAwarded").asInt()).isEqualTo(1);
         for (int i = 0; i < 3; i++) {
             clock.advance(GAP);
             JsonNode again = listen(m, p);
             s.assertThat(again.path("changed").size()).as("repeat " + i + ": changed empty").isZero();
             s.assertThat(again.path("justCompleted").size()).isZero();
-            s.assertThat(again.path("coinsAwarded").asInt()).isZero();
-            s.assertThat(again.path("wallet").path("coins").asInt()).isEqualTo(10);
+            s.assertThat(again.path("pointsAwarded").asInt()).isZero();
+            s.assertThat(again.path("wallet").path("points").asInt()).isEqualTo(1);
         }
-        s.assertThat(coinsOf(m)).isEqualTo(10);
-        s.assertThat(count("SELECT COUNT(*) FROM coin_transactions WHERE user_id = ?", m)).isEqualTo(1);
+        s.assertThat(pointsOf(m)).isEqualTo(1);
+        s.assertThat(count("SELECT COUNT(*) FROM point_transactions WHERE user_id = ?", m)).isEqualTo(1);
         s.assertAll();
     }
 
@@ -126,7 +147,7 @@ class QaAccessAndCompatContractFlowTest extends QaContractSupport {
         assertThat(quest(t, "PHRASE_OF_DAY")).isNull();
         JsonNode qc = listen(m, v.none().get(0));
         assertThat(qc.path("changed").size()).isZero();
-        assertThat(qc.path("coinsAwarded").asInt()).isZero();
+        assertThat(qc.path("pointsAwarded").asInt()).isZero();
     }
 
     @Test
@@ -238,10 +259,10 @@ class QaAccessAndCompatContractFlowTest extends QaContractSupport {
         s.assertThat(status(putAs(m, "/api/dev/quests/today", "{\"codes\":[\"FLASH_REVIEW\"]}"))).as("PUT today")
                 .isEqualTo(404);
         s.assertThat(status(putAs(m, "/api/dev/coins", "{\"coins\":600,\"clearMonthExchanges\":true}")))
-                .as("PUT coins").isEqualTo(404);
+                .as("PUT coins (removed in K2)").isEqualTo(404);
         s.assertThat(status(getAs(m, "/api/dev/quests/today"))).as("GET").isEqualTo(404);
         s.assertThat(status(guestGet("/api/dev/quests/today"))).as("guest GET").isEqualTo(404);
-        s.assertThat(coinsOf(m)).isZero();
+        s.assertThat(pointsOf(m)).isZero();
         s.assertThat(count("SELECT COUNT(*) FROM user_daily_quests WHERE user_id = ?", m)).isEqualTo(3);
         s.assertThat(count("SELECT COUNT(*) FROM user_quest_days WHERE user_id = ?", m)).isZero();
         s.assertAll();
@@ -250,7 +271,7 @@ class QaAccessAndCompatContractFlowTest extends QaContractSupport {
     // ------------------------------------------------------------ section 4 "Xóa tài khoản"
 
     @Test
-    void deletingTheAccountEmptiesXuAndQuestDataButKeepsTheLedger() throws Exception {
+    void deletingTheAccountEmptiesPointsAndQuestDataButKeepsThePointLines() throws Exception {
         LocalDate day = freshDay();
         long m = member();
         List<Long> lib = payLibrary(5, m);
@@ -258,21 +279,18 @@ class QaAccessAndCompatContractFlowTest extends QaContractSupport {
         JsonNode pod = requireQuest(today(m), "PHRASE_OF_DAY");
         listen(m, pod.path("phrase").path("id").asLong());
         answer(m, lib.get(0), true);
-        int ledger = count("SELECT COUNT(*) FROM coin_transactions WHERE user_id = ?", m);
-        assertThat(coinsOf(m)).isEqualTo(10);
+        int ledger = count("SELECT COUNT(*) FROM point_transactions WHERE user_id = ?", m);
+        assertThat(pointsOf(m)).isEqualTo(1);
 
         clock.advance(GAP);
         ok(deleteAs(m, "/api/me"));
 
         SoftAssertions s = new SoftAssertions();
-        s.assertThat(coinsOf(m)).as("users.coins").isZero();
+        s.assertThat(pointsOf(m)).as("users.points").isZero();
         s.assertThat(count("SELECT COUNT(*) FROM user_daily_quests WHERE user_id = ?", m)).isZero();
-        s.assertThat(count("""
-                SELECT COUNT(*) FROM user_quest_items i JOIN phrases p ON p.id = i.phrase_id
-                WHERE i.phrase_id IN (?, ?, ?, ?, ?)""", lib.toArray())).isZero();
         s.assertThat(count("SELECT COUNT(*) FROM user_quest_days WHERE user_id = ?", m)).isZero();
-        s.assertThat(count("SELECT COUNT(*) FROM phrase_answer_log WHERE user_id = ?", m)).isZero();
-        s.assertThat(count("SELECT COUNT(*) FROM coin_transactions WHERE user_id = ?", m)).as("ledger kept")
+        s.assertThat(count("SELECT COUNT(answered_at) FROM interactions WHERE user_id = ? AND kind = 'CARD'", m)).isZero();
+        s.assertThat(count("SELECT COUNT(*) FROM point_transactions WHERE user_id = ?", m)).as("point lines kept")
                 .isEqualTo(ledger);
         s.assertAll();
     }

@@ -55,7 +55,7 @@ class BannedKeywordSourceTest {
         write("V2_5__more.sql", "INSERT IGNORE INTO banned_keywords (keyword) VALUES ('hai phẩy năm'), ('vay nóng');");
         write("V5__other_tables.sql", """
                 INSERT INTO banned_keywords_archive (keyword) VALUES ('archive');
-                INSERT INTO blog_topics (name) VALUES ('Khác');
+                INSERT INTO catalog_items (name) VALUES ('Khác');
                 -- INSERT INTO banned_keywords (keyword) VALUES ('commented out');
                 """);
         write("sub/V7__nested.sql", "INSERT INTO banned_keywords (keyword) VALUES ('nested');");
@@ -78,7 +78,7 @@ class BannedKeywordSourceTest {
                 """);
         // other .sql files that leave the table alone are ignored (one naming it is refused, see below)
         write("R__repeatable.sql", "INSERT INTO places (name_vi) VALUES ('repeatable'); -- not banned_keywords");
-        write("V3_notes.sql", "INSERT INTO blog_topics (name) VALUES ('one underscore');");
+        write("V3_notes.sql", "INSERT INTO catalog_items (name) VALUES ('one underscore');");
         write("readme.txt", "INSERT INTO banned_keywords (keyword) VALUES ('readme');");
         write("V4__old.sql.bak", "INSERT INTO banned_keywords (keyword) VALUES ('backup');");
 

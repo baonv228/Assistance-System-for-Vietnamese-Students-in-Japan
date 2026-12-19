@@ -1,7 +1,9 @@
 package com.sep490.vsa.feature.quest.dev;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.sep490.vsa.feature.phrase.PhraseOfDayService;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpMethod;
 
 import java.sql.Date;
@@ -25,35 +27,38 @@ class DevQuestsFlowTest extends DevApiTestSupport {
 
     private static final String DONE_DAYS_INVALID = "Số ngày đã xong phải là số nguyên từ 0 đến 365.";
 
+    @Autowired
+    private PhraseOfDayService phraseOfDayService;
+
     // ---------------------------------------------------------------- DELETE /api/dev/quests/today
 
     @Test
-    void clearingTodayTakesBackTodaysXuOnlyAndKeepsEverythingElse() throws Exception {
+    void clearingTodayTakesBackTodaysPointsOnlyAndKeepsEverythingElse() throws Exception {
         LocalDate day = freshDay();
         isolateLibrary();
-        clearPhraseOfDay(day);
         List<Long> ids = phrases(2);
         long user = member();
 
-        // Yesterday: FLASH_REVIEW only (target 2), both answered "Chưa thuộc": +10, and +20 for the whole day
+        // Yesterday: FLASH_REVIEW only (target 2), both answered "Chưa thuộc": +1, and +1 for the whole day
         setJapanTime(day.minusDays(1), LocalTime.NOON);
         forceToday(user, "FLASH_REVIEW").andExpect(status().isOk());
         answer(user, ids.get(0), false);
         next();
         answer(user, ids.get(1), false);
-        assertThat(coinsOf(user)).isEqualTo(30);
+        assertThat(pointsOf(user)).isEqualTo(2);
 
-        // This morning: 100 xu given, then 1 point bought with 50 of them
+        // This morning: a line of 1 point bought with xu before K2 (COIN_EXCHANGE)
         setJapanTime(day, LocalTime.of(9, 0));
-        setCoins(user, "{\"coins\":130}").andExpect(status().isOk());
-        exchange(user, 1).andExpect(status().isOk());
-        assertThat(coinsOf(user)).isEqualTo(80);
-        assertThat(pointsOf(user)).isEqualTo(1);
+        jdbc.update("""
+                INSERT INTO point_transactions (user_id, delta, reason, ref_type, ref_id, created_at)
+                VALUES (?, 1, 'COIN_EXCHANGE', 'COIN', 123456789, ?)""", user, Timestamp.from(clock.instant()));
+        jdbc.update("UPDATE users SET points = points + 1 WHERE id = ?", user);
+        assertThat(pointsOf(user)).isEqualTo(3);
 
         // Noon: six days done before today, then today's three quests: the 7th day in a row
         setJapanTime(day, LocalTime.NOON);
         history(user, 6).andExpect(status().isOk());
-        int coinsBefore = coinsOf(user);
+        int pointsBefore = pointsOf(user);
         JsonNode set = data(forceToday(user, "FLASH_REVIEW", "REVIEW_LEARNING", "PHRASE_OF_DAY")
                 .andExpect(status().isOk()));
         List<Long> oldIds = ids(set);
@@ -64,51 +69,48 @@ class DevQuestsFlowTest extends DevApiTestSupport {
         next();
         JsonNode change = listen(user, phraseOfDay);
         assertThat(change.path("streakMilestone").path("days").asInt()).isEqualTo(7);
-        assertThat(coinsOf(user)).isEqualTo(coinsBefore + 10 + 10 + 10 + 20 + 50);
-        assertThat(coinReasonsOn(user, day))
-                .containsExactlyInAnyOrder("DAILY_QUEST", "DAILY_QUEST", "DAILY_QUEST", "DAILY_QUEST_ALL", "QUEST_STREAK");
+        assertThat(pointsOf(user)).isEqualTo(pointsBefore + 1 + 1 + 1 + 1 + 3);
+        assertThat(questPointReasonsOn(user, day))
+                .containsExactlyInAnyOrder("QUEST_DONE", "QUEST_DONE", "QUEST_DONE", "QUEST_DAY_DONE", "QUEST_STREAK");
         assertThat(rows("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND type = 'QUEST_STREAK'", user))
                 .isEqualTo(1);
         Map<Long, String> marks = marks(user);
-        assertThat(rows("SELECT COUNT(*) FROM user_quest_items i JOIN user_daily_quests q ON q.id = i.user_daily_quest_id"
-                + " WHERE q.user_id = ? AND q.quest_date = ?", user, Date.valueOf(day))).isEqualTo(5);
+        assertThat(rows("SELECT COALESCE(SUM(JSON_LENGTH(counted_phrase_ids)), 0) FROM user_daily_quests"
+                + " WHERE user_id = ? AND quest_date = ?", user, Date.valueOf(day))).isEqualTo(5);
 
         var result = clearToday(user).andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.message").value("Đã xóa nhiệm vụ hôm nay."));
         JsonNode wallet = data(result);
 
-        // Today's xu are taken back to the coin, nothing else
-        assertThat(wallet.path("coins").asInt()).isEqualTo(coinsBefore).isEqualTo(80);
-        assertThat(coinsOf(user)).isEqualTo(coinsBefore);
-        assertThat(bookOf(user)).isEqualTo(coinsBefore);
-        assertThat(wallet.path("points").asInt()).isEqualTo(1);
-        assertThat(wallet.path("exchangedThisMonth").asInt()).isEqualTo(1);
-        assertThat(wallet.path("rate").asInt()).isEqualTo(50);
-        assertThat(coinReasonsOn(user, day)).isEmpty();
-        assertThat(coinReasonsOn(user, day.minusDays(1))).containsExactly("DAILY_QUEST", "DAILY_QUEST_ALL");
-        assertThat(rows("SELECT COUNT(*) FROM coin_transactions WHERE user_id = ? AND reason = 'EXCHANGE'", user))
-                .isEqualTo(1);
-        assertThat(rows("SELECT COUNT(*) FROM coin_transactions WHERE user_id = ? AND reason = 'DEV_ADJUST'", user))
+        // Today's points are taken back to the point, nothing else; the answer keeps the old wallet shape
+        assertThat(wallet.path("points").asInt()).isEqualTo(pointsBefore).isEqualTo(3);
+        assertThat(wallet.path("coins").asInt()).isZero();
+        assertThat(wallet.path("exchangedThisMonth").asInt()).isZero();
+        assertThat(wallet.path("rate").asInt()).isZero();
+        assertThat(pointsOf(user)).isEqualTo(pointsBefore);
+        assertThat(bookOf(user)).isEqualTo(pointsBefore);
+        assertThat(questPointReasonsOn(user, day)).isEmpty();
+        // Yesterday's lines stay: its quest's QUEST_DONE, and its QUEST_DAY_DONE (whose day row the history call above
+        // made again, so it is found by reason, not by its day)
+        assertThat(questPointReasonsOn(user, day.minusDays(1))).containsExactly("QUEST_DONE");
+        assertThat(rows("SELECT COUNT(*) FROM point_transactions WHERE user_id = ? AND reason = 'QUEST_DAY_DONE'", user))
                 .isEqualTo(1);
         assertThat(rows("SELECT COUNT(*) FROM point_transactions WHERE user_id = ? AND reason = 'COIN_EXCHANGE'", user))
                 .isEqualTo(1);
-        assertThat(pointsOf(user)).isEqualTo(1);
         // Today's quests, counted entries, day done and milestone notification are gone; other days stay
         assertThat(rows("SELECT COUNT(*) FROM user_daily_quests WHERE user_id = ? AND quest_date = ?", user,
                 Date.valueOf(day))).isZero();
-        assertThat(rows("SELECT COUNT(*) FROM user_quest_items i JOIN user_daily_quests q ON q.id = i.user_daily_quest_id"
-                + " WHERE q.user_id = ? AND q.quest_date = ?", user, Date.valueOf(day))).isZero();
+
         assertThat(rows("SELECT COUNT(*) FROM user_daily_quests WHERE user_id = ? AND quest_date = ?", user,
                 Date.valueOf(day.minusDays(1)))).isEqualTo(1);
         assertThat(doneDays(user)).containsOnlyKeys(day.minusDays(6), day.minusDays(5), day.minusDays(4),
                 day.minusDays(3), day.minusDays(2), day.minusDays(1));
         assertThat(rows("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND type = 'QUEST_STREAK'", user))
                 .isZero();
-        // Flash card marks and the phrase of the day are kept
+        // Flash card marks are kept, and the phrase of the day is unchanged
         assertThat(marks(user)).isEqualTo(marks);
-        assertThat(rows("SELECT phrase_id FROM daily_phrases WHERE phrase_date = ?", Date.valueOf(day)))
-                .isEqualTo((int) phraseOfDay);
+        assertThat(phraseOfDayService.phraseOf(day).orElseThrow().id()).isEqualTo(phraseOfDay);
 
         // The next GET today makes a new set, from nothing
         JsonNode fresh = today(user);
@@ -118,6 +120,10 @@ class DevQuestsFlowTest extends DevApiTestSupport {
             assertThat(q.path("completed").asBoolean()).isFalse();
         });
         assertThat(fresh.path("coinsToday").asInt()).isZero();
+        assertThat(fresh.path("questPoints").path("thisMonth").asInt()).as("today's quest points gone")
+                .isEqualTo(rows("""
+                        SELECT COALESCE(SUM(delta), 0) FROM point_transactions WHERE user_id = ?
+                        AND created_at >= ?""", user, Timestamp.from(day.withDayOfMonth(1).atStartOfDay(JAPAN).toInstant())));
         assertThat(fresh.path("bonus").path("completed").asBoolean()).isFalse();
         assertThat(fresh.path("streak").path("current").asInt()).isEqualTo(6);
         assertThat(fresh.path("streak").path("todayDone").asBoolean()).isFalse();
@@ -127,12 +133,13 @@ class DevQuestsFlowTest extends DevApiTestSupport {
     void clearingADayWithoutQuestsChangesNothing() throws Exception {
         freshDay();
         long user = member();
-        setCoins(user, "{\"coins\":40}").andExpect(status().isOk());
+        jdbc.update("UPDATE users SET points = 40 WHERE id = ?", user);
 
         JsonNode wallet = data(clearToday(user).andExpect(status().isOk()));
 
-        assertThat(wallet.path("coins").asInt()).isEqualTo(40);
-        assertThat(coinsOf(user)).isEqualTo(40);
+        assertThat(wallet.path("points").asInt()).isEqualTo(40);
+        assertThat(wallet.path("coins").asInt()).isZero();
+        assertThat(pointsOf(user)).isEqualTo(40);
         assertThat(rows("SELECT COUNT(*) FROM user_daily_quests WHERE user_id = ?", user)).isZero();
     }
 
@@ -159,9 +166,9 @@ class DevQuestsFlowTest extends DevApiTestSupport {
         Timestamp noon = Timestamp.from(day.minusDays(6).atTime(LocalTime.NOON).atZone(JAPAN).toInstant());
         assertThat(jdbc.queryForObject("SELECT all_done_at FROM user_quest_days WHERE user_id = ? AND quest_date = ?",
                 Timestamp.class, user, Date.valueOf(day.minusDays(6)))).isEqualTo(noon);
-        assertThat(rows("SELECT COUNT(*) FROM coin_transactions WHERE user_id = ?", user)).isZero();
+        assertThat(rows("SELECT COUNT(*) FROM point_transactions WHERE user_id = ?", user)).isZero();
         assertThat(rows("SELECT COUNT(*) FROM user_daily_quests WHERE user_id = ?", user)).isZero();
-        assertThat(coinsOf(user)).isZero();
+        assertThat(pointsOf(user)).isZero();
         JsonNode before = today(user);
         assertThat(before.path("streak").path("current").asInt()).isEqualTo(6);
         assertThat(before.path("streak").path("best").asInt()).isEqualTo(6);
@@ -177,20 +184,20 @@ class DevQuestsFlowTest extends DevApiTestSupport {
         assertThat(change.path("bonusJustCompleted").asBoolean()).isTrue();
         assertThat(change.path("streak").path("current").asInt()).isEqualTo(7);
         assertThat(change.path("streakMilestone").path("days").asInt()).isEqualTo(7);
-        assertThat(change.path("streakMilestone").path("coins").asInt()).isEqualTo(50);
-        assertThat(change.path("coinsAwarded").asInt()).isEqualTo(10 + 20 + 50);
-        assertThat(coinsOf(user)).isEqualTo(80);
+        assertThat(change.path("streakMilestone").path("points").asInt()).isEqualTo(3);
+        assertThat(change.path("pointsAwarded").asInt()).isEqualTo(1 + 1 + 3);
+        assertThat(pointsOf(user)).isEqualTo(5);
 
         // Answering again on the day done pays nothing more
         next();
         answer(user, ids.get(0), false);
-        assertThat(coinsOf(user)).isEqualTo(80);
-        assertThat(rows("SELECT COUNT(*) FROM coin_transactions WHERE user_id = ? AND reason = 'QUEST_STREAK'", user))
+        assertThat(pointsOf(user)).isEqualTo(5);
+        assertThat(rows("SELECT COUNT(*) FROM point_transactions WHERE user_id = ? AND reason = 'QUEST_STREAK'", user))
                 .isEqualTo(1);
-        assertThat(jdbc.queryForObject("SELECT title FROM coin_transactions WHERE user_id = ? AND reason = 'QUEST_STREAK'",
-                String.class, user)).isEqualTo("Học 7 ngày liên tiếp");
+        assertThat(jdbc.queryForObject("SELECT delta FROM point_transactions WHERE user_id = ? AND reason = 'QUEST_STREAK'",
+                Integer.class, user)).isEqualTo(3);
         assertThat(jdbc.queryForList("SELECT content FROM notifications WHERE user_id = ? AND type = 'QUEST_STREAK'",
-                String.class, user)).containsExactly("Bạn đã học 7 ngày liên tiếp. +50 xu.");
+                String.class, user)).containsExactly("Bạn đã học 7 ngày liên tiếp. +3 điểm.");
         JsonNode after = today(user);
         assertThat(after.path("streak").path("current").asInt()).isEqualTo(7);
         assertThat(after.path("streak").path("best").asInt()).isEqualTo(7);
@@ -267,7 +274,6 @@ class DevQuestsFlowTest extends DevApiTestSupport {
     void forcedCodesComeInTheOrderAskedWithTheFixedQuestFirst() throws Exception {
         LocalDate day = freshDay();
         isolateLibrary();
-        clearPhraseOfDay(day);
         String topic = topic("Thử ép nhiệm vụ");
         phrases(5, topic);
         long user = member();
@@ -314,14 +320,14 @@ class DevQuestsFlowTest extends DevApiTestSupport {
         phrases(8, other);
         long user = member();
         String name = "Dev quan tâm " + java.util.UUID.randomUUID().toString().substring(0, 8);
-        jdbc.update("INSERT INTO blog_topics (name, is_other, sort_order, is_active) VALUES (?, FALSE, 70, TRUE)", name);
-        long topicId = jdbc.queryForObject("SELECT id FROM blog_topics WHERE name = ?", Long.class, name);
+        jdbc.update("INSERT INTO catalog_items (scope, name, is_other, sort_order, is_active) VALUES ('BLOG_TOPIC', ?, FALSE, 70, TRUE)", name);
+        long topicId = jdbc.queryForObject("SELECT id FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND name = ?", Long.class, name);
         Map<String, List<String>> before = new java.util.LinkedHashMap<>(questSettings.getInterest().getBlogTopics());
         Map<String, List<String>> mapping = new java.util.LinkedHashMap<>(before);
         mapping.put(name, List.of("topic:" + mine));
         questSettings.getInterest().setBlogTopics(mapping);
         try {
-            jdbc.update("INSERT INTO user_interest_topics (user_id, topic_id) VALUES (?, ?)", user, topicId);
+            jdbc.update("INSERT INTO interactions (user_id, topic_id, kind) VALUES (?, ?, 'INTEREST')", user, topicId);
 
             JsonNode plain = data(forceToday(user, "TOPIC").andExpect(status().isOk()));
             assertThat(quest(plain, "TOPIC").path("action").path("group").asText()).as("the most to learn")
@@ -342,8 +348,8 @@ class DevQuestsFlowTest extends DevApiTestSupport {
             }
         } finally {
             questSettings.getInterest().setBlogTopics(before);
-            jdbc.update("DELETE FROM user_interest_topics WHERE topic_id = ?", topicId);
-            jdbc.update("DELETE FROM blog_topics WHERE id = ?", topicId);
+            jdbc.update("DELETE FROM interactions WHERE topic_id = ? AND kind = 'INTEREST'", topicId);
+            jdbc.update("DELETE FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND id = ?", topicId);
         }
     }
 
@@ -371,14 +377,14 @@ class DevQuestsFlowTest extends DevApiTestSupport {
         }
         long user = member();
         String name = "Dev bộ thẻ " + java.util.UUID.randomUUID().toString().substring(0, 8);
-        jdbc.update("INSERT INTO blog_topics (name, is_other, sort_order, is_active) VALUES (?, FALSE, 70, TRUE)", name);
-        long topicId = jdbc.queryForObject("SELECT id FROM blog_topics WHERE name = ?", Long.class, name);
+        jdbc.update("INSERT INTO catalog_items (scope, name, is_other, sort_order, is_active) VALUES ('BLOG_TOPIC', ?, FALSE, 70, TRUE)", name);
+        long topicId = jdbc.queryForObject("SELECT id FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND name = ?", Long.class, name);
         Map<String, List<String>> before = new java.util.LinkedHashMap<>(questSettings.getInterest().getBlogTopics());
         Map<String, List<String>> mapping = new java.util.LinkedHashMap<>(before);
         mapping.put(name, List.of("topic:" + mine));
         questSettings.getInterest().setBlogTopics(mapping);
         try {
-            jdbc.update("INSERT INTO user_interest_topics (user_id, topic_id) VALUES (?, ?)", user, topicId);
+            jdbc.update("INSERT INTO interactions (user_id, topic_id, kind) VALUES (?, ?, 'INTEREST')", user, topicId);
 
             JsonNode plain = data(forceToday(user, "LISTEN_PHRASES", "FLASH_REVIEW").andExpect(status().isOk()));
             assertThat(codes(plain)).containsExactly("FLASH_REVIEW", "LISTEN_PHRASES");
@@ -415,8 +421,8 @@ class DevQuestsFlowTest extends DevApiTestSupport {
                     .isEqualTo("Trả lời 10 thẻ chọn theo chủ đề bạn quan tâm, Chưa thuộc hay Đã thuộc đều được.");
         } finally {
             questSettings.getInterest().setBlogTopics(before);
-            jdbc.update("DELETE FROM user_interest_topics WHERE topic_id = ?", topicId);
-            jdbc.update("DELETE FROM blog_topics WHERE id = ?", topicId);
+            jdbc.update("DELETE FROM interactions WHERE topic_id = ? AND kind = 'INTEREST'", topicId);
+            jdbc.update("DELETE FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND id = ?", topicId);
         }
     }
 
@@ -444,12 +450,11 @@ class DevQuestsFlowTest extends DevApiTestSupport {
     void codesNoLongerOfferedStillShowAndCountWhenForced() throws Exception {
         LocalDate day = freshDay();
         isolateLibrary();
-        clearPhraseOfDay(day);
         String topic = topic("Ngày cũ");
         List<Long> lib = phrases(6, topic);
         long user = member();
         for (int i = 0; i < 5; i++) {
-            jdbc.update("INSERT INTO user_phrase_marks (user_id, phrase_id, is_learned, is_learning) VALUES (?, ?, FALSE, TRUE)",
+            jdbc.update("INSERT INTO interactions (user_id, phrase_id, kind, value) VALUES (?, ?, 'CARD', 0)",
                     user, lib.get(i));
         }
 
@@ -481,14 +486,14 @@ class DevQuestsFlowTest extends DevApiTestSupport {
     }
 
     @Test
-    void forcingReplacesTodaysSetAndTheXuItPaid() throws Exception {
+    void forcingReplacesTodaysSetAndThePointsItPaid() throws Exception {
         freshDay();
         isolateLibrary();
         long only = phrases(1).get(0);
         long user = member();
         JsonNode first = data(forceToday(user, "FLASH_REVIEW").andExpect(status().isOk()));
         answer(user, only, true);
-        assertThat(coinsOf(user)).isEqualTo(30);
+        assertThat(pointsOf(user)).isEqualTo(2);
 
         JsonNode second = data(forceToday(user, "FLASH_REVIEW").andExpect(status().isOk()));
 
@@ -496,8 +501,9 @@ class DevQuestsFlowTest extends DevApiTestSupport {
         assertThat(quest(second, "FLASH_REVIEW").path("progress").asInt()).isZero();
         assertThat(second.path("bonus").path("completed").asBoolean()).isFalse();
         assertThat(second.path("coinsToday").asInt()).isZero();
-        assertThat(second.path("wallet").path("coins").asInt()).isZero();
-        assertThat(coinsOf(user)).isZero();
+        assertThat(second.path("wallet").path("points").asInt()).isZero();
+        assertThat(second.path("questPoints").path("thisMonth").asInt()).isZero();
+        assertThat(pointsOf(user)).isZero();
         assertThat(rows("SELECT COUNT(*) FROM user_quest_days WHERE user_id = ?", user)).isZero();
     }
 
@@ -524,11 +530,11 @@ class DevQuestsFlowTest extends DevApiTestSupport {
                     .andExpect(jsonPath("$.data.codes").value(none));
         }
 
-        // The refused calls cleared nothing: same quests, same progress, same xu
+        // The refused calls cleared nothing: same quests, same progress, same points
         JsonNode now = today(user);
         assertThat(ids(now)).isEqualTo(ids(set));
         assertThat(quest(now, "FLASH_REVIEW").path("progress").asInt()).isEqualTo(1);
-        assertThat(coinsOf(user)).isEqualTo(set.path("wallet").path("coins").asInt());
+        assertThat(pointsOf(user)).isEqualTo(now.path("wallet").path("points").asInt());
     }
 
     // ---------------------------------------------------------------- who may call it
@@ -544,7 +550,7 @@ class DevQuestsFlowTest extends DevApiTestSupport {
                 new Call(HttpMethod.DELETE, "/api/dev/quests/today", null),
                 new Call(HttpMethod.POST, "/api/dev/quests/history", "{\"doneDays\":6}"),
                 new Call(HttpMethod.PUT, "/api/dev/quests/today", "{\"codes\":[\"FLASH_REVIEW\"]}"),
-                new Call(HttpMethod.PUT, "/api/dev/coins", "{\"coins\":600}"));
+                new Call(HttpMethod.DELETE, "/api/dev/quests/today?clearMonth=true", null));
         for (Call c : calls) {
             call(c.method(), c.url(), null, null, c.body()).andExpect(status().isUnauthorized());
             call(c.method(), c.url(), moderator, "MODERATOR", c.body()).andExpect(status().isForbidden())
@@ -552,7 +558,7 @@ class DevQuestsFlowTest extends DevApiTestSupport {
             call(c.method(), c.url(), academic, "ACADEMIC_MANAGER", c.body()).andExpect(status().isForbidden())
                     .andExpect(jsonPath("$.message").value(MSG18));
         }
-        assertThat(rows("SELECT COUNT(*) FROM coin_transactions WHERE user_id IN (?, ?)", moderator, academic)).isZero();
+        assertThat(rows("SELECT COUNT(*) FROM point_transactions WHERE user_id IN (?, ?)", moderator, academic)).isZero();
         assertThat(rows("SELECT COUNT(*) FROM user_quest_days WHERE user_id IN (?, ?)", moderator, academic)).isZero();
     }
 
@@ -562,5 +568,44 @@ class DevQuestsFlowTest extends DevApiTestSupport {
         long user = member();
         call(HttpMethod.DELETE, "/api/dev/quests/nothing", user, "USER", null).andExpect(status().isNotFound());
         call(HttpMethod.POST, "/api/dev/other", user, "USER", "{}").andExpect(status().isNotFound());
+        // "PUT /api/dev/coins" was removed with the xu (K2)
+        call(HttpMethod.PUT, "/api/dev/coins", user, "USER", "{\"coins\":600}").andExpect(status().isNotFound());
+    }
+
+    // ---------------------------------------------------------------- DELETE ?clearMonth=true
+
+    @Test
+    void clearMonthAlsoTakesBackThisMonthsQuestPointsAndKeepsTheRest() throws Exception {
+        LocalDate day = freshDay();
+        isolateLibrary();
+        long only = phrases(1).get(0);
+        long user = member();
+        Timestamp thisMonth = Timestamp.from(day.withDayOfMonth(1).atStartOfDay(JAPAN).toInstant());
+        Timestamp lastMonth = Timestamp.from(day.withDayOfMonth(1).atStartOfDay(JAPAN).toInstant().minusSeconds(1));
+        // Quest points earlier this month and last month, points bought with xu, a pin's points
+        jdbc.update("""
+                INSERT INTO point_transactions (user_id, delta, reason, ref_type, ref_id, created_at) VALUES
+                (?, 5, 'QUEST_DONE', 'QUEST', 911000001, ?),
+                (?, 2, 'QUEST_STREAK', 'QUEST_DAY', 911000002, ?),
+                (?, 4, 'QUEST_DONE', 'QUEST', 911000003, ?),
+                (?, 1, 'COIN_EXCHANGE', 'COIN', 911000004, ?),
+                (?, 15, 'PIN_APPROVED', 'PLACE', 911000005, ?)""",
+                user, thisMonth, user, thisMonth, user, lastMonth, user, thisMonth, user, thisMonth);
+        jdbc.update("UPDATE users SET points = 27 WHERE id = ?", user);
+        forceToday(user, "FLASH_REVIEW").andExpect(status().isOk());
+        answer(user, only, true);                                        // the last 2 of the cap: 8 + 2 = 10
+        assertThat(pointsOf(user)).isEqualTo(29);
+        assertThat(today(user).path("questPoints").path("monthLeft").asInt()).isZero();
+
+        JsonNode wallet = data(clearTodayAndMonth(user).andExpect(status().isOk()));
+
+        assertThat(wallet.path("points").asInt()).isEqualTo(29 - 2 - 5 - 2);
+        assertThat(pointsOf(user)).isEqualTo(20);
+        assertThat(bookOf(user)).isEqualTo(20);
+        assertThat(jdbc.queryForList("SELECT reason FROM point_transactions WHERE user_id = ? ORDER BY reason",
+                String.class, user)).containsExactly("COIN_EXCHANGE", "PIN_APPROVED", "QUEST_DONE");
+        JsonNode fresh = today(user);
+        assertThat(fresh.path("questPoints").path("thisMonth").asInt()).as("only the point bought with xu").isEqualTo(1);
+        assertThat(fresh.path("questPoints").path("monthLeft").asInt()).isEqualTo(9);
     }
 }

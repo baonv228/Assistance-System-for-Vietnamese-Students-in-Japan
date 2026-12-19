@@ -4,6 +4,7 @@ import com.jayway.jsonpath.JsonPath;
 import com.sep490.vsa.common.security.AppUserPrincipal;
 import com.sep490.vsa.feature.home.HomeDtos.GuideNext;
 import com.sep490.vsa.feature.home.HomeDtos.ReviewItem;
+import com.sep490.vsa.feature.tag.TagTestSupport;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -94,7 +95,7 @@ class HomeReviewsFlowTest {
             jdbc.update("DELETE FROM places WHERE id = ?", id);
         }
         for (long id : users) {
-            jdbc.update("DELETE FROM user_tags WHERE user_id = ?", id);
+            TagTestSupport.deleteTagRows(jdbc, id);
             jdbc.update("DELETE FROM users WHERE id = ?", id);
         }
         jdbc.update("DELETE FROM areas WHERE id = ?", area);
@@ -261,9 +262,7 @@ class HomeReviewsFlowTest {
         long photo = file(r, "IMAGE", "PASSED", false, 3);
         String photoKey = jdbc.queryForObject("SELECT storage_key FROM media WHERE id = ?", String.class, photo);
         long staff = user("ACTIVE");
-        jdbc.update("""
-                INSERT INTO user_tags (user_id, tag_type_id, granted_by)
-                SELECT ?, id, ? FROM tag_types WHERE name = 'Mentor'""", author, staff);
+        TagTestSupport.grant(jdbc, author, "Mentor", staff);
 
         Map<String, Object> item = JsonPath.read(reviews(viewer, "AREA", null), "$.data.items[0]");
         assertThat(item).containsEntry("id", (int) r).containsEntry("placeClosed", true).containsEntry("likeCount", 11)
@@ -322,7 +321,7 @@ class HomeReviewsFlowTest {
                 scan, gone ? Timestamp.from(Instant.now()) : null);
         long id = jdbc.queryForObject("SELECT id FROM media WHERE storage_key = ?", Long.class, key);
         media.add(id);
-        jdbc.update("INSERT INTO review_media (review_id, media_id, sort_order) VALUES (?, ?, ?)", reviewId, id, order);
+        jdbc.update("UPDATE media SET review_id = ?, sort_order = ? WHERE id = ?", reviewId, order, id);
         return id;
     }
 

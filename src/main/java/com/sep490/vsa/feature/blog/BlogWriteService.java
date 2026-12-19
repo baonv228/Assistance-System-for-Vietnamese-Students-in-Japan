@@ -62,7 +62,8 @@ import java.util.Set;
  * <p>
  * Then the post is saved. Without media it is PUBLISHED at once and earns its points (MSG34). With media it is
  * PROCESSING (only the author sees it) until {@link BlogPublishService} has scanned the files.
- * {@code user_daily_usage} counts every new post (editing does not count).
+ * {@code usage_counters} (POSTS, VIDEOS; the member's DAY row locked first) counts every new post (editing does not
+ * count).
  * <p>
  * "Cập nhật bài viết" / "Cập nhật câu hỏi" ({@link #update}) runs the same checks on an existing post of the author.
  */

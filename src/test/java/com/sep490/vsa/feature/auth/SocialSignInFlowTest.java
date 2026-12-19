@@ -1,5 +1,7 @@
 package com.sep490.vsa.feature.auth;
 
+import com.sep490.vsa.feature.user.ProfileService;
+import com.sep490.vsa.feature.user.User;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,7 +32,8 @@ import static org.springframework.security.web.context.HttpSessionSecurityContex
  * Google sign-in after Google has confirmed the person ({@link SocialLoginSuccessHandler}, with a made-up Google
  * profile), against MySQL ({@code asvsj_test}): a locked or deleted account is refused and nothing is written for it
  * (no login time, the password lock and wrong-password count stay, no Google link is added); an active account signs
- * in as before.
+ * in as before. The link is {@code users.google_id} (block K3): one Google account per user, the first one kept, and
+ * "Xóa tài khoản" frees it for a new sign-up.
  */
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:mysql://localhost:3306/asvsj_test?createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=utf8&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true",
@@ -46,6 +49,10 @@ class SocialSignInFlowTest {
     private SocialLoginSuccessHandler handler;
     @Autowired
     private JdbcTemplate jdbc;
+    @Autowired
+    private ProfileService profiles;
+    @Autowired
+    private SocialLoginService socialLogins;
 
     private final String tag = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
     private final List<Long> users = new ArrayList<>();
@@ -53,7 +60,7 @@ class SocialSignInFlowTest {
     @AfterEach
     void cleanUp() {
         for (long id : users) {
-            jdbc.update("DELETE FROM users WHERE id = ?", id);   // its Google links go with it (ON DELETE CASCADE)
+            jdbc.update("DELETE FROM users WHERE id = ?", id);   // its Google link is a column of the row
         }
     }
 
@@ -74,8 +81,7 @@ class SocialSignInFlowTest {
         for (String status : new String[] {"LOCKED", "DELETED"}) {
             long id = user("linked" + status, status, 2, null);
             String googleId = "g-linked-" + status + tag;
-            jdbc.update("INSERT INTO user_auth_providers (user_id, provider, provider_user_id) VALUES (?, 'GOOGLE', ?)",
-                    id, googleId);
+            jdbc.update("UPDATE users SET google_id = ? WHERE id = ?", googleId, id);
 
             MockHttpServletResponse response = signInWithGoogle(googleId, "other" + status + tag + "@gmail.test");
 
@@ -99,6 +105,47 @@ class SocialSignInFlowTest {
         assertThat(row.get("last_login_at")).isNotNull();
         assertThat(((Number) row.get("failed_login_count")).intValue()).isZero();
         assertThat(googleLinks(id)).isEqualTo(1);
+    }
+
+    @Test
+    void aSecondGoogleIdForAnAccountKeepsTheFirstLink() throws Exception {
+        long id = user("twice", "ACTIVE", 0, null);
+        jdbc.update("UPDATE users SET google_id = ? WHERE id = ?", "g-first-" + tag, id);
+
+        // Another Google account with the same email: signed in by its email, the first link stays
+        MockHttpServletResponse response = signInWithGoogle("g-second-" + tag, email(id));
+
+        assertThat(response.getRedirectedUrl()).isEqualTo("/");
+        assertThat(jdbc.queryForObject("SELECT google_id FROM users WHERE id = ?", String.class, id))
+                .isEqualTo("g-first-" + tag);
+        assertThat(jdbc.queryForObject("SELECT last_login_at IS NOT NULL FROM users WHERE id = ?", Boolean.class, id))
+                .isTrue();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE google_id = ?", Long.class, "g-second-" + tag))
+                .isZero();
+        // ... and the first one still finds it
+        assertThat(signInWithGoogle("g-first-" + tag, "renamed" + tag + "@gmail.test").getRedirectedUrl())
+                .isEqualTo("/");
+    }
+
+    @Test
+    void deletingTheAccountFreesItsGoogleIdForANewSignUp() throws Exception {
+        long id = user("deleteme", "ACTIVE", 0, null);
+        String googleId = "g-free-" + tag;
+        jdbc.update("UPDATE users SET google_id = ? WHERE id = ?", googleId, id);
+
+        profiles.deleteAccount(id);
+
+        Map<String, Object> deleted = jdbc.queryForMap("SELECT status, google_id, facebook_id FROM users WHERE id = ?", id);
+        assertThat(deleted).containsEntry("status", "DELETED").containsEntry("google_id", null)
+                .containsEntry("facebook_id", null);
+        // The same Google account now meets no account: the person signs up again with it
+        String email = "again-" + tag + "@gmail.test";
+        assertThat(signInWithGoogle(googleId, email).getRedirectedUrl()).isEqualTo("/complete-signup");
+        User again = socialLogins.completeSignup(new PendingSocialSignup(User.GOOGLE, googleId, email, "Again", null),
+                "Again Test");
+        users.add(again.getId());
+        assertThat(jdbc.queryForObject("SELECT google_id FROM users WHERE id = ?", String.class, again.getId()))
+                .isEqualTo(googleId);
     }
 
     // ---------------------------------------------------------------- helpers
@@ -132,7 +179,8 @@ class SocialSignInFlowTest {
     }
 
     private long googleLinks(long userId) {
-        return jdbc.queryForObject("SELECT COUNT(*) FROM user_auth_providers WHERE user_id = ?", Long.class, userId);
+        return jdbc.queryForObject("SELECT (google_id IS NOT NULL) + (facebook_id IS NOT NULL) FROM users WHERE id = ?",
+                Long.class, userId);
     }
 
     private String email(long id) {

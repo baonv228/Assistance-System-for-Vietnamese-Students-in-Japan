@@ -561,7 +561,7 @@ class ChatServiceFilesTest {
         }
 
         @Test
-        @DisplayName("UTC-403 Đếm tệp trong ngày theo giờ Nhật (20/11: 19/11 15:00 → 20/11 15:00 UTC) và khóa dòng user_daily_usage của ngày đó")
+        @DisplayName("UTC-403 Đếm tệp trong ngày theo giờ Nhật (20/11: 19/11 15:00 → 20/11 15:00 UTC) và khóa dòng DAY của ngày đó trong usage_counters")
         void utc403_dailyCountUsesTheJapanDay() {
             service.upload(ME, CONV_ID, "IMAGE", blob(BYTES));
 

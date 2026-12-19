@@ -8,10 +8,10 @@ import com.sep490.vsa.feature.blog.BlogDetailDtos.CommentNode;
 import com.sep490.vsa.feature.blog.BlogDetailDtos.Viewer;
 import com.sep490.vsa.feature.blog.BlogDetailRepository.BlogRow;
 import com.sep490.vsa.feature.blog.BlogDetailRepository.CommentRow;
-import com.sep490.vsa.feature.blog.BlogDetailRepository.RankRow;
 import com.sep490.vsa.feature.blog.BlogDtos.Rating;
 import com.sep490.vsa.feature.blog.BlogDtos.Tag;
 import com.sep490.vsa.feature.report.ContentReportService;
+import com.sep490.vsa.feature.user.Ranks;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -64,7 +64,6 @@ public class BlogDetailService {
         userIds.add(blog.authorId());
         rows.forEach(r -> userIds.add(r.authorId()));
         Map<Long, List<Tag>> tags = feedRepository.tagsOf(userIds);
-        List<RankRow> ranks = repository.ranks();               // names only: a rank never changes the order
 
         // The best answer only counts while it is still visible (published, by an active account)
         Long best = rows.stream().filter(r -> r.id().equals(blog.bestCommentId()) && CommentTree.visible(r, viewerId))
@@ -77,7 +76,7 @@ public class BlogDetailService {
         // Order (CommentOrder): best answer, then 4–5★ ratings once the average shows, then oldest; same for everyone
         List<CommentNode> comments = CommentTree.build(rows, viewerId, best, liked,
                 r -> new Author(r.authorId(), r.authorName(), r.avatarUrl(),
-                        tags.getOrDefault(r.authorId(), List.of()), rankName(ranks, r.authorPoints())),
+                        tags.getOrDefault(r.authorId(), List.of()), rankName(r.authorPoints())),
                 r -> Ratings.fromSum(commentRatings.get(r.id()), ratingMin, myCommentStars.get(r.id())),
                 r -> Ratings.helpfulForOrder(commentRatings.get(r.id()), ratingMin));
 
@@ -90,7 +89,7 @@ public class BlogDetailService {
         return new BlogDetail(blog.id(), blog.type(), blog.status(), blog.pinned(), blog.edited(), blog.title(),
                 blog.content(),
                 new Author(blog.authorId(), blog.authorName(), blog.avatarUrl(),
-                        tags.getOrDefault(blog.authorId(), List.of()), rankName(ranks, blog.authorPoints())),
+                        tags.getOrDefault(blog.authorId(), List.of()), rankName(blog.authorPoints())),
                 feedRepository.topicsOf(List.of(blogId)).getOrDefault(blogId, List.of()),
                 feedRepository.placesOf(List.of(blogId)).getOrDefault(blogId, List.of()),
                 repository.media(blogId, author, mediaBaseUrl),
@@ -127,8 +126,8 @@ public class BlogDetailService {
         };
     }
 
-    static String rankName(List<RankRow> ranksHighFirst, int points) {
-        return ranksHighFirst.stream().filter(r -> points >= r.minPoints()).findFirst().map(RankRow::name)
-                .orElse("Người mới");
+    /** The rank name shown next to an author (names only: a rank never changes the order); "Người mới" below all. */
+    static String rankName(int points) {
+        return Ranks.nameOrDefault(points);
     }
 }

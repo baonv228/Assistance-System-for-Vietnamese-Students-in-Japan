@@ -37,7 +37,7 @@ class DeleteAnswerTest extends AnswerTestSupport {
 
         assertThat(body.get("message").asText()).isEqualTo("Đã xóa bình luận.");
         assertThat(commentExists(answerId)).isFalse();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM comment_likes WHERE comment_id = ?", Integer.class, answerId))
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE comment_id = ? AND kind = 'LIKE'", Integer.class, answerId))
                 .isZero();
         assertThat(commentCount(q)).isEqualTo(1);
         assertThat(body.get("data").get("commentCount").asInt()).isEqualTo(1);
@@ -62,7 +62,7 @@ class DeleteAnswerTest extends AnswerTestSupport {
         assertThat(row.get("status")).isEqualTo("REMOVED");
         assertThat(row.get("content")).isEqualTo("");
         assertThat(((Number) row.get("like_count")).intValue()).isZero();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM comment_likes WHERE comment_id = ?", Integer.class, answerId))
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE comment_id = ? AND kind = 'LIKE'", Integer.class, answerId))
                 .isZero();
 
         JsonNode placeholder = node(body.get("data"), answerId);

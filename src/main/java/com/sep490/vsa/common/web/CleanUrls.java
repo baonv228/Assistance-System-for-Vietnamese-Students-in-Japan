@@ -114,7 +114,7 @@ public final class CleanUrls {
     private static final Pattern ZERO_BASED_PAGE = Pattern.compile("(^|&)page=(\\d{1,9})(?=&|$)");
 
     /**
-     * "Nhiệm vụ hằng ngày" has no page on the web yet: the links "/quests" of "Lịch sử xu", "Lịch sử điểm" and the
+     * "Nhiệm vụ hằng ngày" has no page on the web yet: the links "/quests" of "Lịch sử điểm" (quest lines) and the
      * streak notifications answer 301 to "Nhật ngữ", where the flash cards that make the quests are. The mobile app
      * opens its own quest screen for that address.
      */

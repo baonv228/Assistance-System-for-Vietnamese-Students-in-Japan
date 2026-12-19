@@ -57,7 +57,7 @@ body.mappage { overflow: hidden; }
 .mtools {
     display: flex;
     gap: 8px;
-    width: min(380px, 100%);
+    width: min(420px, 100%);   /* room for the search, "Danh mục" and "Số sao" */
     box-sizing: border-box;
     padding: 8px;
     background: var(--surface);
@@ -141,6 +141,15 @@ body.mappage { overflow: hidden; }
 }
 .catpop .opt .ic { color: var(--brand); }
 .catpop .opt span:nth-child(2) { flex: 1; }
+/* "Số sao" (lib/star-filter.js): a star while nothing is chosen, "★ 4 sao" once a number is */
+.starsdd { padding: 0 6px 0 9px; }
+.starsdd .ic:first-child { color: var(--lantern); }
+.starsdd.on .ic:first-child { color: inherit; }
+.starsdd #stars-label { white-space: nowrap; }
+.starspop { width: 250px; }
+.starspop .opt .ic { color: var(--lantern); }
+.starspop .opt[aria-disabled="true"] { color: var(--muted); cursor: not-allowed; }
+.starspop .opt[aria-disabled="true"]:hover { background: none; }
 
 .chips {
     display: flex;
@@ -439,6 +448,10 @@ body.mappage { overflow: hidden; }
     .mtools { width: 100%; min-width: 0; }
     .map-search input { width: 100%; }
     .dd { max-width: 44vw; }
+    /* phones: "Danh mục" gives way first; the star button keeps only its star (and the number once chosen) */
+    .dd#cat-btn { max-width: 34vw; }
+    .starsdd .dd-caret, .starsdd .sl-unit { display: none; }
+    .starsdd { padding: 0 9px; }
     .chips { padding: 0 2px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
     .chips::-webkit-scrollbar { display: none; }
     .chip { padding: 0 12px; }
