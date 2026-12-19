@@ -99,7 +99,7 @@ class PageAccessFlowTest {
     /** GET APIs of Member features (read only). */
     private static final List<String> MEMBER_API_READS = List.of(
             "/api/me/home", "/api/me/for-you", "/api/me/saved", "/api/me/points", "/api/me/interests",
-            "/api/me/guides/progress", "/api/me/coins", "/api/me/tag-requests/compose", "/api/me/chats",
+            "/api/me/guides/progress", "/api/me/tag-requests/compose", "/api/me/chats",
             "/api/me/chats/counts", "/api/me/assistant/overview", "/api/me/assistant/conversations",
             "/api/me/work/places", "/api/me/work/rules");
 
@@ -282,11 +282,22 @@ class PageAccessFlowTest {
                     .contentType(MediaType.APPLICATION_JSON).content("{\"areaId\":null,\"stage\":\"ARR\"}"));
             expectMsg18(role, staff, withCsrf(put("/api/me/interests"))
                     .contentType(MediaType.APPLICATION_JSON).content("{\"topicIds\":[]}"));
-            expectMsg18(role, staff, withCsrf(post("/api/me/coins/exchange"))
-                    .contentType(MediaType.APPLICATION_JSON).content("{\"points\":1}"));
             expectMsg18(role, staff, withCsrf(post("/api/me/quests/events"))
                     .contentType(MediaType.APPLICATION_JSON).content("{\"type\":\"LISTEN\",\"phraseId\":1}"));
             expectMsg18(role, staff, get("/api/me/quests/today"));
+        }
+    }
+
+    @Test
+    void theRemovedXuApisAnswer404ToEverySignedInRoleAndSignInToGuests() throws Exception {
+        // "Ví xu" and "Đổi" left with the xu (block K2): no handler any more, for every role
+        expectApi(null, get("/api/me/coins"), 401);
+        for (String role : List.of("USER", "MODERATOR", "ACADEMIC_MANAGER", "ADMIN")) {
+            MockHttpSession session = signIn(user(role, "ACTIVE"));
+            expectApi(session, get("/api/me/coins"), 404);
+            expectApi(session, get("/api/me/coins?page=1"), 404);
+            expectApi(session, withCsrf(post("/api/me/coins/exchange"))
+                    .contentType(MediaType.APPLICATION_JSON).content("{\"points\":1}"), 404);
         }
     }
 

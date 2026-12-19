@@ -120,7 +120,7 @@ class PlaceFlowTest {
         word = "pl" + UUID.randomUUID().toString().replace("-", "").substring(0, 10);
         pinWord = "hn" + UUID.randomUUID().toString().replace("-", "").substring(0, 10);
         author = user();
-        topic = jdbc.queryForObject("SELECT id FROM blog_topics WHERE name = 'Kinh nghiệm'", Long.class);
+        topic = jdbc.queryForObject("SELECT id FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND name = 'Kinh nghiệm'", Long.class);
         long n = ThreadLocalRandom.current().nextLong(100_000_000_000L, 900_000_000_000L);
         knownId = "N" + n;
         removedId = "W" + n;
@@ -264,7 +264,7 @@ class PlaceFlowTest {
         long id = created(send(body("Tháp và quán cà phê " + word, List.of(), List.of(towerId, cafeId, knownId))));
         verify(map, times(1)).lookup(anyCollection());
 
-        List<Long> linked = jdbc.queryForList("SELECT place_id FROM blog_place_links WHERE blog_id = ? ORDER BY place_id",
+        List<Long> linked = jdbc.queryForList("SELECT place_id FROM content_links WHERE blog_id = ? AND place_id IS NOT NULL ORDER BY place_id",
                 Long.class, id);
         assertThat(linked).hasSize(3).contains(knownPlace);
         var tower = jdbc.queryForMap("SELECT * FROM places WHERE osm_id = ?", towerId);
@@ -281,8 +281,9 @@ class PlaceFlowTest {
         var cafe = jdbc.queryForMap("SELECT category_id, name_vi, name_ja FROM places WHERE osm_id = ?", cafeId);
         assertThat(cafe.get("category_id")).isEqualTo("food");
         assertThat(cafe.get("name_ja")).isEqualTo("カフェ " + word);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM place_history WHERE place_id = ? AND action = 'CREATED'",
-                Integer.class, tower.get("id"))).isEqualTo(1);
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM activity_logs WHERE target_type = 'PLACE' AND target_id = ? AND action = 'PLACE_CREATED'
+                  AND history_detail IS NOT NULL""", Integer.class, tower.get("id"))).isEqualTo(1);
 
         // The post shows the places by their ASVSJ names, with their position for the map
         mvc.perform(get("/api/blogs/" + id))
@@ -294,13 +295,13 @@ class PlaceFlowTest {
                 .andExpect(jsonPath("$.data.items", hasSize(3)))
                 .andExpect(jsonPath("$.data.items[?(@.id == null)]").isEmpty());
         long second = created(send(body("Lần hai " + word, List.of(), List.of(towerId))));
-        assertThat(jdbc.queryForObject("SELECT place_id FROM blog_place_links WHERE blog_id = ?", Long.class, second))
+        assertThat(jdbc.queryForObject("SELECT place_id FROM content_links WHERE blog_id = ? AND place_id IS NOT NULL", Long.class, second))
                 .isEqualTo(((Number) tower.get("id")).longValue());
         verify(map, times(1)).lookup(anyCollection());
 
         // The OSM twin of a pin links the pin itself: no second place for the same restaurant
         long third = created(send(body("Quán Hana " + word, List.of(), List.of(pinTwinId))));
-        assertThat(jdbc.queryForObject("SELECT place_id FROM blog_place_links WHERE blog_id = ?", Long.class, third))
+        assertThat(jdbc.queryForObject("SELECT place_id FROM content_links WHERE blog_id = ? AND place_id IS NOT NULL", Long.class, third))
                 .isEqualTo(pin);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM places WHERE osm_id = ?", Integer.class, pinTwinId)).isZero();
     }
@@ -402,12 +403,14 @@ class PlaceFlowTest {
                     String answer = done.getResponse().getContentAsString(StandardCharsets.UTF_8);
                     assertThat(done.getResponse().getStatus()).as("round %d: %s", round, answer).isEqualTo(200);
                     long blog = Long.parseLong(answer.replaceAll(".*\"data\":\\{\"id\":(\\d+).*", "$1"));
-                    linked.add(jdbc.queryForObject("SELECT place_id FROM blog_place_links WHERE blog_id = ?",
+                    linked.add(jdbc.queryForObject("SELECT place_id FROM content_links WHERE blog_id = ? AND place_id IS NOT NULL",
                             Long.class, blog));
                 }
                 Long place = jdbc.queryForObject("SELECT id FROM places WHERE osm_id = ?", Long.class, id);
                 assertThat(linked).as("round %d", round).containsExactly(place, place);
-                assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM place_history WHERE place_id = ?",
+                assertThat(jdbc.queryForObject("""
+                        SELECT COUNT(*) FROM activity_logs
+                        WHERE target_type = 'PLACE' AND target_id = ? AND history_detail IS NOT NULL""",
                         Integer.class, place)).isEqualTo(1);
             } finally {
                 pool.shutdownNow();
@@ -467,11 +470,13 @@ class PlaceFlowTest {
                     long blog = Long.parseLong(answer.replaceAll(".*\"data\":\\{\"id\":(\\d+).*", "$1"));
                     placeA = jdbc.queryForObject("SELECT id FROM places WHERE osm_id = ?", Long.class, a);
                     placeB = jdbc.queryForObject("SELECT id FROM places WHERE osm_id = ?", Long.class, b);
-                    assertThat(jdbc.queryForList("SELECT place_id FROM blog_place_links WHERE blog_id = ?", Long.class, blog))
+                    assertThat(jdbc.queryForList("SELECT place_id FROM content_links WHERE blog_id = ? AND place_id IS NOT NULL", Long.class, blog))
                             .as("round %d", round).containsExactlyInAnyOrder(placeA, placeB);
                 }
                 for (Long place : List.of(placeA, placeB)) {
-                    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM place_history WHERE place_id = ?",
+                    assertThat(jdbc.queryForObject("""
+                            SELECT COUNT(*) FROM activity_logs
+                            WHERE target_type = 'PLACE' AND target_id = ? AND history_detail IS NOT NULL""",
                             Integer.class, place)).isEqualTo(1);
                 }
             } finally {
@@ -495,7 +500,7 @@ class PlaceFlowTest {
         server.start();
         try {
             String base = "http://127.0.0.1:" + server.getAddress().getPort();
-            // Built the way the application builds it, with the application's counter (api_usage, Japan day)
+            // Built the way the application builds it, with the application's counter (usage_counters, Japan day)
             ExternalPlaces osm = new ExternalPlacesConfig().externalPlaces(false, true, base + "/api/",
                     base + "/lookup", "SenpaiOi-test/1.0", List.of("jp"), usageCounter);
             long searches = usage(OsmPlaces.SEARCH_USAGE);
@@ -520,7 +525,9 @@ class PlaceFlowTest {
     }
 
     private long usage(String service) {
-        return jdbc.queryForObject("SELECT COALESCE(SUM(amount), 0) FROM api_usage WHERE service = ? AND usage_date = ?",
+        return jdbc.queryForObject("""
+                SELECT COALESCE(SUM(amount), 0) FROM usage_counters
+                WHERE owner_key = 0 AND counter = ? AND usage_date = ?""",
                 Long.class, service, Date.valueOf(LocalDate.now(JAPAN)));
     }
 

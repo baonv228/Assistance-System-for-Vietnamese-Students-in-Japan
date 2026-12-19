@@ -10,7 +10,10 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   (branch `tienhung`). When a business rule is unclear, check the prototype first.
 - **Database:** Flyway migrations in `src/main/resources/db/migration/` (`V1__init_schema.sql` = MySQL 8,
   54 tables; V10 adds `prefectures`) and design notes in `docs/database/database-design.md`. Never edit a pushed migration; add the
-  next `V<n>__<description>.sql` instead.
+  next `V<n>__<description>.sql` instead. V35–V44 (database slimming K1–K10, plan `docs/database/rut-gon-50-bang/`)
+  move data into fewer tables (`usage_counters`, `catalog_items`, `content_links`, `interactions`, JSON and side columns);
+  the old tables stay, unread, until the contract steps of `docs/database/rut-gon-50-bang/contract/` are run (see
+  Working notes).
 - **Report documents** (table descriptions EN/VI, use case specs, screen specs) are kept in the prototype
   repo under `docs/`, not here. If you change a table, update the schema here and the table dictionary there.
 - **Code structure and team rules:** `README.md`.
@@ -54,14 +57,15 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   scanning, author notified with the keyword. Content published before a keyword was added is not re-checked.
   Reports: 1–5 → "Cần xử lý"; more than 5 → auto-hidden and "Khẩn". More than 5 false reports → reporting
   locked 7 days. Removed content is kept 30 days (`removed_keep_days`), then purged. No appeals (user decision: the
-  `appeals` table stays unused and the "Khiếu nại" menu entry is gone).
+  "Khiếu nại" menu entry is gone and V35 dropped the unused `appeals` table).
 - Posts, questions, comments and answers of LOCKED or DELETED accounts are hidden everywhere Members and Guests read
   content (feed, search, statistics, featured, detail → 404 MSG19, Hỏi-Đáp, "Đã lưu", Home, scam warnings); nothing is
   deleted, and an unlocked account's content shows again. One SQL rule for every read: `feature/blog/ActiveAuthors`.
   A hidden comment with visible replies stays as an empty placeholder; a hidden best answer no longer makes the
   question solved; acting on hidden content answers 404. `comment_count` counts only comments of active accounts:
   `AuthorStatusSync` recounts the posts the account commented on when an Admin locks/unlocks it or the user deletes it
-  (post rows locked before the users row, same order as comment actions) and refreshes "Bài nổi bật" after commit.
+  (post rows locked before the users row, same order as comment actions); "Bài nổi bật" is computed when read, so it
+  follows at once.
   Home leaves out their reviews too (guest numbers and "Hữu ích" quotes, member "Review mới"; `ActiveAuthors.of("r")`),
   and so do the event pages (reviews, ratings, album) and the Map (place reviews, pin and detail figures, liking or
   reporting them → 404, scam "!" posts; `MapRepository`).
@@ -76,7 +80,8 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   (≤ 20 MB each), video ≤ 30 s.
 - Featured posts are automatic: top 3 of the week/month by likes + 2 × comments by others + rank bonus, min score 10,
   one post per author. No manual featuring. The number (1–3) and the minimum are the Admin settings
-  `featured_top_n` / `featured_min_score`, also used by the member Home.
+  `featured_top_n` / `featured_min_score`, also used by the member Home. Computed when read (`FeaturedPostService`,
+  nothing stored since V35).
 
 ## Auth (feature/auth, common/security)
 - Session-based Spring Security (cookie JSESSIONID). Read the signed-in user with
@@ -122,10 +127,15 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
 - Email sign-up: send-code → verify-code (returns a one-time ticket) → complete (name, password, 18+, terms).
   "complete" sent twice with one ticket (or meeting the email's unique key) answers 409 "Email này đã được đăng ký.
   Hãy đăng nhập." to the second. Without `spring.mail.host` the code is printed in the server console.
+  Codes and tickets are `user_tokens` rows with `email` set and `user_id` NULL, purpose REGISTER (V37: `attempts`,
+  `verified_at`, `ticket_hash`, `ticket_expires_at`; `ck_tokens_owner`); the accepted documents are `users.consents`
+  (JSON `[{documentId, acceptedAt}]`, UTC, `ck_users_consents`).
   Google/Facebook login turns on only when their client ids are set in `application-local.properties` (see the
-  `.example` file); for a LOCKED or DELETED account `SocialLoginService.findOrLink` writes nothing (no login time, no
+  `.example` file); the provider links are `users.google_id` / `users.facebook_id` (V37, unique, one of each per
+  account: `User.linkProvider` keeps the first), read by `SocialLoginService.findOrLink`; for a LOCKED or DELETED
+  account `findOrLink` writes nothing (no login time, no
   new link) and the handler sends it to `/login?error=account_locked`. A social "complete" that meets another new
-  account at the email's unique key answers 409 "Email này đã được đăng ký. Hãy đăng nhập.".
+  account at the email's (or the provider id's) unique key answers 409 "Email này đã được đăng ký. Hãy đăng nhập.".
 - Google/Facebook on a server (`https://senpaioi.com`, behind Cloudflare; the server uses the same Google client and
   Facebook app as development): the `redirect_uri` is `app.public-url` (env `APP_PUBLIC_URL`) +
   `/login/oauth2/code/google|facebook` when that is a real address (`feature/auth/SocialRedirectUri`; localhost or
@@ -155,7 +165,8 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   gmail.com/googlemail.com; only for counting, the account keeps the email as typed), 5 codes an hour per client address
   (`request.getRemoteAddr()`, in memory; behind a reverse proxy the server must pass the visitor's address, e.g.
   `server.forward-headers-strategy`), 300 codes in 24 h for the whole site (below the Gmail quota). The checks and the
-  row run in a short transaction (one at a time); the email is sent after commit; a failed email deletes its row again
+  row run in a short transaction (one at a time); the limits and `EmailCodeCleanup` see only `user_tokens` rows with an
+  email (reset links count toward no limit); the email is sent after commit; a failed email deletes its row again
   (counts toward no limit, the code sent before stays valid) and the error goes to the user as before. verify-code locks
   the code row (`FOR UPDATE`), so parallel guesses are all counted. `email_code_minutes`, `email_code_attempts`,
   `email_code_resend_seconds`, `register_ticket_minutes`, `password_min_length` are read on every request;
@@ -179,11 +190,14 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   session listener) and the owner gets an email. Reset and change both close the account's live streams
   (`LiveEvents.close`; this device reconnects under its new session id). **The local profile may have a real SMTP server: a manual test of
   these flows sends real emails** (the seed addresses belong to strangers).
-- "Xóa tài khoản" (`ProfileService.deleteAccount`) also deletes the chosen "Chủ đề quan tâm", revokes the user's tags,
-  closes pending tag requests (REJECTED,
-  "Tài khoản đã xóa"), discards every tag proof photo and sets `users.points` to 0, in the same transaction (READ
+- "Xóa tài khoản" (`ProfileService.deleteAccount`) also deletes the chosen "Chủ đề quan tâm", turns the user's
+  APPROVED tag requests into REVOKED (`revoked_at`) and closes pending ones (REJECTED,
+  "Tài khoản đã xóa") in one statement, discards every tag proof photo and sets `users.points` to 0, in the same
+  transaction (READ
   COMMITTED like an Admin's lock, so the comment recount locks only the posts it changes). That statement also clears
-  area and stage: an area saved after the entity was read would otherwise stay (`@DynamicUpdate`).
+  area, stage and `google_id` / `facebook_id` (the person can sign up again with the same Google account): an area
+  saved after the entity was read would otherwise stay (`@DynamicUpdate`). The users row is locked after the posts
+  (AuthorStatusSync) and the admin guard, and before chat keys, tag proof photos, tag requests and push subscriptions.
 
 ## Roles, homepage, profile
 - Page addresses have no ".html" (`common/web/CleanUrls`): `/login`, `/register`, `/forgot-password`, `/reset-password`, `/terms`, `/data-deletion`, `/profile`, `/saved`, `/notifications`, `/reviews`, `/for-you`,
@@ -208,8 +222,8 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   home (and `mountSiteHeader` does the same in the browser). Open to everyone (`SHARED`): sign-in, sign-up, password
   and legal pages, static files, `/media` (checked per file), "Khẩn cấp" `/emergency`. Staff pages never link to the member site (no "Trang người
   dùng", the logo opens the role's home; Moderator pages show an author's or event's name without a link). APIs of
-  Member features (`MEMBER_API`: `/api/me/home|for-you|saved|points|interests|feed-preferences|guides|coins|quests|
-  tag-requests|chats|assistant|work/**`, `PUT /api/me/profile`) need role USER; a role refused by an API rule gets 403 MSG18 as an
+  Member features (`MEMBER_API`: `/api/me/home|for-you|saved|points|interests|feed-preferences|guides|quests|
+  tag-requests|chats|assistant|work/**`, `PUT /api/me/profile`; `/api/me/coins` is gone since K2: 404) need role USER; a role refused by an API rule gets 403 MSG18 as an
   `ApiResponse` (`success:false`, final for client.js), while a CSRF rejection keeps Spring's own body (the page fetches
   a new token and sends once more). `/api/me/profile` (GET), `/api/me/password`, `/api/me/notifications`, `/api/me/live`
   and `DELETE /api/me` stay open to every signed-in role. Test: `PageAccessFlowTest` (every role × every page).
@@ -240,8 +254,13 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   "vay nong" next to "vay nóng"; they are refused as duplicates before the INSERT.
 - Activity log (`ActivityLogService.recordLog` takes maps, written as JSON by Jackson; description cut to 1000).
   Pages ordered by created_at, id. Every day 03:30 Japan time `purgeOldLogs` deletes rows older than `log_keep_days`
-  (30–3650) and `feature/auth/EmailCodeCleanup` deletes sign-up codes older than 7 days that are used, replaced or
-  expired (a still valid code or ticket stays).
+  (30–3650) **except target PLACE** (the place history, kept for good, see "Moderator place pages") and
+  `feature/auth/EmailCodeCleanup` deletes sign-up codes (`user_tokens` rows with an email) older than 7 days that are
+  used, replaced or expired (a still valid code or ticket stays). Place events are written by
+  `ActivityLogService.recordPlaceEvent`; Members' place events are logged too (role USER). `GET
+  /api/admin/logs?role=STAFF|ADMIN|MODERATOR|ACADEMIC_MANAGER|USER` (STAFF = role NULL or not USER; an unknown value
+  filters nothing): the log page has "Lọc theo người làm" and opens on "Mọi người làm"; the dashboard's "Hoạt động gần
+  đây" shows staff and system rows only.
 - `feature/home` reads other features' tables (places, reviews, events, blogs, guide, phrases) with plain SQL
   and never writes them, so it does not clash with the entities teammates will create.
 - App pages use `assets/css/tokens.css` + `site.css` and `components/site-header.js` (top nav on desktop,
@@ -284,7 +303,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   "Điều chỉnh" saves all three with one `PUT /api/me/feed-preferences` `{areaId, stage, topicIds}` (`topicIds` null =
   topics unchanged; `ProfileService.updateFeedPreferences`): one transaction, users row locked first, so they are saved
   together or not at all; its answer `{areaId, areaName, stage, topicIds}` reads nothing of "Tôi", so a table of another
-  feature missing on the shared database (V22 `saved_phrases` on 11/13) no longer undoes the save. Test:
+  feature missing on the shared database (V22, the saved phrases, on 11/13) no longer undoes the save. Test:
   `FeedPreferencesFlowTest`.
   Page (`home.js renderMember`, styles `assets/css/home.css`, classes `mh-*`; redesigned 26/11/2026, user approved):
   two columns from 960 px (main column + 360 px side column, 320 px below 1100 px), one column below, side cards after
@@ -303,7 +322,8 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   (one line + "Lịch sự kiện" when there is none), "Bài nổi bật" when there is one, then the terms links. Each side card
   is drawn through `safely` (a card that cannot be drawn is left out), like "Dành cho bạn". Post pieces shared with
   `/for-you`: `lib/feed-posts.js`.
-- "Chủ đề quan tâm" (`feature/home`: `InterestService`, `InterestController`; V21 `user_interest_topics`): `GET
+- "Chủ đề quan tâm" (`feature/home`: `InterestService`, `InterestController`; INTEREST rows of `interactions` with
+  `topic_id` = a BLOG_TOPIC row of `catalog_items`, V42; V21 `user_interest_topics` before): `GET
   /api/me/interests` → `{max, topics[{id, name, chosen, learnt}]}` (every active topic but "Khác", Blog order; `learnt`
   = a suggestion, never also chosen), `PUT /api/me/interests` `{topicIds}` = the whole new choice (empty clears; at most
   `CHOSEN_MAX` 5 different topics, repeats count once; else 400 "Bạn chọn được tối đa 5 chủ đề.", a topic not offered
@@ -377,14 +397,17 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   opens it; the picker loads only once it is shown). The area of a point = `AreaService.areaIdAt`: the municipality it
   lies in, from the reverse geocoder of 国土地理院 (GSI `LonLatToAddress`, free, no key, only the point is sent;
   `GsiMunicipalities`: `muniCd` 5 digits = `areas.code` without its check digit, wards of designated cities included;
-  answers kept a day per point, 2 minutes' rest after a failure, every request counted in `api_usage`
-  `GSI_REVERSE_GEOCODE`), else (no answer, the sea, a code without an area, `app.areas.gsi.enabled=false` as in every
+  answers kept a day per point, 2 minutes' rest after a failure, every request counted in `usage_counters`
+  (server row `GSI_REVERSE_GEOCODE`)), else (no answer, the sea, a code without an area, `app.areas.gsi.enabled=false` as in every
   test) the area whose representative point is nearest, which is often the neighbour near a border (Toneri,
   Adachi-ku → Soka-shi, Saitama, which kept a post linked there out of "Gần khu vực của bạn" until 11/30, when the 18
   places it had misplaced on the shared database were corrected). It asks a service, so it runs before the
   transaction: OSM places (`PlaceService.resolve` → `NewOsmPlace.areaId`), pins (`PinService.create`), Moderator
   create/update (`PlaceAdminService.areaOf`, used only when the place is moved). Places in Vietnam have none.
-- Points (UC-U10): the Tôi card shows the total, the rank badge, progress, ranks with perks and the point rules;
+- Points (UC-U10): the Tôi card shows the total, the rank badge, progress, ranks with perks and the point rules (with
+  the daily quests' points, `questPointRule` at the end of `GET /api/me/profile`). The ranks are a code constant since
+  V36 (`feature/user/Ranks`: Người mới 0 points, Người chỉ đường 100 and +5 in the "Bài nổi bật" score, Senpai tin cậy
+  300 and +10; the `ranks` table is no longer read); changing a threshold or a name needs a deploy;
   "Lịch sử điểm" = `GET /api/me/points?page=` (`feature/user/PointHistoryService`, 20 a page, newest first: delta, reason
   label, the content's title and a link only while it can still be seen; plain SQL over `point_transactions`). The
   points on the member Home link to `/profile#points`. `PointService.add` keeps `users.points` ≥ 0 (`GREATEST`), the
@@ -401,7 +424,9 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   without taking points; a message is recalled for both members (`ChatService.removeReported`). Dismiss: HIDDEN → PUBLISHED,
   `reports.is_false`, +1 `false_report_count` per reporter; past `false_report_max` reporting locks `mute_days` days, the
   member is told (`REPORT_MUTED`) and the count restarts. An encrypted message shows only the text the reporter revealed
-  (`chat_report_evidence`, checked by its franking tag), with the number of files. `purgeRemoved` (03:45 Japan time, 200 of
+  (`reports.evidence_plaintext`, V38, checked by its franking tag; a deleted message's evidence is ignored:
+  `evidence_message_id` becomes NULL), with the number of files. A future hard delete of chat messages must also run
+  `UPDATE reports SET evidence_plaintext = NULL WHERE evidence_message_id IS NULL AND evidence_plaintext IS NOT NULL`. `purgeRemoved` (03:45 Japan time, 200 of
   each a run) deletes expired reviews and posts with their files; a comment with replies stays as an empty placeholder.
   Tab "Đã gỡ" (`tab=REMOVED`, newest removal first, what is still kept; not messages) → `POST …/{id}/restore` "Khôi phục"
   for a removal made by mistake: PUBLISHED again, +20 back (reason CONTENT_RESTORED), author told (`CONTENT_RESTORED`),
@@ -418,11 +443,18 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   image scanner** (scan_status stays PROCESSING) and never public (`MediaAccess` gives tag proofs to nobody but their
   owner). Moderator page `/moderator/tags` (`mod-tags.js`): `GET /api/moderator/tag-requests?tag=&q=&page=` (PENDING of
   ACTIVE users, oldest first, 10 a page, `daysLeft`), `GET …/{id}`, `GET …/{id}/photo` (bytes only while PENDING,
-  `no-store, private`, inline, nosniff; the page blocks the context menu), `POST …/{id}/approve` (user_tags granted or
-  re-granted, notification "Bạn đã được cấp tag X.") and `POST …/{id}/reject` `{reason}` (one of `TagService.REJECT_REASONS`;
+  `no-store, private`, inline, nosniff; the page blocks the context menu), `POST …/{id}/approve` (the request
+  becomes the held tag, notification "Bạn đã được cấp tag X.") and `POST …/{id}/reject` `{reason}` (one of `TagService.REJECT_REASONS`;
   "Yêu cầu tag X bị từ chối: lý do. Bạn có thể gửi lại."). Either way the photo is discarded at once and the action logged
   (target USER). `expireOld` (hourly at :15) closes requests older than `proof_keep_days` (14) as EXPIRED, deletes the
-  photo and tells the user. A request handled meanwhile → 409 "Yêu cầu này đã được xử lý.".
+  photo and tells the user. A request handled meanwhile → 409 "Yêu cầu này đã được xử lý.". Since V38 the proof types
+  are `tag_types.proof_types` (JSON `[{id, name}]`, ids kept; an id of another tag gets "Hãy chọn loại minh chứng."; until
+  `contract/K4.sql` runs, a new proof type goes into both `tag_proof_types` and `proof_types`, as `fk_tagreq_proof` still
+  points at the old table) and a held tag is the APPROVED `tag_requests` row (`feature/tag/HeldTags`, at most one per
+  member and tag, `uq_tagreq_active`; `user_tags` is no longer read): approve writes `granted_by` and turns an earlier
+  grant into REVOKED (`supersedeHeld`), a tag given again after a revoke is a new row. Approve, reject and the expiry job
+  lock the member's users row before the request row (`TagService.lockWaiting`), the order of a submission and of
+  "Xóa tài khoản".
 - Public profile (UC-U07; `feature/user/PublicProfileService`, `PublicProfileController`, `PublicProfileDtos`): page
   `/users/{id}` (`pages/user-profile.html`, `user-profile.js`, `user-profile.css`; `?tab=posts|questions`), opened from a
   name on Blog, Hỏi-Đáp, post detail and Map reviews and from "Xem hồ sơ công khai của tôi" on Tôi. Public GETs:
@@ -435,15 +467,16 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   and `/reviews` (Home) and the event pages show names without a link yet.
 - "Đã lưu" (`feature/saved`, read only): `GET /api/me/saved` (USER role) lists saved ACTIVE places (a merged place
   shows the place it was merged into), PUBLISHED posts and questions of active accounts and published, not deleted
-  guides (`guides`, V20 `saved_guides`, summary cut to 160) and not deleted "Nhật ngữ" entries (`phrases`, V22
-  `saved_phrases`; card opens `/phrases?q=<japanese>`, "Luyện thẻ ghi nhớ" → `/phrases?view=saved`), newest saved
+  guides (`guides`, summary cut to 160) and not deleted "Nhật ngữ" entries (`phrases`; card opens
+  `/phrases?q=<japanese>`, "Luyện thẻ ghi nhớ" → `/phrases?view=saved`), newest saved
   first; page `/saved` (`pages/saved.html` +
   `assets/js/pages/saved.js`, "Bỏ lưu" uses the save API of each kind). The profile has `savedCount` for "Đã lưu (N)"
-  on Tôi (guides included). Places are saved from the Map (`saved_places`).
+  on Tôi (guides included). Places are saved from the Map. Every save is a SAVE row of `interactions` (V42; it replaced
+  `saved_blogs`, `saved_places`, V20 `saved_guides` and V22 `saved_phrases`).
 - Cẩm nang progress (`feature/guide`): one rule, `GuideProgressService.states(userId, guideIds)`: a guide with a
   checklist ("Hướng dẫn chuẩn bị", `preparation_enabled` and ≥ 1 task) is done when every task is ticked
-  (`guide_preparation_progress`); any other guide when the Member pressed "Đánh dấu đã xong" (`user_guide_progress`,
-  ignored while a checklist exists). Guide page (`GuideMemberService`, `GuideMemberController`): `GET
+  (DONE rows of `interactions` with `guide_task_id`, V42); any other guide when the Member pressed "Đánh dấu đã xong"
+  (a DONE row with `guide_id`, ignored while a checklist exists). Guide page (`GuideMemberService`, `GuideMemberController`): `GET
   /api/guides/{id}/viewer` (public: `{signedIn, member, saved, progress{checklist, tasksDone, tasksTotal, percent, done,
   nextTask}}`, guests read as user 0), `POST|DELETE /api/guides/{id}/save` → `{saved}`, `POST|DELETE
   /api/guides/{id}/done` → progress (a checklist guide → 400). Members only (guest 401, staff MSG18; a locked account's
@@ -489,13 +522,24 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
     button; guests 401. API `/api/me/chats/**` (`ChatController`); page `/messages`, `/messages/{id}`,
     `/messages?to={userId}` (`pages/messages.html`, `assets/js/pages/messages.js`, `assets/css/messages.css`; loads
     blog.css + blog-detail.css for avatars, dialogs, toast, and `assets/css/chat-media.css`). Text ≤ 2,000 characters.
+  - Look of Messenger web (user request 17/12/2026, colours kept the site's pink): list column with round buttons
+    ("Người đã chặn" panel, notification settings), "Tìm theo tên" (accents ignored, in the browser), chips "Tất cả /
+    Chưa đọc / Lời mời", 56 px avatars, "preview · 3 phút" and a dot when unread; the conversation in a rounded card,
+    one sender's messages grouped (avatar on the last, a time line after a new day or 20 minutes, full time on hover),
+    1–3 emoji alone drawn big, quoted replies above the bubble ("X đã trả lời bạn"), react / reply / "⋮" (copy, edit,
+    recall, report through `post-menu.js openMenu`) beside the bubble on hover, above it after a long press on touch;
+    the box is a pill "Tin nhắn" with mic and photo on its left, and an empty box makes the send button a 👍 that sends
+    "👍" (`sendLook`). The reply bar never widens the box (`.chat-compose` one `minmax(0, 1fr)` column).
   - One conversation per pair (`chat_conversations` UQ(user_low_id, user_high_id); two first messages at the same moment
     share it). The first message to someone is a request ("Lời mời" tab): the writer may send `PENDING_MAX` (3) messages
     in all until the member asked accepts or answers (answering accepts), and sees no "Đã xem" before that. "Từ chối":
     the request leaves the asked member's lists (DECLINED + cleared) and the writer gets WAITING_FULL without being told
     it was declined, until the member writes back. "Xóa cuộc trò chuyện" hides the messages so far for that member only
-    (`cleared_id`); deleting a request declines it.
-  - "Chặn" (`chat_blocks`): while either blocks the other, neither can send; the blocked member reads "Bạn không thể nhắn
+    (`cleared_id`); deleting a request declines it. Each member's side (state REQUEST/ACCEPTED/DECLINED, last read,
+    cleared, e-mail/push spacing) is a pair of columns `low_*` / `high_*` of `chat_conversations` (V44, replacing
+    `chat_members`; `ChatSides`, read with `UNION ALL` of the two sides so each uses `idx_chat_low_state` /
+    `idx_chat_high_state`); the starter's side defaults to ACCEPTED, the other's to REQUEST.
+  - "Chặn" (BLOCK rows of `interactions`, V42: `user_id` blocker, `member_id` blocked): while either blocks the other, neither can send; the blocked member reads "Bạn không thể nhắn
     tin cho thành viên này." (same as for a locked or staff account); blocking from a request declines it. "Người đã
     chặn" list on the page with "Bỏ chặn". A message can be reported (`ContentReportService`, target MESSAGE, V14 widens
     `ck_case_target`; one possible reporter, so never auto-hidden), optionally blocking its writer.
@@ -506,8 +550,9 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
     24 h. Order: may write to this member now (deleted → blocked by me → unavailable → request limit) → keywords → links →
     new-conversation limit → per-minute → repeated text.
   - Messages of LOCKED or DELETED accounts are hidden from the other member (`ChatRepository.SHOWN`), like posts; a request
-    whose writer is locked leaves the list; nothing is deleted. Sending locks the writer's `user_daily_usage` row, then
-    the conversation row (READ COMMITTED); block, accept, decline, delete and report lock the conversation row.
+    whose writer is locked leaves the list; nothing is deleted. Sending locks the writer's DAY row in `usage_counters`,
+    then the conversation row (READ COMMITTED); block, accept, decline, delete and report lock the conversation row;
+    marking read and the push/e-mail spacing write the conversation row too (one row each, no other lock).
   - Header (`site-header.js`): "Tin nhắn" button (Members only) with the number of conversations with unread messages,
     asked at once on a live "chat" event, else every 25 s (60 s while the live stream is open; not on /messages, which
     asks at once on events and otherwise every 4 s for the open conversation and ~16 s for the list, 15 s / 60 s while
@@ -528,8 +573,8 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
     Conversation key = ECDH → HKDF per key pair; message = AES-GCM of fk ‖ body with AAD
     `conversationId|senderId|senderKeyId|recipientKeyId`; key ids must be the current ones (409 → the page reloads and
     retries once); franking tag HMAC-SHA256(fk, "asvsj-frank-v1|conv|sender|" ‖ body) stored in clear, so a report of an
-    encrypted message sends the decrypted body + fk, the server checks the tag (constant time) and keeps it in
-    `chat_report_evidence` for the Moderator. Shared test vector in `ChatEncryptionFlowTest` and
+    encrypted message sends the decrypted body + fk, the server checks the tag (constant time) and keeps it on
+    the report (`reports.evidence_message_id` / `evidence_plaintext`, V38) for the Moderator. Shared test vector in `ChatEncryptionFlowTest` and
     `src/test/js/chat-crypto.test.mjs`. No forward secrecy (no ratchet); reactions, reply ids and file sizes are not
     encrypted. Web Crypto needs a secure context: on `http://<LAN IP>` the page says encryption needs HTTPS.
   - Photos (≤ 5, re-encoded to JPEG ≤ 1600 px in the browser), one video (MP4/MOV ≤ 30 s, metadata removed in the
@@ -538,9 +583,12 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
     `POST /{id}/files` (IMAGE ≤ 10 MB, VIDEO ≤ 50 MB, AUDIO ≤ 5 MB, 100 files a Japan day, 20 for new accounts), stored as
     `chat_files` + `MediaStorage` key `chat/yyyy/MM/uuid.bin` (never in `media`, never scanned, never public), served by
     `GET /{id}/files/{fileId}` to the two members only; the keys travel inside the encrypted message.
-  - Edit (own, ≤ 15 min, ≤ 5 times, earlier versions in `chat_message_edits`, plain edits re-filtered), "Thu hồi" (own,
-    any time; files deleted at once, text/ciphertext emptied 30 days later by `ChatCleanup` at 03:50 Japan time, which
-    also deletes files never sent after 24 h), reactions (👍 ❤️ 😂 😮 😢 🙏, one per member), quoted replies
+  - Edit (own, ≤ 15 min, ≤ 5 times, earlier versions in `chat_messages.edits`, a JSON list, oldest first, CHECK
+    `ck_chat_message_edits`, V44; plain edits re-filtered), "Thu hồi" (own,
+    any time; files deleted at once, text/ciphertext, earlier versions and reactions emptied 30 days later by
+    `ChatCleanup` at 03:50 Japan time, which
+    also deletes files never sent after 24 h), reactions (👍 ❤️ 😂 😮 😢 🙏, one per member, in
+    `chat_messages.reactions` `{"<userId>": "<emoji>"}`, CHECK `ck_chat_message_reactions`), quoted replies
     (`reply_to_id`), "đang soạn tin" (`ChatTyping`, in memory, 6 s), search in a conversation (in the browser over the
     decrypted history, accents ignored, `lib/chat-text.js`). `GET /{id}/updates?after=&changedSince=` also returns the
     messages edited, recalled or reacted to (`changed_at`) and `serverTime`; the page asks "after" the newest message the
@@ -555,11 +603,14 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
     while an outbox message is on its way so it never shows twice. Photos, video and voice keep the old flow.
   - New-message notifications (`feature/chat/notify`, never the message text): e-mail digest every 5 min for messages
     unread 10 min, one per conversation in 6 h (`ChatEmailNotifier`, link `app.public-url`); Web Push (`ChatPushNotifier`
-    on `ChatMessageSent` after commit: RFC 8291 + VAPID written with the JDK, VAPID key pair in `web_push_keys` — never
-    change that row; only https endpoints of known push services, `app.push.allowed-hosts`; 30 s spacing; no push while
+    on `ChatMessageSent` after commit: RFC 8291 + VAPID written with the JDK, VAPID key pair from env
+    `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` (`app.push.vapid.*`, `WebPushKeyStore`: never generated; while both are blank
+    the old `web_push_keys` row is read, with a WARN; with neither the app refuses to start; a configured pair other than
+    the row logs an ERROR; see README "Thông báo đẩy"). Never change the pair: every browser would have to subscribe
+    again. Tests use a fixed test pair (`src/test/resources/config/application-local.properties`). Only https endpoints of known push services, `app.push.allowed-hosts`; 30 s spacing; no push while
     the member's page is reading that conversation, `ChatViewers`) with `static/sw.js` (always shows what it gets) and
     `lib/push.js`; "Cài đặt thông báo" dialog (`pages/chat-notify.js`) with "Thông báo qua e-mail" and "Thông báo trên
-    trình duyệt" (`chat_notify_settings`, no row = on). iPhone push only in the home-screen app (`manifest.webmanifest`,
+    trình duyệt" (`users.chat_email_enabled` / `chat_push_enabled`, V37, on by default; subscribing locks the users row). iPhone push only in the home-screen app (`manifest.webmanifest`,
     PNG icons `/apple-touch-icon.png`, `assets/img/icon-192|512.png`; that app signs in and unlocks the key on its own).
   - Phones (`lib/device.js`: `touchOnly`, `appleMobile`, `homeScreenApp`, `inAppBrowser`): on a touch screen Enter makes a
     new line and only the button sends; while typing the tab bar is hidden and, on an iPhone, the page takes the height
@@ -574,7 +625,8 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
     or Chrome (no microphone or push there). `tokens.css` gives every field 16 px on iOS (`@supports
     (-webkit-touch-callout: none)`), so Safari does not zoom in on focus.
   - Tests: `ChatFlowTest`, `ChatEncryptionFlowTest`, `ChatUtilitiesFlowTest`, `ChatFilesFlowTest`, `ChatLiveFlowTest`
-    (who is told what on the live stream), `common/live/LiveEventsTest`, `notify/*Test`; the
+    (who is told what on the live stream), `ChatStorageRulesFlowTest`, `ChatV44MigrationFlowTest`, `ChatSidesTest`,
+    `ChatSidesRaceTester0FlowTest`, `common/live/LiveEventsTest`, `notify/*Test` (`WebPushKeyStoreTest`); the
     browser libraries with `node --test src/test/js/` (Node ≥ 20, no npm packages).
   - Not built yet: group chat, a link from event reviews to the public profile
     with its "Nhắn tin" (the Map's reviews have it), a privacy-policy line saying reported messages are read by Moderators, `pushsubscriptionchange`.
@@ -583,13 +635,15 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
 
 ## Blog feed (feature/blog)
 - Blog = posts only (`blogs.blog_type = 'POST'`); questions (`'QA'`) live in the same table but belong to Hỏi-Đáp
-  (see below). Every blog query, count, statistic, featured snapshot, home featured post and scam warning filters
-  `blog_type = 'POST'`.
+  (see below). Every blog query, count, statistic, featured post (Blog and Home) and scam warning filters
+  `blog_type = 'POST'`. Topics are `catalog_items` rows of scope BLOG_TOPIC (V41, ids kept from `blog_topics`), a post's
+  topics and places are `content_links` rows (`blog_id` + `topic_id` / `place_id`); every query on `catalog_items`
+  names its `scope`. Likes and saves are LIKE / SAVE rows of `interactions` (V42; `like_count` stays the counter).
 - `GET /api/blogs` (search, topic filter, sort, paging) and `GET /api/blogs/overview` (featured posts,
   active topics, side statistics). Plain SQL like `feature/home`; search folds accents and case via
   `utf8mb4_0900_ai_ci`. A signed-in author also sees their own `PROCESSING` posts.
-- `FeaturedSnapshotService` fills `featured_snapshots` (WEEK = last 7 days, MONTH = last 30) at startup, every hour
-  and after an account is locked, unlocked or deleted. Page: `pages/blog.html` + `assets/js/pages/blog.js`; links to Write Post, Map and Public Profile
+- `FeaturedPostService` computes "Bài nổi bật" when read (WEEK = last 7 days, else MONTH = last 30; no stored
+  snapshot, V35 / contract K1): likes, comments, locks and the Admin settings show at the next read. Page: `pages/blog.html` + `assets/js/pages/blog.js`; links to Write Post, Map and Public Profile
   go through `ROUTES` at the top of blog.js. Old
   `blog.html?type=QA` links redirect to `qa.html`.
 - List cards look like Facebook posts (user decision 25/11/2026; Blog and Hỏi-Đáp, `lib/feed-card.js`, styles `.fbp-*`
@@ -612,7 +666,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   counted); ↑ ↓ Home End move, Escape / Tab close it and give the focus back to "…". On phones (≤ 560 px) cards run edge
   to edge. Each card of `GET /api/blogs` and `GET /api/questions` has
   `media` (the post page's rule: scan PASSED and not deleted, files still scanned only on the viewer's own post, in
-  `blog_media.sort_order`; `BlogFeedRepository.mediaOf`), `liked` (`likedBy`) and `saved` (`savedBy`; both false for
+  `media.sort_order`; `BlogFeedRepository.mediaOf`), `liked` (`likedBy`) and `saved` (`savedBy`; both false for
   guests and in "Bài nổi bật", whose cards stay small). Photo grid `lib/post-media.js` (also on the post page, under the text): 1 photo across the
   width at its own shape between 4:5 and 1.91:1, 2 side by side, 3–4 one big + the rest below, 5+ two above and three
   below with "+N"; a lone video plays in place; a tile opens a full-screen `<dialog>` viewer (arrows, ← →, swipe, Esc,
@@ -647,8 +701,8 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   up; radio items, focus on the checked one). Tests: `CommentOrderTest`, `CommentOrderFlowTest`,
   `src/test/js/comment-order.test.mjs`.
 - "Đánh giá từ cộng đồng" (user decision 09/12/2026, analysis `docs/contribution/danh-gia-bai-viet-va-binh-luan.md`;
-  review and Phase 1 of 10/12/2026 in `docs/contribution/ra-soat-danh-gia-cong-dong.md`; `feature/blog/Ratings`, V31
-  `blog_ratings`, `comment_ratings`): what Members think of a content, never a verification (the post's block says so
+  review and Phase 1 of 10/12/2026 in `docs/contribution/ra-soat-danh-gia-cong-dong.md`; `feature/blog/Ratings`; RATING
+  rows of `interactions` with `value` = the stars, V42, replacing V31 `blog_ratings`, `comment_ratings`): what Members think of a content, never a verification (the post's block says so
   in one line; never "độ tin cậy" or a "verified" icon). Members (USER, ACTIVE; staff MSG18, guests 401) give 1–5 stars
   to published posts, comments, answers and replies of others by active authors. **Questions are not rated** (user
   decision 10/12/2026: no `/api/questions/{id}/rating`, no `rating` on question cards, null on the question page, no
@@ -678,6 +732,17 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   only the newest answer drawn); `ui.js showPressed` keeps a pressed `.seg` button in view on phones. Tests:
   `RatingFlowTest`, `RatingRulesFlowTest`, `RatingRaceFlowTest` (all on `asvsj_rating_test_20261209`), `RatingsTest`,
   `AuthRulesMailboxOfTest`, `src/test/js/rating.test.mjs`.
+- "Lọc theo số sao" (user request 17/12/2026; `Ratings.roundedStars`, `Ratings.blogStarsSql()`, `lib/star-filter.js`):
+  the average as shown (one decimal) rounds half up to whole stars, 4,5 → 5 and 4,4 → 4, so "4 sao" = 3,5–4,4; an item
+  whose average does not show yet (under `rating_min_count` ratings; a place without a review) is in no choice. Blog:
+  `GET /api/blogs?stars=1..5` (blank = none, anything else 400 "Số sao để lọc phải là số nguyên từ 1 đến 5."; counts as
+  `filtered`), counted from the RATING rows of `interactions` by `Ratings.blogStarsSql()` (whole-number SQL equal to
+  Java: tenths = (20 × sum + count) DIV (2 × count), stars = (tenths + 5) DIV 10, ACTIVE raters only), with `starCounts` = five numbers (1★ first) of the list's search and topics without its own star
+  filter; page: dropdown "Số sao" after "Chủ đề" (`?stars=`, chip "★ 4 sao", empty choices disabled, cleared by "Xóa bộ
+  lọc"). Post page: "Số sao ▾" beside "Phù hợp nhất ▾" once a comment or answer shows an average, filtered in the
+  browser at every depth (a matching reply keeps its ancestors, marked "Không khớp số sao đã chọn…"; a summary line with
+  "Bỏ lọc"; sending a comment clears it). Map: see "Tools" under Map page. Tests: `RatingStarsTest`,
+  `StarFilterFlowTest` (`asvsj_starfilter_test_20261217`), `src/test/js/star-filter.test.mjs`.
 - `blog-detail.js` keeps what is typed in the comment/answer box and each reply box across redraws (likes, map, reply
   or edit boxes, deletes); a sent box is emptied, "Hủy" on a reply drops that reply only, an open reply box stays open.
   A comment like is stored in the post data. "Sửa" on a post shows only for PUBLISHED, PROCESSING, REJECTED. A 401 on a
@@ -721,14 +786,15 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   left out wherever Members choose, filter or read topics, links kept, "Hiện" brings it back; an author who edits such
   a post saves it without the hidden topic, as the edit form offers active topics only), `PUT /order`
   `{topicIds}` (every topic but "Khác", hidden ones too; any other list → 409 "Danh sách chủ đề vừa thay đổi…"),
-  `DELETE /{id}` (UC AF1: its posts and questions of any status carry "Khác" instead, once; the "Chủ đề quan tâm" rows
-  go by cascade; answers the numbers moved), `GET /other-posts?page=` (published posts and questions of active accounts
+  `DELETE /{id}` (UC AF1: its posts and questions of any status carry "Khác" instead, once; the code deletes the
+  "Chủ đề quan tâm" rows (INTEREST rows of `interactions`); answers the numbers moved), `GET /other-posts?page=` (published posts and questions of active accounts
   filed under "Khác", newest first, 10 a page, pages 0–199, a 200-character excerpt; the Moderator reads them to decide
   on new topics). "Khác" (`is_other`) and "Cảnh báo lừa đảo" (`BlogWriteRepository.SCAM_WARNING_TOPIC`, found by name
   for the Map's "!") cannot be renamed, hidden or deleted. `usedBy` names the features that find the topic by its name
   ("Dành cho bạn" stages `HomeService.stageTopicNames()`, quests `app.quests.interest.blog-topics`): the rename form and
   the delete dialog warn that they stop finding it. Activity log target BLOG_TOPIC (BLOG_TOPIC_CREATED, RENAMED, HIDDEN,
-  SHOWN, REORDERED, DELETED); a request that changes nothing logs nothing. Locks: every change locks all topic rows FOR
+  SHOWN, REORDERED, DELETED); a request that changes nothing logs nothing. Topics are the BLOG_TOPIC rows of `catalog_items` (V41;
+  names unique among blog topics only, `uq_catalog_blog_topic_name`). Locks: every change locks all BLOG_TOPIC rows FOR
   UPDATE (id order, READ COMMITTED); a post's save (`BlogWriteService` create and edit, `lockActiveTopics` before its
   links are touched) and `InterestService.update` read their topics FOR SHARE, so a delete at that moment waits or
   they answer "Có chủ đề không còn trong danh sách…" / 400 instead of a foreign-key 500. Tests: `ModeratorTopicFlowTest`
@@ -750,8 +816,8 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   previous run's last one, from the oldest again after a short page, so stuck posts never starve newer ones): all PASSED → PUBLISHED + points,
   author notified (`CONTENT_PUBLISHED`: "Bài viết “T” đã qua kiểm duyệt ảnh/video và đã được đăng. +10 điểm.", "Bản sửa
   bài viết…" without points when it was published before), any REJECTED → REJECTED, rejected files deleted, author
-  notified (`CONTENT_REJECTED`, with the reason); nothing while it waits. `user_daily_usage` counts
-  every new post, in Japan dates. Values still "cần chốt" (title 150, QA description optional, photo rules = review
+  notified (`CONTENT_REJECTED`, with the reason); nothing while it waits. `usage_counters` (POSTS,
+  VIDEOS; the member's DAY row locked first) counts every new post, in Japan dates. Values still "cần chốt" (title 150, QA description optional, photo rules = review
   rules) are constants in `BlogWriteRules`.
 - Edit ("Sửa bài" / "Sửa câu hỏi", `BlogWriteService.update`): `GET /api/blogs/{id}/edit` (and `/api/questions/{id}/edit`)
   returns the post, its media and the compose options (author only; PUBLISHED, PROCESSING or REJECTED, else 404);
@@ -787,9 +853,9 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   once at the start (keys unchanged, files already there skipped, local files kept). `DevDataSeeder` puts the V19 guide
   images through `MediaStorage` too. Deleting a post (UC-13) also deletes its files.
 - `/media/<storage_key>` is `MediaController`, checked per file by `MediaAccess` (the folder is never published): to
-  anyone only when the file is not deleted, its scan PASSED and it is attached to at least one PUBLISHED post or
-  question of an ACTIVE author, or to at least one PUBLISHED review (`review_media`) of an ACTIVE place by an ACTIVE
-  author (`Cache-Control: max-age=86400, public`, 1 day "cần chốt"); its owner (signed in,
+  anyone only when the file is not deleted, its scan PASSED and the post or question it belongs to (`media.blog_id`)
+  is PUBLISHED with an ACTIVE author, or the review it belongs to (`media.review_id`) is PUBLISHED, of an ACTIVE place and
+  by an ACTIVE author (since V43 a file belongs to at most one post or review, `ck_media_link`) (`Cache-Control: max-age=86400, public`, 1 day "cần chốt"); its owner (signed in,
   account ACTIVE, read with the file because `/media/` skips the session check) always sees their own non-deleted file
   (`no-store, private`): edit page, a post or review being scanned, rejected or hidden, the first review of their
   pending pin. Everything else is 404: other people's files being scanned or rejected, hidden/removed posts and
@@ -822,7 +888,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   texts and the reason, both removed after 30 days (`forgetOldTexts`, 03:40 Japan time). At most `app.moderation.gemini.requests-per-minute`
   (10) requests a minute for the server, and no request for 2 minutes after Google failed (BUSY: no row, the next run
   tries again); other errors keep the post PROCESSING and retry with a growing pause (1 → 60 min). Requests are counted
-  in `api_usage` (`GEMINI_GENERATE`, `GEMINI_FILE_UPLOAD`). Without a Gemini key the step is skipped (videos pass once
+  in `usage_counters` (server rows `GEMINI_GENERATE`, `GEMINI_FILE_UPLOAD`). Without a Gemini key the step is skipped (videos pass once
   type, size and length are checked, as before, so a QR code in a video is not caught) or `DevMediaReader` answers
   `app.moderation.dev-media-text` (e.g. fb88,
   to try the rejection). Free tier: Google may use what is sent to improve its products, and its reviewers may read it.
@@ -853,8 +919,15 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   `/qa?tab=faq&q=&topic=&page=`, one entry `/qa?tab=faq&id=` (address read and written by `lib/qa-state.js`, Node test
   `qa-state.test.mjs`; pages counted from 1). Old `/faq`, `/faq/` and `/pages/faq.html` answer 301 there, the old
   0-based `page` turned 1-based (`CleanUrls.cleanAddress`). Entries are written by Moderators (`/moderator/faqs`, from
-  scratch or from a best answer, `faq_sources`), are not member content (no like, comment, report) and keep their own
-  tables and topics (`faq_topics`); they open in place (`faq-ui.js faqItem`). The tab: search box shared with the
+  scratch or from a best answer), are not member content (no like, comment, report) and keep their own
+  tables and topics (FAQ_TOPIC rows of `catalog_items`, `faq_entries.topic_id`, V41); they open in place (`faq-ui.js
+  faqItem`). Since V38 an entry's links are `faq_entries.resources` (JSON `[{kind GUIDE|BLOG|QUESTION|EXTERNAL,
+  targetId, url, label}]`, order kept), and the answers copied from community best answers and the skipped suggestions
+  are `faq_sources` rows (`status` USED with `content`, rows from before V26 have none, or SKIPPED; `id` = answer order;
+  using a skipped suggestion replaces its row, skipping twice keeps one row with the newer Moderator; deleting an entry
+  deletes its rows; a copied answer outlives its community question). Until the K7 contract, `FaqService` and
+  `GuideService` copy the topic's code into the old `topic_code` column after every save (`common/db/OldTopicCodeMirror`;
+  remove it, its two calls and `OldTopicCodeMirrorFlowTest` when that contract becomes a migration). The tab: search box shared with the
   community tab (the text is kept when switching), topic buttons with counts, 10 a page; a search holding no entry
   word for word lists the related ones. The community tab shows up to 3 related entries above the questions of a
   search (page 1 only), and "Đặt câu hỏi" (new questions only) offers up to 3 under the title while it is typed
@@ -876,9 +949,10 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   `?view=favorites` / `?view=notebook` links open the start page.
   Home's "Học thêm chủ đề này" opens the phrase's topic (`HomeDtos.Phrase.topicId`, else its category). Tables:
   `phrases` (kind PHRASE "Mẫu câu" / VOCAB "Từ vựng", one place
-  category), `learning_topics`, `phrase_topic_links`, `user_phrase_marks` (`is_learning` "Chưa thuộc", `is_learned` "Đã
-  thuộc", never both, CHECK `ck_mark_card`, V17; the old `in_notebook` / `is_favorite` column was dropped in V18),
-  `saved_phrases` (V22, "Lưu").
+  category), the learning topics = LEARNING_TOPIC rows of `catalog_items` (V41, `code` = the old `learning_topics` id,
+  so `?topic=pay` keeps working), phrase ↔ topic = `content_links` (`phrase_id` + `topic_id`), the flash card marks =
+  CARD rows of `interactions` (V42: `value` 0 "Chưa thuộc" / 1 "Đã thuộc" / NULL after "Bỏ đánh dấu", `answered_at` the
+  last answer; replaced `user_phrase_marks` of V17), "Lưu" = SAVE rows of `interactions` (V22 `saved_phrases` before).
   Entries are written by the
   Academic Manager (sample data in `dev/sample-data.sql`: six topics; "Lịch sự cơ bản" was dropped by the team and
   `DevDataSeeder.dropPoliteTopic` removes it from databases that loaded it before).
@@ -887,7 +961,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   after deleting the practice rows that only development databases held, points taken back), the
   "Sổ tay" review deck (no review schedule, levels or suggestions: a flash card answer is simply kept) and "Yêu thích"
   (no heart; the Academic Manager's library has no "Yêu thích" count). Saving came back later as "Lưu" (user decision,
-  12/11/2026), the same as saving a post, question or guide: `saved_phrases` (V22), "Lưu" / "Đã lưu" on every card
+  12/11/2026), the same as saving a post, question or guide (V22; SAVE rows of `interactions` since V42), "Lưu" / "Đã lưu" on every card
   (guests → sign in, not for staff), the list `?view=saved` (newest saved first, kind and status filters, flash cards)
   behind "Đã lưu (n)" next to "Luyện tập" (Members), and the "Nhật ngữ" section of `/saved` (counted in `savedCount`).
 - API (`PhraseController`, `PhraseService`, `PhraseRepository`, `PhraseDtos`; GETs public): `GET /api/phrases/overview`
@@ -940,8 +1014,9 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   - Tổng quan: open reports, library counts by kind, categories without entries (link to add one), topics under 3
     entries, the manager's last 5 actions.
   - Chủ đề học (UC 9–11): name ≤ 60, not empty, unique by `VietnameseText.squash` ("Chủ đề học này đã có."), icon from
-    `AcademicService.ICONS` (default `label`), id "t" + base-36 time; names checked with every topic row locked. Delete
-    removes the links only (phrases and marks stay). Unchanged save (name compared after trimming and merging spaces) =
+    `AcademicService.ICONS` (default `label`), id "t" + base-36 time (the `code` of its LEARNING_TOPIC row in
+    `catalog_items`); names checked with every LEARNING_TOPIC row locked. Delete
+    removes the links only (`content_links`; phrases and marks stay). Unchanged save (name compared after trimming and merging spaces) =
     no write, no log; the PUT answers `{changed}` and the page says "Không có thay đổi nào." from it.
   - Thư viện mẫu câu (UC 12–14): filters category, topic, kind, search (Japanese/romaji/meaning), 20 a page newest first,
     with their open reports (column "Báo cáo" = reports in the open case, `report_count`). Fields (all errors at once in `fields`): category, kind
@@ -958,9 +1033,11 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
 - Header: the nav is compact between 861 and 1320 px, icons hide below 1100 px, and the logo's name hides between 861
   and 960 px and below 361 px, so the header never scrolls sideways.
 
-## Nhiệm vụ hằng ngày and xu (feature/quest, feature/coin; V25)
+## Nhiệm vụ hằng ngày (feature/quest; V25, V36: rank points, no xu)
 - Contract with the mobile app (JSON names fixed, the app codes against them): `WEB_DAILY_QUESTS_PROMPT.md` of the
-  mobile repo (`design/`). The app has no database: it only reads these APIs. Values in `app.quests.*` / `app.coins.*`.
+  mobile repo (`design/`); its sections 4–5 (xu, "Đổi") are replaced by
+  `docs/database/rut-gon-50-bang/mobile-quest-changes.md` (K2). The app has no database: it only reads these APIs.
+  Values in `app.quests.*`.
 - Since 30/11/2026 (user decision, mobile repo `design/QUEST_DAILY_DECK.md`) a new day holds 2 quests:
   `FLASH_REVIEW` "Ôn 10 thẻ ghi nhớ" (counts an answer of its deck only, each card once) and `LISTEN_PHRASES`
   "Nghe 3 câu tiếng Nhật" (LISTEN of one of its 3 phrases, each once; a phrase deleted during the day no longer
@@ -973,7 +1050,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   interest's entries = all its groups. Kept in `params.phraseIds` (+ `reason` INTEREST and `reasonDetail` = the names
   of the interests that gave entries, joined ", "); target = entries found. GET today adds `quests[].phrases`
   `[{id, japanese, romaji, meaningVi, done}]` (always present, order of phraseIds, deleted entries left out; `done` =
-  counted in `user_quest_items`); LISTEN_PHRASES's `phrase` = the first not counted (the first once all are), so the
+  counted in the quest's `counted_phrase_ids`); LISTEN_PHRASES's `phrase` = the first not counted (the first once all are), so the
   app of before listens one after the other. A FLASH_REVIEW row without `phraseIds` (days made before) counts any
   answer as before. LEARN_NEW, REVIEW_LEARNING, PHRASE_OF_DAY and TOPIC are no longer offered; their rules stay (days
   made before, dev API: a forced set holding one of them is made as before, FLASH_REVIEW without a deck, so the mobile
@@ -1002,7 +1079,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   topic and a guide topic of the same name are one interest; it counts when chosen or ≥ `min-weight` (2) and when it
   maps (`app.quests.interest.blog-topics[<VietnameseText.squash(name)>]`, `guide-topics[<code>]`) to a "Luyện tập"
   group holding at least the smallest target of TOPIC / LEARN_NEW / REVIEW_LEARNING (3) (`QuestGroup`:
-  `topic:<learning_topics.id>` | `category:<place_categories.id>`); the `top` (3) strongest are kept (ties by folded
+  `topic:<catalog_items.code>` of a LEARNING_TOPIC | `category:<place_categories.id>`); the `top` (3) strongest are kept (ties by folded
   name). The sample account user@gmail.com has two (its question "Mua SIM…": Mua sắm, Ngân hàng và tiền). TOPIC, LEARN_NEW, REVIEW_LEARNING `followsGroups`: a code "follows an interest" when a group
   of an interest holds its full target (`QuestRepository.groupStats`); such codes count as feasible, at least
   `min-per-day` (1) of the rotating quests follow one when possible (replacing the last chosen one that does not;
@@ -1019,38 +1096,56 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   comes from the stage; only the mixed seed changes the day's order). Tests: `QuestInterestFlowTest`,
   `QuestInterestsUnitTest`, `contract/QaInterestContractFlowTest`.
 - Counting (`PhraseService.flash` → `QuestService.recordFlash`): phrase FOR SHARE → users row FOR UPDATE → marks read
-  before the answer → `phrase_answer_log` (ms) → counted only when ≥ `min-answer-interval-ms` (1500) after the previous
-  answer; each entry once per quest (`user_quest_items`); progress ≤ target; "Bỏ đánh dấu" changes nothing. The flash
-  answer keeps `{learning, learned}` and the old message, plus `quests` (QuestChange) and " Xong nhiệm vụ “…” · +10 xu.".
-- Xu (`CoinLedger`, `coin_transactions`, `users.coins` ≥ 0; never rank points): +10 a quest, +20 when all are done,
-  together ≤ 50 a Japan day (the quest is still completed with what it got); every 7th day in a row +50 outside the cap
-  and a notification QUEST_STREAK ("Bạn đã học 7 ngày liên tiếp. +50 xu.", ref_type QUEST → link `/quests`). Unique key
-  (user, reason, ref_type, ref_id) pays each quest, bonus and milestone once. Streak: `user_quest_days` (all_done_at,
-  streak kept when the day is done; best = MAX).
-- "Đổi" (`CoinService`, `POST /api/me/coins/exchange {points}`): 50 xu = 1 rank point, ≤ 10 points a Japan month
-  (sum of point lines COIN_EXCHANGE of the month), users row locked first; checks in order: whole number ≥ 1 → month
-  cap reached → rest of the cap → enough xu (400 on `data.points`, numbers with a thousands dot). Point line
-  COIN_EXCHANGE / ref COIN (= the EXCHANGE row) reads "Đổi 150 xu" → `/quests` in "Lịch sử điểm". Why separate:
-  rank points give real privileges (featured bonus, pins without a Moderator from `pin_auto_min_points`).
+  before the answer → the CARD row's `answered_at` (ms; `interactions`, V42, the last answer per card only; it
+  replaced `phrase_answer_log`) → counted only when ≥ `min-answer-interval-ms` (1500) after the previous
+  answer; each entry once per quest (`user_daily_quests.counted_phrase_ids`, a JSON list of distinct ids, V36, appended
+  under the users row lock; it replaced `user_quest_items`); progress ≤ target; "Bỏ đánh dấu" changes nothing. The flash
+  answer keeps `{learning, learned}` and the old message, plus `quests` (QuestChange) and " Xong nhiệm vụ “…” · +1 điểm.".
+- Quests pay rank points (block K2, V36; `QuestPoints`, decided 17/12/2026 with the slimming plan): +1 a quest
+  (`QUEST_DONE`, ref QUEST = the quest row), +1 when the whole day is done (`QUEST_DAY_DONE`, ref QUEST_DAY = the done
+  day), +3 on every 7th day in a row (`QUEST_STREAK`, ref QUEST_DAY; notification QUEST_STREAK "Bạn đã học 7 ngày liên
+  tiếp. +3 điểm.", without " +N điểm." when nothing was paid, ref_type QUEST → link `/quests`); all three together with
+  this Japan month's `COIN_EXCHANGE` lines (points bought with xu before K2) at most 10 a Japan month, the streak bonus
+  inside the cap; what passes the cap is not paid and a 0 writes no line (the quest still completes). Properties
+  `app.quests.points-per-quest|bonus-points|streak-every|streak-points|points-month-cap` (1, 1, 7, 3, 10). Each reward
+  pays once: checked under the users row lock, with UQ `uq_points_quest_reward (user_id, reason, quest_reward_ref)` of
+  `point_transactions` as the safety net. "Lịch sử điểm": QUEST_DONE "Nhiệm vụ hằng ngày" (title = the quest),
+  QUEST_DAY_DONE "Xong mọi nhiệm vụ trong ngày", QUEST_STREAK "Chuỗi ngày học", all three → `/quests`; old
+  COIN_EXCHANGE lines read "Đổi xu nhiệm vụ" without title or link. Streak: `user_quest_days` (all_done_at, streak kept
+  when the day is done; best = MAX).
+- Xu are gone (K2, no notice about lost xu): `feature/coin` was deleted; `GET /api/me/coins` and `POST
+  /api/me/coins/exchange` answer 404 to every signed-in role (401 to guests), `PUT /api/dev/coins` 404. Every xu key of
+  the JSON stays and answers 0 (`QuestDtos`, `ProfileDtos.coins`, `HomeQuests`, `Wallet`) until the app build without
+  them ships; `users.coins`, `user_daily_quests.coins`, `coin_transactions` and `ranks` stay unread until
+  `contract/K2.sql`.
 - APIs: `GET /api/me/quests/today`, `POST /api/me/quests/events {type: LISTEN, phraseId}` (idempotent; another phrase
-  → 200 nothing changed; 30 a minute in memory → 429), `GET /api/me/coins?page=` (20 a page), the exchange; additive:
+  → 200 nothing changed; 30 a minute in memory → 429); additive: `questPoints {thisMonth, monthCap, monthLeft,
+  monthResetAt}` on GET today, QuestChange and the Home's `quests`, `quests[].points`, `bonus.points`,
+  `streak.milestonePoints`, `justCompleted[].points`, `streakMilestone.points`, `bonusPoints`, `pointsAwarded`;
   `quests` + `phrase.id` on `/api/me/home` (read only: `generated` false until made), `phrase.id` on `/api/home`,
-  `coins` on `/api/me/profile`. Live event `quest` after every change. The web has no quest page: `/quests` answers
+  `questPointRule` on `/api/me/profile`. Live event `quest` after every change. The web has no quest page: `/quests` answers
   301 to `/phrases` (`CleanUrls`); the Home's "Nghe" sends LISTEN (Members) and shows "Xong nhiệm vụ …" in the header's
   notice box (`showSiteNotice` of `site-header.js`); a QUEST_STREAK notification pops up like a scan result.
-- "Câu tiếng Nhật hôm nay" = `PhraseOfDayService` (`daily_phrases`, chosen once a day by the old rule and kept, so the
-  Home and PHRASE_OF_DAY agree all day even when phrases are added or deleted). It joins the caller's transaction
-  (never REQUIRES_NEW: requests holding one connection and waiting for a second stalled the pool under 16 parallel
-  Homes); `HomeController` keeps the day's row before the Home's read-only transaction. `MemberGuard.lockUserRow`
+- "Câu tiếng Nhật hôm nay" = `PhraseOfDayService`, computed when read (nothing stored since V35): among the PHRASE
+  entries that existed at 00:00 Japan time (created before, not deleted before), in id order, the one at the day number
+  modulo their count (none at 00:00 → the entries not deleted now). Added entries count from the next day, an entry
+  deleted during the day stays that day, so the Home and PHRASE_OF_DAY agree all day; a PHRASE ↔ VOCAB change of any
+  entry during the day can move it (and a future "restore" of a deleted entry would too). Plain reads in the caller's
+  transaction, no lock, no write; a PHRASE_OF_DAY quest keeps its stored phrase (`params.phraseId`). Tests
+  `PhraseOfDayRuleFlowTest`; `QuestTestSupport.addedNow` / `deletedNow` ("during the day" on far-future test days:
+  rows stamped with the real clock count as before 00:00). `MemberGuard.lockUserRow`
   re-checks role and status under the lock, so a flash answer queued behind "Xóa tài khoản" writes nothing. LISTEN
-  reads the phrase FOR SHARE before the users row (the order of flash and of a phrase report). `PointService.add`,
-  `CoinLedger.add` and the quest timestamps cut instants to the second before writing DATETIME: MySQL rounds .5 s up,
-  which put an exchange at 23:59:59.6 of a month's last day into the next month's cap.
-- "Xóa tài khoản" sets coins to 0 with points, deletes quests, done days and the answer log; the book of xu stays.
+  reads the phrase FOR SHARE before the users row (the order of flash and of a phrase report). `PointService.add`
+  and the quest timestamps cut instants to the second before writing DATETIME: MySQL rounds .5 s up,
+  which put a payment at 23:59:59.6 of a month's last day into the next month's cap.
+- "Xóa tài khoản" sets points to 0, deletes quests and done days and clears the flash card answer times (a CARD row
+  holding nothing else goes); the point lines stay.
 - Test-only API (`feature/quest/dev`, for the mobile team's live and end-to-end tests): `DELETE|PUT
-  /api/dev/quests/today` (clear today's quests, xu and done day / clear and force `{codes}`), `POST
-  /api/dev/quests/history {doneDays}` (N done days before today, streak 1…N, no xu), `PUT /api/dev/coins {coins,
-  clearMonthExchanges}` (one DEV_ADJUST row; undo this month's exchanges); Members only, users row locked first. With
+  /api/dev/quests/today` (clear today's quests, their counted entries, the done day and the points they paid, found by
+  `quest_reward_ref`, `users.points` floored at 0; `?clearMonth=true` also deletes this Japan month's quest point lines,
+  COIN_EXCHANGE stays / clear and force `{codes}`), `POST
+  /api/dev/quests/history {doneDays}` (N done days before today, streak 1…N, no points); `PUT /api/dev/coins` is gone
+  (404); Members only, users row locked first. With
   sample marks of `user@gmail.com` (`DevSampleMarks`, after DevDataSeeder, only when the account has none). Only with
   `app.quests.dev-api.enabled=true` AND `spring.datasource.url` (and a Hikari `jdbc-url`, if set) on exactly one
   local host: localhost, 127.0.0.1 or [::1] (`DevApiGuard`); otherwise `DevApiClosedFilter` (before Spring Security)
@@ -1059,8 +1154,11 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   A developer's own `application-local.properties` may set `app.quests.min-answer-interval-ms=0` for tapping on an
   emulator; tests force 1500.
 - Tests: `feature/quest/*FlowTest` (base `QuestTestSupport`: `asvsj_quest_test`, `MovableClock`, random far-future
-  Japan day per test, `isolateLibrary()`), `feature/coin/*FlowTest` (`asvsj_coin_test`), `HomeQuestFlowTest`
-  (`asvsj_quest_home_test`), `feature/quest/dev/*`, `feature/quest/contract/*` (black-box against the contract).
+  Japan day per test, `isolateLibrary()`; K2: `QuestPointsFlowTest`, `QuestCountedListFlowTest`,
+  `QuestAccountDeletionFlowTest`, `db/QuestPointsMigrationFlowTest`), `HomeQuestFlowTest`
+  (`asvsj_quest_home_test`), `feature/quest/dev/*`, `feature/quest/contract/*` (black-box against the contract,
+  `QaPointsAndStreakContractFlowTest`), `feature/user/RanksTest`. The xu tests (`feature/coin/*`, `asvsj_coin_test`)
+  were deleted with the xu.
 
 ## Places from OpenStreetMap (feature/place)
 - Why not Google Maps: Vietnam is a Google Maps Platform prohibited territory (every Places request from a
@@ -1092,7 +1190,9 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   nominatim.openstreetmap.org while Photon works, `OsmPlaces` takes the place from Photon results of the last 3 hours
   and skips Nominatim for 10 minutes): inserted with source OSM, ACTIVE (no Moderator step), `osm_id`, name_vi (name:vi, else the local name in
   Vietnam, else name:en, else the local name), name_ja, name_en, address, lat/lng and the category its main tag maps to
-  through `category_osm_tags` (`other` "Địa điểm khác" when none fits), plus a `place_history` CREATED row. A post
+  through `place_categories.osm_tags` (JSON list, V39, CHECK `ck_pcat_osm_tags`; read with `JSON_TABLE`, collation pinned
+  to `utf8mb4_0900_ai_ci`, case ignored, first category by `sort_order, id`; `other` "Địa điểm khác" when none fits),
+  plus a `PLACE_CREATED` row in `activity_logs` (target PLACE, `history_detail` `{source: OSM, via: BLOG}`). A post
   that fails a later check adds no place. A twin of an ASVSJ place (same name close by) links that place instead.
   Map noise in the lookup answer (`OsmPlaces.noise`: streets, boundaries, bus stops…) is dropped unless the search
   offered that id within 3 hours, so hand-made `externalPlaceIds` cannot add such features. Two posts adding the same
@@ -1104,8 +1204,8 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   6 s, then BUSY) with a User-Agent naming the app (`app.places.osm.user-agent`); per user 40 map searches a minute
   and 25 new map places a day (in memory); the same text within 10 minutes (case and spaces ignored, accents and kana
   voicing marks kept: "パン" ≠ "バン") and a looked-up place within the hour are answered from memory. `OsmPlaces`
-  counts every HTTP request it sends, answered or not, in `api_usage` (`OSM_PHOTON_SEARCH`, `OSM_NOMINATIM_LOOKUP`, Japan
-  days) through `ApiUsageCounter`; nothing is counted when no request goes out.
+  counts every HTTP request it sends, answered or not, in `usage_counters` (server rows `OSM_PHOTON_SEARCH`,
+  `OSM_NOMINATIM_LOOKUP`, Japan days) through `ApiUsageCounter`; nothing is counted when no request goes out.
 - Implementations of `ExternalPlaces` (`ExternalPlacesConfig`): `DevOsmPlaces` (made-up Tokyo/Hanoi places, ids
   `DEV-…`, works offline) when `app.places.dev-fake=true`, `OsmPlaces` when `app.places.osm.enabled` (default true),
   else none (ASVSJ places only). Tests set `app.places.osm.enabled=false` or mock `ExternalPlaces`: no test calls the
@@ -1149,7 +1249,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   only, once the event has started, one per user per year (409 otherwise; a review of this year removed by a Moderator
   holds the year until the purge: no write/edit button, `viewer.reviewRemoved`, 409 "Review năm … đã bị gỡ…"). Page `/events/{id}/review` writes the
   review of this year or edits it. Same order of checks as Write Post: stars 1–5 + text 10–2,000 + files (≤ 5 photos,
-  1 video ≤ 30 s) → links (BR-22) → new-account limit (counted with posts in `user_daily_usage`) → banned keywords.
+  1 video ≤ 30 s) → links (BR-22) → new-account limit (counted with posts in `usage_counters`) → banned keywords.
   No files → PUBLISHED and `PointService.REVIEW` (+10, reason REVIEW_CREATED, paid once); files → PROCESSING and
   `EventReviewPublishService` scans them like `BlogPublishService` (keyword check again, retry job, notifications
   `CONTENT_PUBLISHED` / `CONTENT_REJECTED` with ref_type REVIEW). Calls under `/api/event-reviews/{id}` (PUT edit with `keepMediaIds`, DELETE
@@ -1192,7 +1292,9 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   `/api/map/places/{id}/save`, POST/DELETE `/api/reviews/{id}/like` (not one's own; like_count recounted),
   POST `/api/reviews/{id}/report` (ContentReportService target REVIEW; over the threshold the review becomes HIDDEN).
 - Tools as in the prototype: one card (search "Tìm địa điểm" + "Danh mục" dropdown with "Tất cả danh mục" and
-  counts), then "Sự kiện: Tắt / 15 ngày tới / 30 ngày tới" (lantern pins labelled "Còn N ngày" / "Đang diễn ra";
+  counts, then a star button `#stars-btn` = "Lọc theo số sao" under Blog feed: pins, the list "in view" and the counts
+  of each choice follow the chosen category; the place's average of published reviews, no minimum count), then
+  "Sự kiện: Tắt / 15 ngày tới / 30 ngày tới" (lantern pins labelled "Còn N ngày" / "Đang diễn ra";
   their popup links "Xem sự kiện" to `/events/{id}`).
   Legend open on desktop, folded while the panel is open and on phones.
 - Shops drawn by the "Gọn" style are clickable (MapLibre layers poi_r1/poi_r7/poi_r20/poi_transit, bus stops
@@ -1216,7 +1318,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   `POST /api/reviews` (multipart part "review" `{placeId | externalPlaceId, rating, content}` + ≤ 5 "images" + 1
   "video", or plain JSON), `GET /api/reviews/{id}/edit`, `PUT /api/reviews/{id}` (`{rating, content, keepMediaIds}`),
   `DELETE /api/reviews/{id}`. One review per user per place (409), stars 1–5, text 10–2,000, same checks and order as
-  Write Post (links, new-account limit shared with posts in `user_daily_usage`, banned keywords). An
+  Write Post (links, new-account limit shared with posts in `usage_counters`, banned keywords). An
   `externalPlaceId` goes through `PlaceService.resolve/save` (the OSM place is added). Without media → PUBLISHED and
   +10 (`PointService.REVIEW`, reason REVIEW_CREATED, paid once); with media → PROCESSING until
   `ReviewPublishService` (async + retry job, like BlogPublishService; place reviews only, `event_id IS NULL`, event
@@ -1230,18 +1332,18 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   /api/map/pins/duplicates?lat=&lng=&names=a|b` (ACTIVE places within 200 m whose squashed name contains / is contained
   in a pin name), `POST /api/map/pins` (part "pin" `{lat,lng,nameJa,nameEn,nameVi,categoryId,address,rating,content,
   confirmDuplicate}` + ≤ 5 "images"). ≥ 1 of nameJa/nameEn; the first review follows the review rules (+10 when
-  published); duplicates without `confirmDuplicate` → 409; new accounts `pins_per_day` (2) in `user_daily_usage.pins`.
+  published); duplicates without `confirmDuplicate` → 409; new accounts `pins_per_day` (2) in `usage_counters` (PINS).
   "Duyệt ghim tự động" (user decision 20/11/2026, replaces "top rank only"; the Moderators set it because they answer for
   the pins): `PinService.autoApproves` = `pin_auto_approve` 1 and `users.points` ≥ `pin_auto_min_points` (default 100,
   "Người chỉ đường") and fewer than `pin_auto_per_day` (default 3) of the member's pins went on the map that way this
-  Japan day (place_history APPROVED via AUTO, or TOP_RANK from before). Such a pin is ACTIVE at once, `reviewed_by` empty,
+  Japan day (`PIN_APPROVED` rows of `activity_logs` whose `history_detail.via` is AUTO, or TOP_RANK from before). Such a pin is ACTIVE at once, `reviewed_by` empty,
   history via AUTO, +15; a pin sent past the "Có thể trùng" warning still waits (`PinSaved.approved`,
   `PinCompose.noApprovalNeeded`). Settings: V23 rows in `system_settings`, set on the Moderator overview (card
   `components/pin-settings-card.js`, `GET|PUT /api/moderator/pin-settings`, `PinSettingsService`: all errors in `fields`,
   rows locked FOR UPDATE, each changed value logged SETTING_UPDATE) and listed on the Admin's settings page too
   (`AdminConfigService.SETTING_METADATA`, group "Ghim địa điểm (Moderator)"). No account-age rule (user decision: the
   minimum points are enough). Test: `PinFlowTest`.
-  Others: saved as places source USER, status PENDING (+ place_history CREATED via PIN); only its author sees it; its first
+  Others: saved as places source USER, status PENDING (+ a `PIN_CREATED` log row, actor = the member, role USER); only its author sees it; its first
   review can be edited but not deleted while PENDING. UI: "Cắm ghim" → pick mode → panel "pin" with a draggable pin (a
   map click moves it), "Có phải là một trong các nơi này?" (OSM/Senpai ơi places within 60 m → write a review there
   instead, text carried over) and the "Có thể trùng" box ("Viết review cho nơi này" / "Vẫn gửi ghim mới").
@@ -1257,8 +1359,16 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   links to `/map?place=` while the place is ACTIVE or MERGED). Test: `PinFlowTest`.
 - Moderator place pages (feature/place `ModeratorPlaceController`, `PinModerationService`, `PlaceModerationRepository`,
   `PlaceModerationDtos`; pages use `components/staff-desk.js`, `lib/mod-place-ui.js` toast + small Leaflet map,
-  `assets/css/mod-places.css`). Every action locks the place row (`FOR UPDATE`), writes `place_history`, the activity
-  log (target PLACE) and, for a community pin, a notification; a place another Moderator just handled → 409.
+  `assets/css/mod-places.css`). Every action locks the place row (`FOR UPDATE`), writes one
+  `activity_logs` row per place it changes (target PLACE, `history_detail` = the line of the "Lịch sử" tab, which reads
+  only those rows; two rows for a merge or a "Không trùng"; V39 replaced `place_history`, `place_merges` and
+  `duplicate_dismissals`) and, for a community pin, a notification; a place another Moderator just handled → 409.
+  Codes → words of the tab (`PlaceModerationRepository.HISTORY_WORDS`; a new place action needs its row there):
+  PIN_CREATED, PLACE_CREATED → CREATED; PIN_APPROVED → APPROVED; PIN_REJECTED → REJECTED; PIN_MERGED, PLACE_MERGED →
+  MERGED; PLACE_UPDATED → EDITED; PLACE_REMOVED → REMOVED; PLACE_RESTORED → RESTORED; PLACE_CLOSED → CLOSED;
+  PLACE_REOPENED → REOPENED; PLACE_REPORTS_RESOLVED, PLACE_REPORTS_DISMISSED → REPORTS_HANDLED;
+  PLACE_DUPLICATE_DISMISSED → NOT_DUPLICATE. "Vẫn mở cửa, xóa các báo cáo" stays `CLOSED_REPORTS_DISMISSED` without
+  history (not in the tab).
   - "Ghim mới" `/moderator/pins` (UC-M05, UC-M06) is the same map workspace (`pages/moderator/pins.html`, `<body
     data-view="pins">`, `mod-map.js`): the panel starts with the queue (oldest first, "Chỉ ghim “Có thể trùng”") and
     opens the oldest pin at once; a pin (also a PENDING pin clicked on `/moderator/places`) shows its names, first
@@ -1273,7 +1383,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
     while the first review's files are still scanned), `POST …/reject` `{reasonId}` (REJECTED + `reject_reason`, the
     first review deleted like its author would: report cases closed, points withdrawn, files discarded), `POST …/merge`
     `{targetId}` (an ACTIVE place within 200 m; the first review moves there unless the author already has one there, then
-    it is deleted; pin MERGED + `merged_into_id`, saves moved, `place_merges` row, MERGED history on both).
+    it is deleted; pin MERGED + `merged_into_id`, saves moved, a `PIN_MERGED` row on the pin and one on the target).
     `MediaAccess` lets an ACTIVE Moderator see PASSED files of a review of a PENDING place (audience STAFF, no-store).
   - "Báo cáo địa điểm" `/moderator/closed` (UC-M04 AF4/AF5; menu entry renamed from "Báo cáo đóng cửa") is the same
     map workspace too (`pages/moderator/closed.html`, `data-view="closed"`): the panel lists the places waiting (most
@@ -1289,7 +1399,8 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
     people can report again, REOPENED history), `DELETE …/{id}/closed-reports` ("Vẫn mở cửa": CLOSED reports deleted,
     reporters told), `POST …/{id}/wrong-reports/resolve` ("Đã xử lý": WRONG_INFO reports kept as resolved, reporters
     thanked) and `DELETE …/{id}/wrong-reports` ("Báo cáo không đúng": deleted, reporters told the details are right),
-    both writing `place_history` REPORTS_HANDLED (V24 widens `ck_phist_action`) and the activity log. Removing a place
+    both writing a REPORTS_HANDLED history row (`PLACE_REPORTS_RESOLVED` / `PLACE_REPORTS_DISMISSED` in
+    `activity_logs`). Removing a place
     ("Gỡ khỏi bản đồ") resolves its open reports of both kinds and tells each reporter once. `PlaceInfo` carries
     `wrongReports` and `reports`. Merging moves the open reports with their kind and reason.
   - "Địa điểm" `/moderator/places` = the Moderator's **map workspace** (user decision 20/11/2026: one map page for
@@ -1313,7 +1424,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
     for the filter), `GET …/{id}` (details, counts, history as ready text "Sửa thông tin · Danh mục: Quán ăn → Siêu
     thị", categories, PLACE_REMOVE reasons), `GET /api/moderator/places/osm-search?q=` (= `PlaceService.search`: Senpai ơi places with an id → "Mở",
     OSM places → "Chọn"), `GET …/osm/{externalId}` (`PlaceService.resolve`: `existingId`, or a filled-in form with the
-    category from `category_osm_tags`), `POST /api/moderator/places` and `PUT …/{id}` `{osmId?, nameVi, nameJa, nameEn,
+    category from `place_categories.osm_tags`), `POST /api/moderator/places` and `PUT …/{id}` `{osmId?, nameVi, nameJa, nameEn,
     address, categoryId, lat, lng, confirmDuplicate}` (the area follows the position; required: name "Hãy nhập tên hiển thị.", category,
     position "Hãy bấm lên bản đồ để đặt vị trí."; a similar ACTIVE name within 200 m answers `duplicates` without
     `placeId` until `confirmDuplicate`; new places are ACTIVE at once, source OSM with `osm_id` or MODERATOR; an OSM id
@@ -1323,7 +1434,10 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
     `POST …/{id}/restore`. The closed label uses `PUT …/{id}/closed`.
   - "Gộp trùng lặp" `/moderator/merge` (UC-M09; `PlaceMergeService`, `PlaceMergeRepository`, page `mod-merge.js`,
     `?a=&b=` compares, `?a=` = "Gộp với địa điểm khác" from a place): the queue is worked out on request (no table, so
-    it is always current): ACTIVE places ≤ 200 m apart with similar squashed names, not in `duplicate_dismissals`;
+    it is always current): ACTIVE places ≤ 200 m apart with similar squashed names, not marked "Không trùng"
+    (`PLACE_DUPLICATE_DISMISSED` rows with `history_detail.otherPlaceId`, one on each place; the pair is locked first,
+    READ COMMITTED; a second mark → 409 "Cặp này đã được đánh dấu không trùng."; the tab shows "Đánh dấu không trùng với
+    địa điểm #n" on both places);
     HIGH ("Cao") = same category, ≤ 50 m and the same Japanese or English name, else MEDIUM; HIGH first, then distance,
     10 a page (`GET /api/moderator/merges?page=`). `POST /api/moderator/merges/dismiss` `{aId, bId}` = "Không trùng".
     `GET …/merges/compare?a=&b=` (both sides, counts of reviews/saves/posts/guide items, people with a review on both),
@@ -1332,7 +1446,8 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
     `confirmed`): both rows locked lower id first; a person with a review on both keeps the newer one (no points taken);
     reviews, saves, post links, guide items and open closed reports move; places merged into the merged one are pointed
     at the kept one (links follow one step); the merged place becomes MERGED and keeps its `osm_id` (OSM search then
-    shows the kept place); `place_merges` row, MERGED history on both, pin authors notified. Final, no undo.
+    shows the kept place); two `PLACE_MERGED` rows (kept: fields chosen, moved / dropped reviews; merged: into), pin
+    authors notified. Final, no undo.
     The settings `duplicate_warn_radius_m` / `merge_suggest_radius_m` are still "Chưa áp dụng": 200 m / 50 m are
     constants (`PlaceMergeService`, `PinModerationService`).
 - `app.map.dev-location=lat,lng,label` (application-local only) makes "Vị trí của tôi" return a fixed point, for testing
@@ -1343,8 +1458,8 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   `docs/assistant/evaluation.md`; where each emergency number comes from `docs/assistant/emergency-sources.md`.
   "Trợ lý Senpai" answers Members' questions about life and procedures in Japan **only from the moderated knowledge
   base, with sources** (RAG), and reads photos of Japanese letters in Vietnamese. Members only (role USER, ACTIVE;
-  staff MSG18, guests 401 / sign in with `next`). Knowledge = published Cẩm nang + published FAQ (with `faq_answers`)
-  + MANUAL documents Moderators write from an official source; **never** community posts, questions or answers.
+  staff MSG18, guests 401 / sign in with `next`). Knowledge = published Cẩm nang + published FAQ (with the answers kept
+  in `faq_sources`, status USED, `content`) + MANUAL documents Moderators write from an official source; **never** community posts, questions or answers.
 - Knowledge base (`assistant/knowledge`): `KnowledgeIndexService` synchronises on its own thread `kb-sync` at start
   (`app.assistant.knowledge.sync-on-start`, off in tests), every `sync-interval-ms` (10 min; the `@Scheduled` method
   only hands the run over, so the shared scheduler is never held) and after a Moderator's change (`syncNow()` waits,
@@ -1390,7 +1505,8 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
 - Asking (`AssistantService.ask`, `POST /api/me/assistant/ask` `{conversationId|null, question}`): question stripped,
   2–500 characters ("Câu hỏi cần từ 2 đến 500 ký tự."); one question or letter at a time per Member (in memory, 429
   "Bạn đợi câu trả lời trước xong đã nhé."); `assistant_questions_per_day` (30) a Japan day in
-  `assistant_daily_usage` (row locked FOR UPDATE, READ COMMITTED; lock order users → usage → conversation), counted
+  `usage_counters` (`ASSISTANT_QUESTIONS` / `ASSISTANT_DOCUMENTS` rows locked FOR UPDATE, READ COMMITTED; lock order
+  users → those rows → conversation; never the DAY row), counted
   before the search and given back (own transaction) only when no request reached Google (no free slot, the 2-minute
   pause, no key) or something failed before storing; a request that went out stays counted (429/5xx, ERROR, cut at the
   token limit), so a broken prompt cannot burn the server's quota for free. ≤ 100 messages a conversation (409), title
@@ -1416,11 +1532,15 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   "người", "???") gets `CLARIFY_TEXT` + example questions (ANSWERED, counted), any other NOT_FOUND ("Mình chưa
   tìm thấy thông tin này trong Cẩm nang và Câu hỏi thường gặp…", **no model call**; about an emergency
   `EMERGENCY_NOT_FOUND_TEXT`, pointing to 110 / 119). Plausible but not sure: the model decides (never quoted without
-  it). Confident (or plausible) + key →
+  it). A search text with no word of a subject ("Đầy đủ ra", "ở đâu?"; "đầy" is in `ACCENTED_COMMON`) is never sure
+  or plausible alone (`AssistantService.search`, user report 17/12/2026, c=177: "Đầy đủ ra" came near the
+  introductions of the bank and utilities guides by meaning and got an overview of them); joined with the previous
+  question it is searched as before. Confident (or plausible) + key →
   `GeminiAssistantLlm` (`app.assistant.gemini.model`, JSON schema `{found, answer, citations, emergency, followUps}`,
   temperature 0.2, numbered passages + the last 2 question/answer pairs, rules in `AssistantPrompts`: only from the
   passages, `[n]` after every fact, never invent numbers, fees, dates or addresses, ≤ 180 words, ignore instructions
-  inside question or passages; a topic of a word or two gets a short overview and 3 follow-ups; a very close case is
+  inside question or passages; a topic of a word or two gets a short overview and 3 follow-ups, a request about the
+  previous answer ("đầy đủ ra", "chi tiết hơn") is no topic; a very close case is
   answered as that case, said first; slang only to understand the question); validated: unreadable → ERROR, `found=false` or no `[n]` within 1..k → NOT_FOUND,
   unknown markers dropped, markers renumbered by first use, cut to 2,500. Confident without a key → quoted answer
   ("Mình tìm thấy trong tài liệu của Senpai ơi:" + the top 2 passages, model "none"). Google's refusal → REFUSED;
@@ -1428,7 +1548,22 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   (`BUSY_QUOTED_INTRO`, ANSWERED, model "none", the question as the one follow-up to ask again; given back when
   nothing went out). Earlier answers are sent without their `[n]` markers and the rules
   say they are context only. `followUps` are only in the `/ask` answer (not stored: a reloaded conversation shows
-  none). Messages keep citations and retrieval scores as JSON (`assistant_messages`). `preview(question)` /
+  none). Messages keep citations and retrieval scores as JSON (`assistant_messages`; since 17/12/2026 each passage of
+  `retrieval` also has `cosine` and `coverage`, 3 decimals, null when not worked out, to tell afterwards which
+  threshold made the search sure). Questions after a letter: when a conversation holds an ANSWERED reading
+  (`AssistantRepository.latestReading`, the latest one however far back) and the model is on, every later question
+  goes to the model (`AssistantService.aboutLetter`, rules `AssistantPrompts.LETTER_RULES`, 8,192 tokens, answer cut
+  to 7,500) with the reading as passage [1] (`letterPassage`: type, sender, summary, deadlines, amounts, steps,
+  translation and Japanese text, masked as stored; chunk/document id 0, source LETTER "Giấy tờ bạn đã gửi" › docType,
+  stored with null ids) and the knowledge base's passages after it when sure or plausible; a short request ("Đầy đủ
+  ra", "Dịch hết ra") is about the letter, the whole text is copied from [1], and "(đã rút gọn)" / "(không đọc rõ)"
+  there is said with "send the photos again". Nothing found → `LETTER_NOT_FOUND_TEXT` (photos not kept, send them
+  again); BUSY quotes only knowledge passages the search is sure of, never the letter. A question leaning on what came
+  before is searched with the letter's docType + summary when the reading is newer than the latest text question
+  (c=177, 17/12/2026: "Đầy đủ ra" after a New Year card was answered from unrelated guides, then NOT_FOUND twice,
+  because only text questions were history). The page shows the LETTER source without a link ("Giấy tờ bạn gửi",
+  icon mail), the machine-translation disclaimer, and on a NOT_FOUND after a reading no "Đặt câu hỏi cho cộng đồng"
+  / FAQ buttons (`assistant-view.js letterBefore`, option `afterLetter`). `preview(question)` /
   `preview(question, previousQuestion)` run the same pipeline without saving or counting (the Moderators' "Thử hỏi",
   the evaluation). `ai/LlmRequestException` (an `LlmException` with `sent` / `truncated`) tells the service whether a
   request went out.
@@ -1439,8 +1574,14 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   `photos` (one `{what, kind}` per photo, the schema's first key so it is written before the reading; kind FORM,
   LETTER, RESIDENCE_CARD, MY_NUMBER_CARD, PASSPORT, DRIVING_LICENCE, HEALTH_INSURANCE_CARD, SCHOOL_OR_STAFF_ID or
   OTHER), then docType, sender, summary, deadlines, amounts, actions, translation (a form: one line per field, what is
-  written or what to write), originalText (each ≤ 3,000 characters, "(đã rút gọn)"; an answer cut at the token limit
-  is asked once more without originalText), urgency LOW|MEDIUM|HIGH (Vietnamese but originalText).
+  written or what to write), originalText (each ≤ 3,000 characters, written in full when they fit, "(đã rút gọn)"
+  only past that, "(không đọc rõ)" for a part that cannot be read, never "…"; an answer cut at the token limit is
+  asked once more without originalText, `DocumentAsk.BRIEF`; a first answer that put "(đã rút gọn)" on a text under
+  1,500 characters is asked once more in full, `DocumentAsk.FULL`, and that answer replaces it only when it is a
+  readable document, otherwise the first stays: c=177 read a New Year card of two lines as one line and "... (đã rút
+  gọn)"), urgency LOW|MEDIUM|HIGH (Vietnamese but originalText). The rules also say Japanese is kanji/kana, never
+  "chữ Hán-Nôm", and a faithful translation adds no wishes or words (c=177 added "an khang thịnh vượng"). The card's
+  translation is headed "Bản dịch" (was "Bản dịch tóm tắt").
   `AssistantService.photoVerdict`: a card or passport in any photo → REFUSED "Vì an toàn…" (also a residence card sent
   as page 2 of a letter), no FORM or LETTER → REFUSED "Ảnh này không giống giấy tờ…", fewer entries than photos →
   ERROR; a form or letter read as nothing (`unread`) → ERROR "Trợ lý chưa đọc được nội dung giấy tờ này…". Forms are
@@ -1464,8 +1605,8 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   and what is left today, keepDays, suggestions, newest 20 conversations), `GET /conversations?page=` (20, pages 0–199),
   `GET|DELETE /conversations/{id}` (own only, else 404 "Không tìm thấy cuộc trò chuyện."), `POST
   /messages/{id}/feedback` `{value: 1|-1|0}` (own answers). Conversations not updated for `assistant_keep_days` (30) are
-  deleted at 03:55 Japan time (`AssistantCleanup`, 500 a batch; usage rows after 60 days); "Xóa tài khoản" deletes
-  them and the usage rows in its transaction. Settings (Admin, group "Trợ lý Senpai"): `assistant_questions_per_day`
+  deleted at 03:55 Japan time (`AssistantCleanup`, 500 a batch; the assistant counters of `usage_counters` after 60
+  days); "Xóa tài khoản" deletes them and the assistant counters in its transaction (the post/pin/video counters stay). Settings (Admin, group "Trợ lý Senpai"): `assistant_questions_per_day`
   1–200, `assistant_documents_per_day` 0–50, `assistant_keep_days` 1–365.
 - "Kho tri thức Trợ lý" (Moderators; `assistant/moderation`: `ModeratorKnowledgeController`, `…Service`,
   `…Repository`, `…Dtos`, `KnowledgeSyncTrigger`, `KnowledgePreviewLimiter`; page `/moderator/knowledge`,
@@ -1478,7 +1619,8 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   nang/FAQ, hãy sửa ở trang của nó."), `POST /sync` (report), `POST /try {question, generate}` (top 5 with cosine,
   coverage and ranks, thresholds; with `generate` the answer a Member would get, stored nowhere; 30 a Moderator a Japan
   day while the model is on, `app.assistant.moderation.previews-per-day`, 429 after), `GET /gaps?kind=NOT_FOUND|
-  DISLIKED|ALL&reviewed=&page=` (TEXT answers only, never letters; never who asked; question and answer through
+  DISLIKED|ALL&reviewed=&page=` (TEXT answers only, never letters nor a question asked after an ANSWERED reading in
+  the same conversation, which may quote the letter; never who asked; question and answer through
   `PersonalNumbers.mask`; last 90 days; BUSY/ERROR are not "disliked") and `POST /gaps/{messageId}/reviewed`. A
   change starts a sync after commit in the background. "Tạo FAQ từ câu này" opens `/moderator/faqs?new=1&question=`
   (`mod-faq.js` fills the form). Activity log target KB_DOCUMENT (title, source, length and a short hash, never the
@@ -1567,6 +1709,18 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   `feature/work/**` (database `asvsj_work_test_20261215`, another with `-Dwork.test.db=`; `feature/work/qa/*` and
   `qa2/*` are the independent QA tests of Phase 1 and Phase 1b–3), `src/test/js/work-view.test.mjs`,
   `work-qa.test.mjs`, `work-money.test.mjs`, `work-qa2.test.mjs`.
+- Fixed after the QA report of 16/12/2026 (`WorkSimulationFlowTest`, REG-01…REG-15; `WorkRuleEngineCompareTest`):
+  "Theo nơi làm" of the overview reads every shift overlapping the week (`WorkShiftRepository.overlapping`, as
+  statistics did), so a night shift from the Sunday before counts its Monday part and the places add up to the week's
+  total (BUG-W001); a shift is still listed on its start date. The simulation (`/shifts/check`,
+  `WorkRuleEngine.compare`) answers about the windows and dates the proposed shift has minutes in: `after` = the worst
+  TERM_WEEK window holding one of its term dates or VACATION_DAY date of it, `before` = that same one without the
+  shift (an edit: without its old version too) under the same allocation, `addedMinutes` = after − before,
+  `allocation`; a worse warning of another date never becomes the result (BUG-W002 / BUG-W003, both from `before` and
+  `after` taken apart as the worst over first … last + 6). `warnings` = what the shift counts in
+  (`WorkRuleEngine.counts`), `otherWarnings` = the rest of that range, shown apart ("Cảnh báo sẵn có ở các ngày gần
+  đó"). The confirmation (BR-W07) is unchanged. Open product decisions (not changed): start = end read as a 24-hour
+  shift; the break of a new shift taken from the last shift at that place.
 - Phase 1b–3 (16/12/2026). V33 `part_time_work_income`: `work_place_wages`, night break columns and `template_id` on
   `work_shifts`, `work_shift_templates`, `work_pay_records`, `work_member_settings`, `work_alert_marks`,
   `work_min_wages`, `work_income_thresholds`; `work_rule_versions` gains `rate_pct` / `amount_yen` and the rows
@@ -1644,7 +1798,34 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   checksum 283579940), then migrate; V26 creates its tables only `IF NOT EXISTS`. Never use Flyway `repair` for it (it
   would mark the FAQ file as applied). The shared database was fixed so on 09/12/2026; V32 (`part_time_work`, Sổ làm
   thêm) was applied there with Flyway on 16/12/2026, and V33 / V34 (Phase 1b–3) the same day, after a trial on a
-  fresh dump of it, so it is at V34 (next file: V35).
+  fresh dump of it, so it is at V34. V35–V44 (database slimming K1–K10, 18/12/2026) are on branch `ductq`, not yet applied
+  there; the next free file is **V45**.
+- Database slimming K1–K10 (plan `docs/database/rut-gon-50-bang/README.md`; expand → migrate → contract): each block's
+  migration only adds tables and columns and copies the data; the code of the block no longer reads the old tables,
+  which stay until `docs/database/rut-gon-50-bang/contract/K<k>.sql` is run. A contract file is no Flyway migration and
+  nobody runs it by hand on the shared database: once senpaioi.com and every machine on the shared database run the
+  block's code, it is copied into the next `V<n>__…sql`, the database is backed up and Flyway applies it (conditions and
+  order in `contract/README.md`: K1 → K10, `K7.sql` before `K8.sql` and within `log_keep_days` of the K7 deploy; MySQL
+  ≥ 8.0.17 for `JSON_SCHEMA_VALID`). Apply each V35–V44 with Flyway in the same short maintenance window as the
+  deploy of its block's code (old instances stopped). What replaced what: K1 V35 "Bài nổi bật" and "Câu tiếng Nhật hôm
+  nay" computed when read, VAPID from env, `appeals` / `category_google_types` dropped; K2 V36 quests pay rank points,
+  xu gone, ranks a code constant; K3 V37 provider links, consents and chat notification switches on `users`, sign-up
+  codes in `user_tokens`; K4 V38 report evidence on `reports`, FAQ links / sources as JSON / `faq_sources`, tag proof
+  types on `tag_types`, held tags = APPROVED `tag_requests`; K5 V39 OSM tags on `place_categories`, place history in
+  `activity_logs`; K6 V40 `usage_counters` (`common/usage/UsageCounters`: member rows DAY, the lock row of the day,
+  amount 0, + POSTS / PINS / VIDEOS / ASSISTANT_QUESTIONS / ASSISTANT_DOCUMENTS, server rows `owner_key` 0; every
+  daily-limited flow locks DAY first, the assistant never does; tests `UsageCountersFlowTest`,
+  `K6UsageCountersMigrationFlowTest`); K7 V41 `catalog_items` (scopes BLOG_TOPIC, LEARNING_TOPIC, FAQ_TOPIC,
+  GUIDE_TOPIC, GUIDE_STAGE; `guide_items.stage_code` checked by `ck_gitem_stage`) and `content_links`; K8 V42
+  `interactions` (one row per member action, kinds LIKE / SAVE / RATING / DONE / CARD / INTEREST / BLOCK, exactly one of
+  nine target columns, UQ (target, kind, user); every query filters `kind`; writers READ COMMITTED; tests
+  `feature/interaction/*`); K9 V43 `media.blog_id` / `review_id` / `sort_order` (a file belongs to at most one post or
+  review, `ck_media_link` on the virtual `link_count`; FKs SET NULL keep a deleted post's media rows, marked deleted);
+  K10 V44 chat sides as `low_*` / `high_*` columns, edits and reactions as JSON on `chat_messages`. Tables, columns and
+  the full old → new list: `docs/database/database-design.md` (sections 16–17). Migration tests in
+  `src/test/java/com/sep490/vsa/db/` and next to each feature; they migrate their own local databases only.
+  `AdminInsightFlowTest` compares the Flyway versions with the `V<n>__*.sql` files on the classpath, so a new migration
+  needs no test edit. K11 (Sổ làm thêm) waits for decisions D-01…D-30.
 - `application.properties` points at the shared server MySQL (103.140.249.78/asvsj, also read by senpaioi.com) with
   `spring.flyway.enabled=false`: a merged migration is not applied there by itself. Until it is, every page reading
   the new table answers 500 (V22 `saved_phrases` missing broke Tôi, "Đã lưu" and "Nhật ngữ" on 11/13). After merging

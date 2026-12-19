@@ -6,9 +6,10 @@ package com.sep490.vsa.feature.blog;
  * scam warnings. Nothing is deleted, so the content of an unlocked account shows again by itself.
  * <p>
  * Every read of {@code blogs} or {@code comments} for display adds {@link #of}, so the rule is written once.
- * {@code blogs.comment_count} and "Bài nổi bật" follow the same rule; {@link AuthorStatusSync} keeps them right when
- * an account's status changes. Home also applies it to {@code reviews} (its numbers, quotes and "Review mới"), and
- * {@code /media/} serves a photo publicly only from a post or review of an active author
+ * {@code blogs.comment_count} follows the same rule ({@link AuthorStatusSync} recounts it when an account's status
+ * changes); "Bài nổi bật" is computed when read ({@link FeaturedPostService}), so it follows at once. Home also
+ * applies it to {@code reviews} (its numbers, quotes and "Review mới"), and {@code /media/} serves a photo publicly
+ * only from a post or review of an active author
  * ({@link com.sep490.vsa.feature.media.MediaAccess}).
  */
 public final class ActiveAuthors {

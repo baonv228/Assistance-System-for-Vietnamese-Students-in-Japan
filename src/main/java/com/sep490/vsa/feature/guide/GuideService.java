@@ -1,5 +1,6 @@
 package com.sep490.vsa.feature.guide;
 
+import com.sep490.vsa.common.db.OldTopicCodeMirror;
 import com.sep490.vsa.common.exception.ApiException;
 import com.sep490.vsa.common.security.AppUserPrincipal;
 import com.sep490.vsa.feature.media.MediaService;
@@ -20,12 +21,18 @@ import java.util.Objects;
 @Service
 @Transactional(readOnly = true)
 public class GuideService {
+    /**
+     * The columns {@link #map} reads, listed: stages and topics are rows of {@code catalog_items} (GUIDE_STAGE by code,
+     * GUIDE_TOPIC by {@code guide_items.topic_id}), and the topic's code is the catalogue's, never a column of the guide.
+     */
     private static final String SELECT = """
-            SELECT g.*, COALESCE(t.title, s.title) AS topic_name, s.title AS stage_name, u.display_name AS creator_name,
+            SELECT g.id, g.title, g.summary, g.stage_code, g.published, g.created_by, g.created_at, g.source_url,
+                   g.preparation_enabled, t.code AS topic_key, COALESCE(t.name, s.name) AS topic_name,
+                   s.name AS stage_name, u.display_name AS creator_name,
                    CASE WHEN cm.deleted_at IS NULL AND cm.scan_status = 'PASSED' THEN cm.storage_key END AS cover_key
             FROM guide_items g
-            LEFT JOIN guide_stages s ON s.code = g.stage_code
-            LEFT JOIN guide_topics t ON t.code = g.topic_code
+            LEFT JOIN catalog_items s ON s.scope = 'GUIDE_STAGE' AND s.code = g.stage_code
+            LEFT JOIN catalog_items t ON t.id = g.topic_id AND t.scope = 'GUIDE_TOPIC'
             LEFT JOIN media cm ON cm.id = g.cover_media_id
             LEFT JOIN users u ON u.id = g.created_by
             """;
@@ -44,15 +51,19 @@ public class GuideService {
         this.preparation = preparation;
     }
 
+    /** Whether a guide stage code exists (accents and case ignored, as the old foreign key compared). */
+    static final String STAGE_EXISTS = "SELECT COUNT(*) FROM catalog_items WHERE scope = 'GUIDE_STAGE' AND code=?";
+
     public record Topic(String code, String title) {}
 
     public List<Topic> topics() {
-        return jdbc.query("SELECT code, title FROM guide_stages ORDER BY sort_order",
+        return jdbc.query("SELECT code, name FROM catalog_items WHERE scope = 'GUIDE_STAGE' ORDER BY sort_order, code",
                 (rs, n) -> new Topic(rs.getString(1), rs.getString(2)));
     }
 
     public List<Topic> subjectTopics() {
-        return jdbc.query("SELECT code, title FROM guide_topics ORDER BY sort_order", (rs, n) -> new Topic(rs.getString(1), rs.getString(2)));
+        return jdbc.query("SELECT code, name FROM catalog_items WHERE scope = 'GUIDE_TOPIC' ORDER BY sort_order, code",
+                (rs, n) -> new Topic(rs.getString(1), rs.getString(2)));
     }
 
     public GuideResponse moderatorDetail(long id) {
@@ -104,10 +115,10 @@ public class GuideService {
                 WHERE g.deleted_at IS NULL AND (? = TRUE OR g.published = TRUE)
                   AND (? = 'ALL' OR g.published = ?)
                   AND (? = '' OR g.stage_code = ?)
-                  AND (? = '' OR g.topic_code = ?)
+                  AND (? = '' OR g.topic_id = (SELECT id FROM catalog_items WHERE scope = 'GUIDE_TOPIC' AND code = ?))
                   AND (? = '' OR LOCATE(LOWER(?), LOWER(CONCAT(g.title, ' ', COALESCE(g.summary, '')))) > 0
-                    OR EXISTS (SELECT 1 FROM guide_topics gt WHERE gt.code = g.topic_code
-                        AND LOCATE(LOWER(?), LOWER(gt.title)) > 0)
+                    OR EXISTS (SELECT 1 FROM catalog_items gt WHERE gt.id = g.topic_id AND gt.scope = 'GUIDE_TOPIC'
+                        AND LOCATE(LOWER(?), LOWER(gt.name)) > 0)
                     OR EXISTS (SELECT 1 FROM guide_sections s WHERE s.guide_id = g.id
                         AND LOCATE(LOWER(?), LOWER(CONCAT(s.heading, ' ', s.content))) > 0))
                 """;
@@ -135,7 +146,7 @@ public class GuideService {
         return new GuideResponse(id, rs.getString("title"), rs.getString("summary"),
                 rs.getString("stage_code"), rs.getString("topic_name"), rs.getBoolean("published"),
                 rs.getObject("created_by", Long.class), rs.getString("creator_name"),
-                rs.getTimestamp("created_at").toInstant(), sections, rs.getString("stage_name"), rs.getString("topic_code"),
+                rs.getTimestamp("created_at").toInstant(), sections, rs.getString("stage_name"), rs.getString("topic_key"),
                 rs.getString("source_url"), rs.getString("cover_key") == null ? null : mediaBaseUrl + rs.getString("cover_key"),
                 rs.getBoolean("published") ? "PUBLISHED" : "DRAFT", rs.getBoolean("preparation_enabled"),
                 full && rs.getBoolean("preparation_enabled") ? preparation.tasks(id) : List.of());
@@ -184,12 +195,17 @@ public class GuideService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Đăng công khai cần giai đoạn, chủ đề và nội dung đầy đủ.");
         }
         if (stage != null) {
-            Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM guide_stages WHERE code=?", Integer.class, stage);
+            Integer count = jdbc.queryForObject(STAGE_EXISTS, Integer.class, stage);
             if (count == null || count == 0) throw new ApiException(HttpStatus.BAD_REQUEST, "Giai đoạn không hợp lệ.");
         }
-        if (subject != null && jdbc.queryForObject("SELECT COUNT(*) FROM guide_topics WHERE code=?", Integer.class, subject) == 0) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Chủ đề không hợp lệ.");
+        // the topic is stored by its catalogue id; a code typed in another case finds it (as the old foreign key did)
+        Long topicId = null;
+        if (subject != null) {
+            topicId = jdbc.query("SELECT id FROM catalog_items WHERE scope = 'GUIDE_TOPIC' AND code = ?",
+                            (rs, n) -> rs.getLong(1), subject).stream().findFirst()
+                    .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "Chủ đề không hợp lệ."));
         }
+        Long subjectId = topicId;
         validateUrl(request.sourceUrl());
         request.sections().forEach(section -> {
             validateUrl(section.imageUrl());
@@ -206,13 +222,13 @@ public class GuideService {
             GeneratedKeyHolder key = new GeneratedKeyHolder();
             jdbc.update(connection -> {
                 var statement = connection.prepareStatement("""
-                        INSERT INTO guide_items(stage_code, title, summary, published, created_by, updated_by, topic_code, source_url)
+                        INSERT INTO guide_items(stage_code, title, summary, published, created_by, updated_by, topic_id, source_url)
                         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                         """, Statement.RETURN_GENERATED_KEYS);
                 statement.setString(1, stage); statement.setString(2, request.title().trim());
                 statement.setString(3, request.summary()); statement.setBoolean(4, request.publishing());
                 statement.setLong(5, me.id()); statement.setLong(6, me.id());
-                statement.setString(7, subject); statement.setString(8, blankToNull(request.sourceUrl()));
+                statement.setObject(7, subjectId, java.sql.Types.BIGINT); statement.setString(8, blankToNull(request.sourceUrl()));
                 return statement;
             }, key);
             id = Objects.requireNonNull(key.getKey()).longValue();
@@ -235,9 +251,11 @@ public class GuideService {
             }
             jdbc.update("DELETE FROM guide_sections WHERE guide_id = ?", id);
             jdbc.update("""
-                    UPDATE guide_items SET stage_code=?, title=?, summary=?, published=?, updated_by=?, topic_code=?, source_url=?, updated_at=CURRENT_TIMESTAMP WHERE id=?
-                    """, stage, request.title().trim(), request.summary(), request.publishing(), me.id(), subject, blankToNull(request.sourceUrl()), id);
+                    UPDATE guide_items SET stage_code=?, title=?, summary=?, published=?, updated_by=?, topic_id=?, source_url=?, updated_at=CURRENT_TIMESTAMP WHERE id=?
+                    """, stage, request.title().trim(), request.summary(), request.publishing(), me.id(), subjectId, blankToNull(request.sourceUrl()), id);
         }
+        // until the K7 contract: the code of before still reads the topic from the old topic column (OldTopicCodeMirror)
+        OldTopicCodeMirror.write(jdbc, OldTopicCodeMirror.Table.GUIDE_ITEMS, id);
         List<Long> mediaIds = new java.util.ArrayList<>();
         for (var image : images) {
             long mediaId = media.save(me.id(), "guide", image.file());

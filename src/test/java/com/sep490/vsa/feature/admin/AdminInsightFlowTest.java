@@ -5,13 +5,17 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
 import com.sep490.vsa.feature.moderation.GeminiMediaReader;
 import com.sep490.vsa.feature.place.OsmPlaces;
+import com.sep490.vsa.feature.tag.TagTestSupport;
 import jakarta.servlet.http.Cookie;
 import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.MigrationVersion;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.SpyBean;
+import org.springframework.core.io.Resource;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -23,6 +27,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.sql.Date;
 import java.sql.Timestamp;
@@ -31,7 +36,11 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.SortedSet;
+import java.util.TreeSet;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import javax.sql.DataSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -219,13 +228,13 @@ class AdminInsightFlowTest {
         }
         jdbc.update("INSERT INTO moderation_scans (target_type, target_id, engine, result, created_at) "
                 + "VALUES ('MEDIA', ?, 'OPENAI', 'PASS', ?)", media, yesterday);
-        jdbc.update("INSERT INTO api_usage (service, usage_date, amount) VALUES (?, ?, ?) "
-                        + "ON DUPLICATE KEY UPDATE amount = VALUES(amount)",
-                GeminiMediaReader.GENERATE_USAGE,
-                Date.valueOf(today), 800.0);
-        jdbc.update("INSERT INTO api_usage (service, usage_date, amount) VALUES (?, ?, ?) "
-                        + "ON DUPLICATE KEY UPDATE amount = VALUES(amount)",
-                OsmPlaces.SEARCH_USAGE, Date.valueOf(today), 79.0);
+        // the day's server counters of usage_counters (block K6: whole numbers, user_id NULL, owner_key 0)
+        jdbc.update("INSERT INTO usage_counters (usage_date, owner_key, user_id, counter, amount) "
+                        + "VALUES (?, 0, NULL, ?, ?) ON DUPLICATE KEY UPDATE amount = VALUES(amount)",
+                Date.valueOf(today), GeminiMediaReader.GENERATE_USAGE, 800);
+        jdbc.update("INSERT INTO usage_counters (usage_date, owner_key, user_id, counter, amount) "
+                        + "VALUES (?, 0, NULL, ?, ?) ON DUPLICATE KEY UPDATE amount = VALUES(amount)",
+                Date.valueOf(today), OsmPlaces.SEARCH_USAGE, 79);
 
         String body = mvc.perform(get("/api/admin/dashboard/overview").session(admin))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
@@ -274,10 +283,9 @@ class AdminInsightFlowTest {
         long tagId = tag("Mentor-" + UUID.randomUUID().toString().substring(0, 6));
         long revokedTagId = tag("Revoked-" + UUID.randomUUID().toString().substring(0, 6));
         long inactiveTagId = tag("Inactive-" + UUID.randomUUID().toString().substring(0, 6));
-        jdbc.update("INSERT INTO user_tags (user_id, tag_type_id, granted_by) VALUES (?, ?, ?)", fresh, tagId, old);
-        jdbc.update("INSERT INTO user_tags (user_id, tag_type_id, granted_by, revoked_at) VALUES (?, ?, ?, ?)",
-                fresh, revokedTagId, old, Timestamp.from(Instant.now()));
-        jdbc.update("INSERT INTO user_tags (user_id, tag_type_id, granted_by) VALUES (?, ?, ?)", fresh, inactiveTagId, old);
+        TagTestSupport.grant(jdbc, fresh, tagId, old);
+        TagTestSupport.grantRevoked(jdbc, fresh, revokedTagId, old);
+        TagTestSupport.grant(jdbc, fresh, inactiveTagId, old);
         jdbc.update("UPDATE tag_types SET is_active = FALSE WHERE id = ?", inactiveTagId);
         jdbc.update("UPDATE users SET report_muted_until = ?, false_report_count = 6 WHERE id = ?",
                 Timestamp.from(Instant.now().plus(Duration.ofDays(3))), fresh);
@@ -362,13 +370,18 @@ class AdminInsightFlowTest {
     }
 
     @Test
-    void testDatabaseUsesCurrentFlywaySchemaForAdminTables() {
-        String version = jdbc.queryForObject("SELECT version FROM flyway_schema_history "
-                + "WHERE success = TRUE ORDER BY installed_rank DESC LIMIT 1", String.class);
-        assertThat(version).isEqualTo("27");
+    void testDatabaseUsesCurrentFlywaySchemaForAdminTables() throws IOException {
+        // Every migration file on the classpath, the newest included, has a successful history row in asvsj_test
+        // (compared with the files, not a fixed number, so a new V<n> does not break this test; out-of-order
+        // migrations may be installed after a higher version, so the last installed row is not the newest file).
+        Set<MigrationVersion> applied = jdbc.queryForList("SELECT version FROM flyway_schema_history "
+                + "WHERE success = TRUE AND version IS NOT NULL", String.class).stream()
+                .map(MigrationVersion::fromVersion).collect(Collectors.toSet());
+        SortedSet<MigrationVersion> files = migrationFileVersions();
+        assertThat(applied).as("migrations applied to the test database").containsAll(files);
 
-        for (String table : new String[] {"users", "user_tags", "tag_types", "ranks", "reviews", "blogs",
-                "report_cases", "moderation_scans", "media", "api_usage", "system_settings",
+        for (String table : new String[] {"users", "tag_requests", "tag_types", "reviews", "blogs",
+                "report_cases", "moderation_scans", "media", "usage_counters", "system_settings",
                 "activity_logs", "banned_keywords"}) {
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.tables "
                     + "WHERE table_schema = DATABASE() AND table_name = ?", Long.class, table))
@@ -394,13 +407,15 @@ class AdminInsightFlowTest {
             Flyway fresh = Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema)
                     .locations("classpath:db/migration").outOfOrder(true).load();
             fresh.migrate();
-            assertThat(fresh.info().current().getVersion().getVersion()).isEqualTo("27");
+            // The newest migration file is the schema's version and every file ran once (no fixed number).
+            SortedSet<MigrationVersion> files = migrationFileVersions();
+            assertThat(fresh.info().current().getVersion().getVersion()).isEqualTo(files.last().getVersion());
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM `" + schema
                     + "`.flyway_schema_history WHERE success = TRUE AND version IS NOT NULL",
-                    Long.class)).isEqualTo(27L);
+                    Long.class)).isEqualTo((long) files.size());
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.tables "
                     + "WHERE table_schema = ? AND table_name IN ('users','system_settings','activity_logs',"
-                    + "'banned_keywords','reviews','report_cases','api_usage','media')", Long.class, schema))
+                    + "'banned_keywords','reviews','report_cases','usage_counters','media')", Long.class, schema))
                     .isEqualTo(8L);
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.columns "
                     + "WHERE table_schema = ? AND table_name = 'activity_logs' AND column_name = 'actor_role'",
@@ -787,6 +802,20 @@ class AdminInsightFlowTest {
     }
 
     // ---------------------------------------------------------------- helpers
+
+    /**
+     * Versions of the migration files Flyway reads ({@code db/migration/V<n>__*.sql} on the classpath), lowest first.
+     * The Flyway checks compare with them instead of a fixed number, so adding the next V<n> keeps them right.
+     */
+    private static SortedSet<MigrationVersion> migrationFileVersions() throws IOException {
+        SortedSet<MigrationVersion> versions = new TreeSet<>();
+        for (Resource file : new PathMatchingResourcePatternResolver().getResources("classpath*:db/migration/V*__*.sql")) {
+            String name = file.getFilename();
+            versions.add(MigrationVersion.fromVersion(name.substring(1, name.indexOf("__"))));
+        }
+        assertThat(versions).as("migration files on the classpath").isNotEmpty();
+        return versions;
+    }
 
     private long count(String fromAndWhere) {
         Long n = jdbc.queryForObject("SELECT COUNT(*) FROM " + fromAndWhere, Long.class);

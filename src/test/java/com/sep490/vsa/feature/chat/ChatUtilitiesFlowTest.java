@@ -83,7 +83,7 @@ class ChatUtilitiesFlowTest extends ChatTestBase {
                 "recipientKeyId", 2, "frankingTag", "a".repeat(64)));
         call(put(url), a, envelope).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value(ChatService.NOT_ENCRYPTED));
-        assertThat(count("SELECT COUNT(*) FROM chat_message_edits WHERE message_id = ?", message)).isZero();
+        assertThat(count("SELECT COALESCE(JSON_LENGTH(edits), 0) FROM chat_messages WHERE id = ?", message)).isZero();
 
         for (int i = 1; i <= ChatService.EDIT_MAX; i++) {
             call(put(url), a, Map.of("content", "Mai " + (7 + i) + " giờ gặp ở ga nhé")).andExpect(status().isOk())
@@ -92,9 +92,19 @@ class ChatUtilitiesFlowTest extends ChatTestBase {
         }
         call(put(url), a, Map.of("content", "Lần thứ sáu")).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value(ChatService.EDIT_LIMIT));
-        assertThat(jdbc.queryForList("SELECT content FROM chat_message_edits WHERE message_id = ? ORDER BY id",
-                String.class, message)).containsExactly("Mai 7 giờ gặp ở ga nhé", "Mai 8 giờ gặp ở ga nhé",
-                "Mai 9 giờ gặp ở ga nhé", "Mai 10 giờ gặp ở ga nhé", "Mai 11 giờ gặp ở ga nhé");
+        // earlier versions in the message's edits, oldest first, each with the time it was replaced
+        assertThat(jdbc.queryForList("""
+                SELECT j.content FROM chat_messages m,
+                    JSON_TABLE(m.edits, '$[*]' COLUMNS (n FOR ORDINALITY, content VARCHAR(2000) PATH '$.content')) j
+                WHERE m.id = ? ORDER BY j.n""", String.class, message)).containsExactly("Mai 7 giờ gặp ở ga nhé",
+                "Mai 8 giờ gặp ở ga nhé", "Mai 9 giờ gặp ở ga nhé", "Mai 10 giờ gặp ở ga nhé", "Mai 11 giờ gặp ở ga nhé");
+        assertThat(count("""
+                SELECT COUNT(*) FROM chat_messages m,
+                    JSON_TABLE(m.edits, '$[*]' COLUMNS (at VARCHAR(30) PATH '$.replacedAt', iv VARCHAR(32) PATH '$.iv',
+                                                        tag CHAR(64) PATH '$.frankingTag')) j
+                WHERE m.id = ? AND j.iv IS NULL AND j.tag IS NULL
+                  AND j.at REGEXP '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'""",
+                message)).isEqualTo(ChatService.EDIT_MAX);
         read(API + "/" + conversation, b).andExpect(jsonPath("$.data.messages[1].content").value("Mai 12 giờ gặp ở ga nhé"))
                 .andExpect(jsonPath("$.data.messages[1].edited").value(true));
         assertThat(jdbc.queryForObject("SELECT changed_at IS NOT NULL AND edited_at IS NOT NULL FROM chat_messages"
@@ -134,7 +144,7 @@ class ChatUtilitiesFlowTest extends ChatTestBase {
                 .andExpect(jsonPath("$.data.fileIds", empty()));
         assertThat(count("SELECT COUNT(*) FROM chat_messages WHERE id = ? AND recalled_at IS NOT NULL"
                 + " AND changed_at IS NOT NULL", message)).isEqualTo(1);
-        assertThat(count("SELECT COUNT(*) FROM chat_reactions WHERE message_id = ?", message)).isZero();
+        assertThat(count("SELECT COUNT(*) FROM chat_messages WHERE id = ? AND reactions IS NULL", message)).isEqualTo(1);
         read(API + "/" + conversation, b)
                 .andExpect(jsonPath("$.data.messages[1].recalled").value(true))
                 .andExpect(jsonPath("$.data.messages[1].content").value(nullValue()));
@@ -187,8 +197,9 @@ class ChatUtilitiesFlowTest extends ChatTestBase {
                 .andExpect(jsonPath("$.data.reactions", hasSize(1)))
                 .andExpect(jsonPath("$.data.reactions[0].count").value(2));
         call(put(url), b, Map.of("emoji", LAUGH)).andExpect(status().isOk());
-        assertThat(jdbc.queryForObject("SELECT emoji FROM chat_reactions WHERE message_id = ? AND user_id = ?",
-                String.class, message, b)).isEqualTo(LAUGH);
+        assertThat(jdbc.queryForObject("SELECT JSON_UNQUOTE(JSON_EXTRACT(reactions, CONCAT('$.\"', ?, '\"'))) "
+                + "FROM chat_messages WHERE id = ?", String.class, b, message)).isEqualTo(LAUGH);
+        assertThat(count("SELECT JSON_LENGTH(reactions) FROM chat_messages WHERE id = ?", message)).isEqualTo(2);
         mvc.perform(withCsrf(delete(url), b)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.reactions[*].emoji").value(contains(HEART)));
         assertThat(count("SELECT COUNT(*) FROM chat_messages WHERE id = ? AND changed_at IS NOT NULL", message))

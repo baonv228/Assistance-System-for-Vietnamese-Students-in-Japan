@@ -113,7 +113,7 @@ public final class EvalReport {
             md.append("\n### Thời gian và số yêu cầu Gemini\n\n");
         }
         long total = run.requestsByService().values().stream().mapToLong(Long::longValue).sum();
-        md.append("- Yêu cầu Gemini (bảng `api_usage`): ").append(total);
+        md.append("- Yêu cầu Gemini (bảng `usage_counters`): ").append(total);
         if (!run.requestsByService().isEmpty()) {
             md.append(" — ");
             List<String> parts = new ArrayList<>();

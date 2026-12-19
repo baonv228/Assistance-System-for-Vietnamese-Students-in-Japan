@@ -9,7 +9,7 @@ import com.sep490.vsa.feature.blog.BlogDtos.Author;
 import com.sep490.vsa.feature.blog.BlogDtos.PlaceRef;
 import com.sep490.vsa.feature.blog.BlogDtos.TopicRef;
 import com.sep490.vsa.feature.blog.BlogFeedRepository;
-import com.sep490.vsa.feature.blog.FeaturedSnapshotService;
+import com.sep490.vsa.feature.blog.FeaturedPostService;
 import com.sep490.vsa.feature.blog.Ratings;
 import com.sep490.vsa.feature.guide.GuideProgressService;
 import com.sep490.vsa.feature.guide.GuideProgressService.State;
@@ -33,6 +33,8 @@ import com.sep490.vsa.feature.home.InterestService.Interest;
 import com.sep490.vsa.feature.phrase.PhraseOfDayService;
 import com.sep490.vsa.feature.phrase.PhraseOfDayService.PhraseOfDay;
 import com.sep490.vsa.feature.quest.QuestService;
+import com.sep490.vsa.feature.tag.HeldTags;
+import com.sep490.vsa.feature.user.Ranks;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -58,9 +60,8 @@ import java.util.Set;
  * Read-only data for the homepage. Places, reviews, events, blogs and the guide are owned by other
  * features, so this service only reads their tables with SQL and never writes to them. Whether a guide is done is
  * the guide feature's rule, read through {@link GuideProgressService}. "Câu tiếng Nhật hôm nay" comes from
- * {@link PhraseOfDayService} (HomeController keeps the day's phrase before this read-only transaction starts) and the
- * member's "Nhiệm vụ hằng ngày" from {@link QuestService#homeSummary} (read only: the Home never makes the day's
- * quests).
+ * {@link PhraseOfDayService} (computed when read) and the member's "Nhiệm vụ hằng ngày" from
+ * {@link QuestService#homeSummary} (read only: the Home never makes the day's quests).
  */
 @Service
 @Transactional(readOnly = true)
@@ -103,7 +104,7 @@ public class HomeService {
     private final JdbcTemplate jdbc;
     private final NamedParameterJdbcTemplate named;
     private final Clock clock;
-    private final FeaturedSnapshotService featuredPosts;
+    private final FeaturedPostService featuredPosts;
     private final GuideProgressService guideProgress;
     private final InterestService interestService;
     private final PhraseOfDayService phraseOfDay;
@@ -112,7 +113,7 @@ public class HomeService {
     private final BlogFeedRepository blogCards;
     private final String mediaBaseUrl;
 
-    public HomeService(JdbcTemplate jdbc, Clock clock, FeaturedSnapshotService featuredPosts,
+    public HomeService(JdbcTemplate jdbc, Clock clock, FeaturedPostService featuredPosts,
                        GuideProgressService guideProgress, InterestService interestService,
                        PhraseOfDayService phraseOfDay, QuestService questService, BlogFeedRepository blogCards,
                        @Value("${app.media.public-base-url:/media/}") String mediaBaseUrl) {
@@ -154,8 +155,7 @@ public class HomeService {
 
     public MemberHome member(Long userId) {
         Me me = me(userId);
-        String rankName = jdbc.query("SELECT name FROM ranks WHERE min_points <= ? ORDER BY min_points DESC LIMIT 1",
-                (rs, i) -> rs.getString(1), me.points()).stream().findFirst().orElse("Người mới");
+        String rankName = Ranks.nameOrDefault(me.points());
 
         List<Interest> interests = interestService.interests(userId);
         Ranking forYou = ranking(userId, me, interests, null);
@@ -290,7 +290,7 @@ public class HomeService {
         if (area != null) {
             params.addValue("areaId", area.id()).addValue("prefecture", area.prefectureCode());
             String linked = """
-                    FROM blog_place_links bpl JOIN places p ON p.id = bpl.place_id
+                    FROM content_links bpl JOIN places p ON p.id = bpl.place_id
                     JOIN places shown ON shown.id = CASE WHEN p.status = 'MERGED' THEN p.merged_into_id ELSE p.id END
                     LEFT JOIN areas sa ON sa.id = shown.area_id
                     WHERE bpl.blog_id = b.id AND shown.status = 'ACTIVE'""";
@@ -312,8 +312,8 @@ public class HomeService {
         if (!stageTopics.isEmpty()) {
             params.addValue("stageTopics", stageTopics);
             stageTopic = """
-                    (SELECT t.name FROM blog_topic_links btl JOIN blog_topics t ON t.id = btl.topic_id
-                     WHERE btl.blog_id = b.id AND t.is_active AND t.name IN (:stageTopics)
+                    (SELECT t.name FROM content_links btl JOIN catalog_items t ON t.id = btl.topic_id
+                     WHERE btl.blog_id = b.id AND t.scope = 'BLOG_TOPIC' AND t.is_active AND t.name IN (:stageTopics)
                      ORDER BY %st.is_other, t.sort_order, t.name LIMIT 1)"""
                     .formatted(chosenIds.isEmpty() ? "" : "t.id IN (:chosenIds), ");
         }
@@ -323,7 +323,7 @@ public class HomeService {
             params.addValue("kw", "%" + escapeLike(keyword) + "%");
             search = """
                      AND (b.title COLLATE utf8mb4_0900_ai_ci LIKE :kw OR b.content COLLATE utf8mb4_0900_ai_ci LIKE :kw
-                          OR EXISTS (SELECT 1 FROM blog_place_links kbl JOIN places kp ON kp.id = kbl.place_id
+                          OR EXISTS (SELECT 1 FROM content_links kbl JOIN places kp ON kp.id = kbl.place_id
                                      WHERE kbl.blog_id = b.id AND kp.status = 'ACTIVE'
                                        AND (kp.name_vi COLLATE utf8mb4_0900_ai_ci LIKE :kw
                                             OR kp.name_ja COLLATE utf8mb4_0900_ai_ci LIKE :kw
@@ -333,12 +333,13 @@ public class HomeService {
                 SELECT b.id, b.title, LEFT(b.content, 400) AS content_start, u.id AS author_id, u.display_name,
                        u.avatar_url, b.like_count,
                        b.comment_count, b.created_at, b.created_at >= :since AS recent,
-                       (SELECT t.name FROM blog_topic_links btl JOIN blog_topics t ON t.id = btl.topic_id
-                        WHERE btl.blog_id = b.id AND t.is_active ORDER BY t.is_other, t.sort_order, t.name LIMIT 1)
+                       (SELECT t.name FROM content_links btl JOIN catalog_items t ON t.id = btl.topic_id
+                        WHERE btl.blog_id = b.id AND t.scope = 'BLOG_TOPIC' AND t.is_active
+                        ORDER BY t.is_other, t.sort_order, t.name LIMIT 1)
                          AS topic_name,
                        %s AS near, %s AS near_place, %s AS chosen_topic, %s AS stage_topic, %s AS learnt_topic,
-                       (EXISTS (SELECT 1 FROM blog_likes l WHERE l.blog_id = b.id AND l.user_id = :userId)
-                        OR EXISTS (SELECT 1 FROM saved_blogs s WHERE s.blog_id = b.id AND s.user_id = :userId)
+                       (EXISTS (SELECT 1 FROM interactions i
+                                WHERE i.blog_id = b.id AND i.user_id = :userId AND i.kind IN ('LIKE', 'SAVE'))
                         OR EXISTS (SELECT 1 FROM comments c WHERE c.blog_id = b.id AND c.author_id = :userId))
                          AS engaged
                 FROM blogs b JOIN users u ON u.id = b.author_id
@@ -357,8 +358,9 @@ public class HomeService {
         }
         params.addValue(param, topicIds);
         return """
-                (SELECT t.name FROM blog_topic_links btl JOIN blog_topics t ON t.id = btl.topic_id
-                 WHERE btl.blog_id = b.id AND t.id IN (:%1$s) ORDER BY FIELD(t.id, :%1$s) LIMIT 1)""".formatted(param);
+                (SELECT t.name FROM content_links btl JOIN catalog_items t ON t.id = btl.topic_id
+                 WHERE btl.blog_id = b.id AND t.scope = 'BLOG_TOPIC' AND t.id IN (:%1$s)
+                 ORDER BY FIELD(t.id, :%1$s) LIMIT 1)""".formatted(param);
     }
 
     static String escapeLike(String text) {
@@ -461,10 +463,10 @@ public class HomeService {
     private List<StageGuide> stageGuides(String stageCode) {
         return jdbc.query("""
                 SELECT gi.id, gi.title, LEFT(gi.summary, 400) AS summary_start,
-                       COALESCE(t.title, s.title) AS topic_name, gi.due_note, p.name_vi AS place_name, p.id AS place_id
+                       COALESCE(t.name, s.name) AS topic_name, gi.due_note, p.name_vi AS place_name, p.id AS place_id
                 FROM guide_items gi
-                LEFT JOIN guide_stages s ON s.code = gi.stage_code
-                LEFT JOIN guide_topics t ON t.code = gi.topic_code
+                LEFT JOIN catalog_items s ON s.scope = 'GUIDE_STAGE' AND s.code = gi.stage_code
+                LEFT JOIN catalog_items t ON t.id = gi.topic_id AND t.scope = 'GUIDE_TOPIC'
                 LEFT JOIN places p ON p.id = gi.place_id AND p.status = 'ACTIVE'
                 WHERE gi.stage_code = ? AND gi.published = TRUE AND gi.deleted_at IS NULL
                 ORDER BY gi.sort_order, gi.id""",
@@ -480,7 +482,8 @@ public class HomeService {
      * checklist the user already started, else the first guide not done, in guide order; null when none is left.
      */
     private GuideProgress guide(String stageCode, List<StageGuide> guides, Map<Long, State> states) {
-        String title = jdbc.query("SELECT title FROM guide_stages WHERE code = ?", (rs, i) -> rs.getString(1), stageCode)
+        String title = jdbc.query("SELECT name FROM catalog_items WHERE scope = 'GUIDE_STAGE' AND code = ?",
+                        (rs, i) -> rs.getString(1), stageCode)
                 .stream().findFirst().orElse(stageCode);
         int done = (int) guides.stream().filter(g -> state(states, g).done()).count();
         GuideNext next = guides.stream().filter(g -> state(states, g).inProgress()).findFirst()
@@ -559,8 +562,7 @@ public class HomeService {
     /**
      * Top post (not a question) of the last 7 days, or of the last 30 days if the week has none. The score, the
      * minimum (featured_min_score) and the authors counted are those of the Blog's "Bài nổi bật"
-     * ({@link FeaturedSnapshotService#best}: posts and comments of active accounts only), computed now rather than
-     * read from the hourly snapshot.
+     * ({@link FeaturedPostService#best}: posts and comments of active accounts only), computed now, as the Blog's.
      */
     private Featured featured() {
         for (var period : List.of(new Object[]{"WEEK", 7}, new Object[]{"MONTH", 30})) {
@@ -586,9 +588,9 @@ public class HomeService {
     }
 
     /**
-     * "Câu tiếng Nhật hôm nay": the phrase kept for today's Japan date, the same for everyone and for the quest
-     * PHRASE_OF_DAY all day, even when phrases are added or deleted meanwhile; null when the library holds no phrase.
-     * Read in this read-only transaction (one connection): HomeController kept the day's row just before.
+     * "Câu tiếng Nhật hôm nay" ({@link PhraseOfDayService}: computed from the PHRASE entries that existed at 00:00
+     * Japan time), the same for everyone and for the quest PHRASE_OF_DAY all day; null when the library holds no
+     * phrase. Plain reads in this read-only transaction.
      */
     private Phrase phraseOfToday() {
         return phraseOfDay.phraseOfToday().map(HomeService::phrase).orElse(null);
@@ -599,11 +601,13 @@ public class HomeService {
                 p.categoryIcon(), p.topicId());
     }
 
-    /** Approved, not revoked identity tags whose tag type is still active (like the Blog's tags). */
+    /**
+     * Held identity tags ({@link HeldTags}) whose tag type is still active (like the Blog's tags), in tag order: the
+     * read before V38 followed the key (user_id, tag_type_id) of the old grants table, so this keeps what the Home showed.
+     */
     private List<Tag> tagsOf(long userId) {
-        return new ArrayList<>(jdbc.query("""
-                SELECT t.name, t.color FROM user_tags ut JOIN tag_types t ON t.id = ut.tag_type_id
-                WHERE ut.user_id = ? AND ut.revoked_at IS NULL AND t.is_active""",
+        return new ArrayList<>(jdbc.query("SELECT t.name, t.color FROM " + HeldTags.FROM
+                        + " WHERE tr.user_id = ? AND t.is_active ORDER BY t.id",
                 (rs, i) -> new Tag(rs.getString(1), rs.getString(2)), userId));
     }
 

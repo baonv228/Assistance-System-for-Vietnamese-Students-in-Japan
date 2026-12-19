@@ -6,6 +6,7 @@ import com.jayway.jsonpath.JsonPath;
 import com.sep490.vsa.common.mail.EmailSender;
 import com.sep490.vsa.common.security.AppUserPrincipal;
 import com.sep490.vsa.feature.chat.ChatMessageSent;
+import com.sep490.vsa.feature.chat.ChatSides;
 import com.sep490.vsa.feature.chat.notify.PushSubscriptionRepository.Subscription;
 import com.sep490.vsa.feature.moderation.ImageModerator;
 import jakarta.servlet.http.Cookie;
@@ -13,6 +14,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
@@ -38,10 +40,16 @@ import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -95,6 +103,9 @@ class NotifyFlowTest {
     private ApplicationEventPublisher events;
     @Autowired
     private PlatformTransactionManager transactionManager;
+    /** The test-only VAPID public key of src/test/resources/config/application-local.properties. */
+    @Value("${app.push.vapid.public-key}")
+    private String configuredPublicKey;
     @MockBean
     private ImageModerator moderator;
     @MockBean
@@ -112,7 +123,7 @@ class NotifyFlowTest {
             jdbc.update("DELETE FROM chat_conversations WHERE user_low_id = ? OR user_high_id = ?", id, id);
         }
         for (long id : users) {
-            jdbc.update("DELETE FROM users WHERE id = ?", id);           // settings, subscriptions, blocks cascade
+            jdbc.update("DELETE FROM users WHERE id = ?", id);           // subscriptions and blocks cascade
         }
     }
 
@@ -162,17 +173,74 @@ class NotifyFlowTest {
     }
 
     @Test
-    void thePushKeyIsMadeOnceAndKept() throws Exception {
+    void settingsAreOnByDefaultAndSavedOnTheUsersRow() throws Exception {
         long member = user("Minh");
-        String first = pushKey(member);
+        // users.chat_email_enabled / chat_push_enabled (block K3): a new account has both on
+        assertThat(jdbc.queryForObject("SELECT CONCAT(chat_email_enabled, chat_push_enabled) FROM users WHERE id = ?",
+                String.class, member)).isEqualTo("11");
+        jdbc.update("UPDATE users SET updated_at = ? WHERE id = ?", ago(Duration.ofDays(1)), member);
+
+        putSettings(member, "{\"pushEnabled\":false}").andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT CONCAT(chat_email_enabled, chat_push_enabled) FROM users WHERE id = ?",
+                String.class, member)).isEqualTo("10");
+        assertThat(jdbc.queryForObject("SELECT updated_at > ? FROM users WHERE id = ?", Boolean.class,
+                ago(Duration.ofHours(1)), member)).isTrue();
+
+        // Subscribing a browser locks the row and changes neither choice
+        subscribe(member, validSubscription(fcmEndpoint())).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT CONCAT(chat_email_enabled, chat_push_enabled) FROM users WHERE id = ?",
+                String.class, member)).isEqualTo("10");
+        mvc.perform(get(API + "/settings").session(session(member, "USER")))
+                .andExpect(jsonPath("$.data.emailEnabled").value(true))
+                .andExpect(jsonPath("$.data.pushEnabled").value(false));
+    }
+
+    @Test
+    void subscribeWaitsForTheUsersRow() throws Exception {
+        long member = user("Minh");
+        CountDownLatch locked = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            // Another request holds the member's users row ("Xóa tài khoản" locks it before push_subscriptions)
+            Future<?> holder = pool.submit(() -> new TransactionTemplate(transactionManager).executeWithoutResult(t -> {
+                jdbc.queryForList("SELECT id FROM users WHERE id = ? FOR UPDATE", Long.class, member);
+                locked.countDown();
+                try {
+                    assertThat(release.await(30, TimeUnit.SECONDS)).isTrue();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }));
+            assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
+            String endpoint = fcmEndpoint();
+            Future<Integer> subscribing = pool.submit(() ->
+                    subscribe(member, validSubscription(endpoint)).andReturn().getResponse().getStatus());
+
+            Thread.sleep(700);
+            assertThat(subscribing.isDone()).as("waits for the users row").isFalse();
+            assertThat(count("SELECT COUNT(*) FROM push_subscriptions WHERE user_id = ?", member)).isZero();
+
+            release.countDown();
+            holder.get(30, TimeUnit.SECONDS);
+            assertThat(subscribing.get(30, TimeUnit.SECONDS)).isEqualTo(200);
+            assertThat(subscriptions.ofUser(member)).extracting(Subscription::endpoint).containsExactly(endpoint);
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+            assertThat(pool.awaitTermination(30, TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
+    @Test
+    void thePushKeyIsTheConfiguredOne() throws Exception {
+        String first = pushKey(user("Minh"));
         String second = pushKey(user("Lan"));
 
-        assertThat(second).isEqualTo(first);
+        assertThat(first).isEqualTo(configuredPublicKey);
+        assertThat(second).isEqualTo(configuredPublicKey);
         assertThat(P256.decode(first)).hasSize(65).startsWith(0x04);
         assertThat(first).doesNotContain("=", "+", "/");
-        assertThat(jdbc.queryForObject("SELECT public_key FROM web_push_keys WHERE id = 1", String.class))
-                .isEqualTo(first);
-        assertThat(count("SELECT COUNT(*) FROM web_push_keys")).isEqualTo(1);
     }
 
     @Test
@@ -310,15 +378,14 @@ class NotifyFlowTest {
         verify(mail, times(1)).send(eq(emails.get(minh)), anyString(), anyString());
 
         // Six hours after the e-mail, the new message is announced
-        jdbc.update("UPDATE chat_members SET emailed_at = ? WHERE conversation_id = ? AND user_id = ?",
-                ago(Duration.ofHours(6).plusMinutes(1)), conversation, minh);
+        setSide(conversation, minh, "c.{s}_emailed_at = ?", ago(Duration.ofHours(6).plusMinutes(1)));
         digest.sendDigests();
         verify(mail, times(2)).send(eq(emails.get(minh)), eq(ChatEmailNotifier.SUBJECT), anyString());
         assertThat(notifiedUpTo(conversation, minh)).isEqualTo(third);
 
         // Read meanwhile: nothing to announce, however long ago the last e-mail was
-        jdbc.update("UPDATE chat_members SET emailed_at = ?, notified_up_to_id = 0, last_read_id = ? "
-                + "WHERE conversation_id = ? AND user_id = ?", ago(Duration.ofHours(7)), third, conversation, minh);
+        setSide(conversation, minh, "c.{s}_emailed_at = ?, c.{s}_notified_up_to_id = 0, c.{s}_last_read_id = ?",
+                ago(Duration.ofHours(7)), third);
         digest.sendDigests();
         verify(mail, times(2)).send(eq(emails.get(minh)), anyString(), anyString());
         verify(mail, never()).send(eq(emails.get(lan)), anyString(), anyString());
@@ -334,14 +401,12 @@ class NotifyFlowTest {
         long read = user("Đã đọc");
         long readConversation = conversation(read, user("Gửi 2"), "ACCEPTED");
         long readMessage = message(readConversation, lastUser(), "Chào", old);
-        jdbc.update("UPDATE chat_members SET last_read_id = ? WHERE conversation_id = ? AND user_id = ?",
-                readMessage, readConversation, read);
+        setSide(readConversation, read, "c.{s}_last_read_id = ?", readMessage);
         // Cleared ("Xóa cuộc trò chuyện")
         long cleared = user("Đã xóa");
         long clearedConversation = conversation(cleared, user("Gửi 3"), "ACCEPTED");
         long clearedMessage = message(clearedConversation, lastUser(), "Chào", old);
-        jdbc.update("UPDATE chat_members SET cleared_id = ? WHERE conversation_id = ? AND user_id = ?",
-                clearedMessage, clearedConversation, cleared);
+        setSide(clearedConversation, cleared, "c.{s}_cleared_id = ?", clearedMessage);
         // The writer's account is locked: the message is hidden
         long hidden = user("Người nhận");
         long lockedWriter = user("Bị khóa");
@@ -354,8 +419,7 @@ class NotifyFlowTest {
         // E-mail turned off
         long off = user("Tắt e-mail");
         message(conversation(off, user("Gửi 5"), "ACCEPTED"), lastUser(), "Chào", old);
-        jdbc.update("INSERT INTO chat_notify_settings (user_id, email_enabled, push_enabled) VALUES (?, FALSE, TRUE)",
-                off);
+        jdbc.update("UPDATE users SET chat_email_enabled = FALSE WHERE id = ?", off);
         // A declined request
         long declined = user("Từ chối");
         message(conversation(declined, user("Gửi 6"), "DECLINED"), lastUser(), "Chào", old);
@@ -368,13 +432,12 @@ class NotifyFlowTest {
         long blocker = user("Đã chặn");
         long blockedWriter = user("Gửi 8");
         message(conversation(blocker, blockedWriter, "ACCEPTED"), blockedWriter, "Chào", old);
-        jdbc.update("INSERT INTO chat_blocks (blocker_id, blocked_id) VALUES (?, ?)", blocker, blockedWriter);
+        jdbc.update("INSERT INTO interactions (user_id, member_id, kind) VALUES (?, ?, 'BLOCK')", blocker, blockedWriter);
         // E-mailed two hours ago about this conversation
         long spaced = user("Vừa nhắc");
         long spacedConversation = conversation(spaced, user("Gửi 9"), "ACCEPTED");
         message(spacedConversation, lastUser(), "Chào", old);
-        jdbc.update("UPDATE chat_members SET emailed_at = ? WHERE conversation_id = ? AND user_id = ?",
-                ago(Duration.ofHours(2)), spacedConversation, spaced);
+        setSide(spacedConversation, spaced, "c.{s}_emailed_at = ?", ago(Duration.ofHours(2)));
         // Only their own messages
         long writer = user("Chỉ mình viết");
         message(conversation(writer, user("Gửi 10"), "ACCEPTED"), writer, "Chào", old);
@@ -393,8 +456,8 @@ class NotifyFlowTest {
         verify(mail).send(eq(emails.get(asked)), eq(ChatEmailNotifier.SUBJECT), text.capture());
         assertThat(text.getValue()).contains("từ Người lạ (lời mời nhắn tin).").doesNotContain("cho mình hỏi");
         assertThat(notifiedUpTo(askedConversation, asked)).isEqualTo(requestMessage);
-        assertThat(count("SELECT COUNT(*) FROM chat_members WHERE user_id = ? AND emailed_at IS NOT NULL", young))
-                .isZero();
+        assertThat(count("SELECT COUNT(*) FROM " + ChatSides.members("c.user_{s}_id = ?")
+                + " WHERE me.emailed_at IS NOT NULL", ChatSides.twice(young))).isZero();
     }
 
     @Test
@@ -446,7 +509,59 @@ class NotifyFlowTest {
         assertThat(emailedAt(conversation, minh)).isNotNull();
     }
 
+    @Test
+    void aRecipientOnTheHighSideIsEmailedOnItsOwnColumns() {
+        // the writer is made first, so the recipient has the higher id: the high_* side of the conversation
+        long writer = user("Lan");
+        long minh = user("Minh");
+        long conversation = conversation(minh, writer, "ACCEPTED");
+        assertThat(jdbc.queryForObject("SELECT user_high_id FROM chat_conversations WHERE id = ?", Long.class,
+                conversation)).isEqualTo(minh);
+        long newest = message(conversation, writer, "Chào Minh", Duration.ofMinutes(15));
+
+        digest.sendDigests();
+
+        verify(mail, times(1)).send(eq(emails.get(minh)), eq(ChatEmailNotifier.SUBJECT), anyString());
+        verify(mail, never()).send(eq(emails.get(writer)), anyString(), anyString());
+        assertThat(jdbc.queryForMap("""
+                SELECT high_notified_up_to_id, low_notified_up_to_id FROM chat_conversations WHERE id = ?""",
+                conversation))
+                .containsEntry("high_notified_up_to_id", newest).containsEntry("low_notified_up_to_id", 0L);
+        assertThat(count("SELECT COUNT(*) FROM chat_conversations WHERE id = ? AND high_emailed_at IS NOT NULL"
+                + " AND low_emailed_at IS NULL", conversation)).isEqualTo(1);
+
+        // The writer answers on the low side: only that side is told, the high side keeps its marks
+        long answer = message(conversation, minh, "Chào Lan", Duration.ofMinutes(12));
+        digest.sendDigests();
+        verify(mail, times(1)).send(eq(emails.get(writer)), eq(ChatEmailNotifier.SUBJECT), anyString());
+        assertThat(notifiedUpTo(conversation, writer)).isEqualTo(answer);
+        assertThat(notifiedUpTo(conversation, minh)).isEqualTo(newest);
+    }
+
     // ---------------------------------------------------------------- Web Push
+
+    @Test
+    void aRecipientOnTheHighSideIsPushedOnceEveryThirtySeconds() throws Exception {
+        long lan = user("Lan");
+        long minh = user("Minh");
+        long conversation = conversation(minh, lan, "ACCEPTED");
+        subscribe(minh, validSubscription(fcmEndpoint())).andExpect(status().isOk());
+        long message = message(conversation, lan, "Chào Minh", Duration.ZERO);
+
+        publish(new ChatMessageSent(conversation, message, lan, "Lan", minh, false, false));
+        verify(push, timeout(5000)).send(any(), any());
+        assertThat(count("SELECT COUNT(*) FROM chat_conversations WHERE id = ? AND user_high_id = ?"
+                + " AND high_pushed_at IS NOT NULL AND low_pushed_at IS NULL", conversation, minh)).isEqualTo(1);
+
+        // A second message right after: no second push
+        publish(new ChatMessageSent(conversation, message + 1, lan, "Lan", minh, false, false));
+        verify(push, after(1000).times(1)).send(any(), any());
+
+        // 30 seconds later: pushed again
+        setSide(conversation, minh, "c.{s}_pushed_at = ?", ago(Duration.ofSeconds(31)));
+        publish(new ChatMessageSent(conversation, message + 2, lan, "Lan", minh, false, false));
+        verify(push, timeout(5000).times(2)).send(any(), any());
+    }
 
     @Test
     void aCommittedMessageIsPushedOnceEveryThirtySeconds() throws Exception {
@@ -470,9 +585,8 @@ class NotifyFlowTest {
         assertThat(body.get("tag").asText()).isEqualTo("chat-" + conversation);
         assertThat(body.size()).isEqualTo(4);
         assertThat(new String(payload.getValue(), StandardCharsets.UTF_8)).doesNotContain("riêng tư");
-        assertThat(count("""
-                SELECT COUNT(*) FROM chat_members WHERE conversation_id = ? AND user_id = ? AND pushed_at IS NOT NULL""",
-                conversation, minh)).isEqualTo(1);
+        assertThat(side("pushed_at", Timestamp.class, conversation, minh)).isNotNull();
+        assertThat(side("pushed_at", Timestamp.class, conversation, lan)).isNull();
 
         // A second message right after: no second push
         publish(new ChatMessageSent(conversation, message + 1, lan, "Lan", minh, false, false));
@@ -480,8 +594,7 @@ class NotifyFlowTest {
 
         // 30 seconds later: pushed again, to every browser of the member
         subscribe(minh, validSubscription(fcmEndpoint())).andExpect(status().isOk());
-        jdbc.update("UPDATE chat_members SET pushed_at = ? WHERE conversation_id = ? AND user_id = ?",
-                ago(Duration.ofSeconds(31)), conversation, minh);
+        setSide(conversation, minh, "c.{s}_pushed_at = ?", ago(Duration.ofSeconds(31)));
         publish(new ChatMessageSent(conversation, message + 2, lan, "Lan", minh, true, false));
         verify(push, timeout(5000).times(3)).send(any(), any());
     }
@@ -533,7 +646,9 @@ class NotifyFlowTest {
         events.publishEvent(new ChatMessageSent(rolledBackConversation, 5, lan, "Lan", rolledBack, false, false));
 
         verify(push, after(1500).never()).send(any(), any());
-        assertThat(count("SELECT COUNT(*) FROM chat_members WHERE conversation_id IN (?, ?, ?, ?) AND pushed_at IS NOT NULL",
+        assertThat(count("""
+                SELECT COUNT(*) FROM chat_conversations WHERE id IN (?, ?, ?, ?)
+                  AND (low_pushed_at IS NOT NULL OR high_pushed_at IS NOT NULL)""",
                 offConversation, lockedConversation, noneConversation, rolledBackConversation)).isZero();
     }
 
@@ -550,7 +665,8 @@ class NotifyFlowTest {
                 .andExpect(status().isOk());
         publish(new ChatMessageSent(reading, 1, lan, "Lan", minh, true, false));
         verify(push, after(1000).never()).send(any(), any());
-        assertThat(count("SELECT COUNT(*) FROM chat_members WHERE conversation_id = ? AND pushed_at IS NOT NULL",
+        assertThat(count("""
+                SELECT COUNT(*) FROM chat_conversations WHERE id = ? AND (low_pushed_at IS NOT NULL OR high_pushed_at IS NOT NULL)""",
                 reading)).isZero();
 
         // Another conversation of Minh is still pushed
@@ -580,18 +696,34 @@ class NotifyFlowTest {
         return users.get(users.size() - 1);
     }
 
-    /** A conversation the writer started: the writer ACCEPTED, the recipient in {@code recipientState}. */
+    /**
+     * A conversation the writer started: the writer's side ACCEPTED, the recipient's side in {@code recipientState}
+     * (V44: one row, the low_* side for the lower id).
+     */
     private long conversation(long recipient, long writer, String recipientState) {
+        boolean writerLow = writer < recipient;
         jdbc.update("""
-                INSERT INTO chat_conversations (user_low_id, user_high_id, started_by, created_at) VALUES (?, ?, ?, ?)""",
-                Math.min(recipient, writer), Math.max(recipient, writer), writer, ago(Duration.ofDays(1)));
-        long id = jdbc.queryForObject("""
+                INSERT INTO chat_conversations (user_low_id, user_high_id, started_by, created_at, low_state, high_state)
+                VALUES (?, ?, ?, ?, ?, ?)""",
+                Math.min(recipient, writer), Math.max(recipient, writer), writer, ago(Duration.ofDays(1)),
+                writerLow ? "ACCEPTED" : recipientState, writerLow ? recipientState : "ACCEPTED");
+        return jdbc.queryForObject("""
                 SELECT id FROM chat_conversations WHERE user_low_id = ? AND user_high_id = ?""",
                 Long.class, Math.min(recipient, writer), Math.max(recipient, writer));
-        jdbc.update("""
-                INSERT INTO chat_members (conversation_id, user_id, state) VALUES (?, ?, 'ACCEPTED'), (?, ?, ?)""",
-                id, writer, id, recipient, recipientState);
-        return id;
+    }
+
+    /** Sets columns of the member's side of the conversation, e.g. {@code "c.{s}_emailed_at = ?"}. */
+    private void setSide(long conversation, long user, String set, Object... values) {
+        Object[] args = Arrays.copyOf(values, values.length + 2);
+        args[values.length] = conversation;
+        args[values.length + 1] = user;
+        ChatSides.update(jdbc, "UPDATE chat_conversations c SET " + set + " WHERE c.id = ? AND c.user_{s}_id = ?", args);
+    }
+
+    /** A column of the member's side of the conversation (V44: the low_* / high_* columns of chat_conversations). */
+    private <T> T side(String column, Class<T> type, long conversation, long user) {
+        return jdbc.queryForObject("SELECT me." + column + " FROM " + ChatSides.members("c.id = ?")
+                + " WHERE me.user_id = ?", type, conversation, conversation, user);
     }
 
     private long message(long conversation, long sender, String text, Duration ago) {
@@ -602,13 +734,11 @@ class NotifyFlowTest {
     }
 
     private long notifiedUpTo(long conversation, long user) {
-        return count("SELECT notified_up_to_id FROM chat_members WHERE conversation_id = ? AND user_id = ?",
-                conversation, user);
+        return side("notified_up_to_id", Long.class, conversation, user);
     }
 
     private Timestamp emailedAt(long conversation, long user) {
-        return jdbc.queryForObject("SELECT emailed_at FROM chat_members WHERE conversation_id = ? AND user_id = ?",
-                Timestamp.class, conversation, user);
+        return side("emailed_at", Timestamp.class, conversation, user);
     }
 
     private static NotifyRepository.DigestRow row(String peer, boolean request) {

@@ -14,7 +14,6 @@ import com.sep490.vsa.feature.event.EventDtos.Reason;
 import com.sep490.vsa.feature.event.EventDtos.ReviewItem;
 import com.sep490.vsa.feature.event.EventRepository.EventRow;
 import com.sep490.vsa.feature.event.EventRepository.OwnRow;
-import com.sep490.vsa.feature.event.EventRepository.RankRow;
 import com.sep490.vsa.feature.event.EventRepository.ReviewRow;
 import com.sep490.vsa.feature.event.EventRules.CleanEvent;
 import com.sep490.vsa.feature.media.InvalidMediaException;
@@ -413,8 +412,6 @@ class EventServiceTest {
         void event() {
             when(repository.event(EVENT_ID)).thenReturn(Optional.of(row(EVENT_ID, TODAY.minusDays(1),
                     TODAY.plusDays(1), LAT, LNG)));
-            when(repository.ranks()).thenReturn(List.of(new RankRow("Senpai tin cậy", 300),
-                    new RankRow("Người chỉ đường", 100), new RankRow("Người mới", 0)));
         }
 
         private ReviewRow review(long id, long authorId, int points) {
@@ -492,14 +489,13 @@ class EventServiceTest {
         @Test
         @DisplayName("UTC-025 Hạng: 0 → Người mới, 100 → Người chỉ đường, 300 → Senpai tin cậy")
         void utc025_rankNameByPoints() {
-            List<RankRow> ranks = List.of(new RankRow("Senpai tin cậy", 300), new RankRow("Người chỉ đường", 100),
-                    new RankRow("Người mới", 0));
-
-            assertThat(EventService.rankName(ranks, 0)).isEqualTo("Người mới");
-            assertThat(EventService.rankName(ranks, 99)).isEqualTo("Người mới");
-            assertThat(EventService.rankName(ranks, 100)).isEqualTo("Người chỉ đường");
-            assertThat(EventService.rankName(ranks, 299)).isEqualTo("Người chỉ đường");
-            assertThat(EventService.rankName(ranks, 300)).isEqualTo("Senpai tin cậy");
+            // The ranks are a code constant since K2 (feature/user/Ranks)
+            assertThat(EventService.rankName(0)).isEqualTo("Người mới");
+            assertThat(EventService.rankName(99)).isEqualTo("Người mới");
+            assertThat(EventService.rankName(100)).isEqualTo("Người chỉ đường");
+            assertThat(EventService.rankName(299)).isEqualTo("Người chỉ đường");
+            assertThat(EventService.rankName(300)).isEqualTo("Senpai tin cậy");
+            assertThat(EventService.rankName(-1)).as("below the lowest rank: none, as with the table").isNull();
         }
 
         @Test

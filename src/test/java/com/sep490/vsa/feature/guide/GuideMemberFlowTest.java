@@ -112,9 +112,9 @@ class GuideMemberFlowTest {
         assertThatThrownBy(() -> memberService.markDone(guide, principal(session("USER", "LOCKED")), true))
                 .isInstanceOfSatisfying(ApiException.class,
                         e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM saved_guides WHERE guide_id = ?", Integer.class, guide))
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE guide_id = ? AND kind = 'SAVE'", Integer.class, guide))
                 .isZero();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_guide_progress WHERE item_id = ?", Integer.class,
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE guide_id = ? AND kind = 'DONE'", Integer.class,
                 guide)).isZero();
     }
 
@@ -130,7 +130,7 @@ class GuideMemberFlowTest {
                     .andExpect(jsonPath("$.message").value("Đã lưu cẩm nang."))
                     .andExpect(jsonPath("$.data.saved").value(true));
         }
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM saved_guides WHERE user_id = ? AND guide_id = ?",
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE user_id = ? AND guide_id = ? AND kind = 'SAVE'",
                 Integer.class, principal(member).id(), guide)).isEqualTo(1);
         mvc.perform(get("/api/guides/" + guide + "/viewer").session(member))
                 .andExpect(jsonPath("$.data.signedIn").value(true))
@@ -144,9 +144,9 @@ class GuideMemberFlowTest {
         assertThat(item.get("id").asLong()).isEqualTo(guide);
         assertThat(item.get("title").asText()).isEqualTo("Saved guide");
         assertThat(item.get("stageName").asText())
-                .isEqualTo(jdbc.queryForObject("SELECT title FROM guide_stages WHERE code = 'PRE'", String.class));
+                .isEqualTo(jdbc.queryForObject("SELECT name FROM catalog_items WHERE scope = 'GUIDE_STAGE' AND code = 'PRE'", String.class));
         assertThat(item.get("topicName").asText())
-                .isEqualTo(jdbc.queryForObject("SELECT title FROM guide_topics WHERE code = 'LIVING'", String.class));
+                .isEqualTo(jdbc.queryForObject("SELECT name FROM catalog_items WHERE scope = 'GUIDE_TOPIC' AND code = 'LIVING'", String.class));
         String excerpt = item.get("summary").asText();
         assertThat(excerpt).startsWith("Dòng một Dòng hai xxx").endsWith("…").hasSize(160);
         assertThat(item.get("savedAt").isNull()).isFalse();
@@ -192,7 +192,7 @@ class GuideMemberFlowTest {
                 .andExpect(jsonPath("$.data.counts.total").value(0));
         assertThat(savedCount(member)).isZero();
         // The rows were kept: published again, the guide is back on "Đã lưu"
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM saved_guides WHERE user_id = ?", Integer.class,
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE user_id = ? AND kind = 'SAVE' AND guide_id IS NOT NULL", Integer.class,
                 principal(member).id())).isEqualTo(2);
         jdbc.update("UPDATE guide_items SET published = TRUE WHERE id = ?", draft);
         mvc.perform(get("/api/me/saved").session(member))
@@ -214,7 +214,7 @@ class GuideMemberFlowTest {
                     .andExpect(jsonPath("$.data.tasksTotal").value(0))
                     .andExpect(jsonPath("$.data.nextTask").value(nullValue()));
         }
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_guide_progress WHERE user_id = ? AND item_id = ?",
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE user_id = ? AND guide_id = ? AND kind = 'DONE'",
                 Integer.class, userId, guide)).isEqualTo(1);
         mvc.perform(get("/api/guides/" + guide + "/viewer").session(member))
                 .andExpect(jsonPath("$.data.progress.done").value(true));
@@ -228,7 +228,7 @@ class GuideMemberFlowTest {
                     .andExpect(jsonPath("$.data.done").value(false))
                     .andExpect(jsonPath("$.data.percent").value(0));
         }
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_guide_progress WHERE user_id = ? AND item_id = ?",
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE user_id = ? AND guide_id = ? AND kind = 'DONE'",
                 Integer.class, userId, guide)).isZero();
     }
 
@@ -245,7 +245,7 @@ class GuideMemberFlowTest {
             mvc.perform(csrf(call).session(member)).andExpect(status().isBadRequest()).andExpect(jsonPath("$.message")
                     .value("Cẩm nang này có danh sách chuẩn bị. Hãy đánh dấu từng việc trong tab “Hướng dẫn chuẩn bị”."));
         }
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_guide_progress WHERE item_id = ?", Integer.class, id))
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE guide_id = ? AND kind = 'DONE'", Integer.class, id))
                 .isZero();
 
         // Guests see the real checklist with nothing ticked

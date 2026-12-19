@@ -51,6 +51,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -701,20 +702,20 @@ class NotifyServiceTest {
         }
 
         @Test
-        @DisplayName("UTC-136 Chưa có dòng chat_notify_settings: cả hai đều bật")
+        @DisplayName("UTC-136 Không có tài khoản: cả hai đều bật")
         void utc136_repoSettings_noRowMeansBothOn() {
             assertThat(real.settings(MEMBER_ID)).isEqualTo(new Settings(true, true));
-            verify(jdbc).query(contains("FROM chat_notify_settings WHERE user_id = ?"), any(RowMapper.class),
-                    eq(MEMBER_ID));
+            verify(jdbc).query(contains("FROM users WHERE id = ?"), any(RowMapper.class), eq(MEMBER_ID));
         }
 
         @Test
-        @DisplayName("UTC-137 Có dòng: đọc đúng hai cột email_enabled, push_enabled")
+        @DisplayName("UTC-137 Có tài khoản: đọc đúng hai cột chat_email_enabled, chat_push_enabled")
         void utc137_repoSettings_rowIsMapped() throws Exception {
             real.settings(MEMBER_ID);
             @SuppressWarnings("unchecked")
             ArgumentCaptor<RowMapper<Settings>> mapper = ArgumentCaptor.forClass(RowMapper.class);
-            verify(jdbc).query(anyString(), mapper.capture(), eq(MEMBER_ID));
+            verify(jdbc).query(contains("SELECT chat_email_enabled, chat_push_enabled FROM users"), mapper.capture(),
+                    eq(MEMBER_ID));
             ResultSet rs = mock(ResultSet.class);
             when(rs.getBoolean(1)).thenReturn(false);
             when(rs.getBoolean(2)).thenReturn(true);
@@ -745,20 +746,20 @@ class NotifyServiceTest {
             real.saveSettings(MEMBER_ID, false, null, NOW);
 
             ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
-            verify(jdbc).update(sql.capture(), eq(MEMBER_ID), eq(false), isNull(), eq(Timestamp.from(NOW)),
-                    eq(false), isNull());
-            assertThat(sql.getValue()).contains("VALUES (?, COALESCE(?, TRUE), COALESCE(?, TRUE), ?)")
-                    .contains("email_enabled = COALESCE(?, email_enabled)")
-                    .contains("push_enabled = COALESCE(?, push_enabled)");
+            verify(jdbc).update(sql.capture(), eq(false), isNull(), eq(Timestamp.from(NOW)), eq(MEMBER_ID));
+            assertThat(sql.getValue()).contains("UPDATE users SET")
+                    .contains("chat_email_enabled = COALESCE(?, chat_email_enabled)")
+                    .contains("chat_push_enabled = COALESCE(?, chat_push_enabled)")
+                    .contains("WHERE id = ?");
         }
 
         @Test
-        @DisplayName("UTC-141 Khóa dòng cài đặt: tạo dòng mặc định nếu chưa có")
+        @DisplayName("UTC-141 Khóa dòng tài khoản giữ cài đặt, không ghi gì")
         void utc141_repoLockSettings_createsDefaultRow() {
             real.lockSettings(MEMBER_ID);
 
-            verify(jdbc).update(contains("INSERT INTO chat_notify_settings (user_id) VALUES (?)"), eq(MEMBER_ID));
-            verify(jdbc).update(contains("ON DUPLICATE KEY UPDATE user_id = user_id"), eq(MEMBER_ID));
+            verify(jdbc).queryForList(eq("SELECT id FROM users WHERE id = ? FOR UPDATE"), eq(Long.class), eq(MEMBER_ID));
+            verifyNoMoreInteractions(jdbc);
         }
     }
 

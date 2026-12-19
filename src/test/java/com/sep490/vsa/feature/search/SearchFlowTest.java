@@ -312,8 +312,9 @@ class SearchFlowTest {
 
     private long faq(String question, boolean published) {
         jdbc.update("""
-                INSERT INTO faq_entries (question, answer, topic_code, published, created_by, updated_by)
-                VALUES (?, 'Trả lời thử tìm kiếm.', (SELECT MIN(code) FROM faq_topics), ?, ?, ?)""",
+                INSERT INTO faq_entries (question, answer, topic_id, published, created_by, updated_by)
+                VALUES (?, 'Trả lời thử tìm kiếm.',
+                        (SELECT id FROM catalog_items WHERE scope = 'FAQ_TOPIC' ORDER BY code LIMIT 1), ?, ?, ?)""",
                 question, published, author, author);
         long id = jdbc.queryForObject("SELECT MAX(id) FROM faq_entries WHERE question = ?", Long.class, question);
         faqs.add(id);

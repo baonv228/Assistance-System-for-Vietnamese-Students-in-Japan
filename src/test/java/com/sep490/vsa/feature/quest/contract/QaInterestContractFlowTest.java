@@ -42,8 +42,8 @@ class QaInterestContractFlowTest extends QaContractSupport {
     void putBackMapping() {
         settings.getInterest().setBlogTopics(blogMapping);
         for (long id : blogTopics) {
-            jdbc.update("DELETE FROM user_interest_topics WHERE topic_id = ?", id);
-            jdbc.update("DELETE FROM blog_topics WHERE id = ?", id);
+            jdbc.update("DELETE FROM interactions WHERE topic_id = ? AND kind = 'INTEREST'", id);
+            jdbc.update("DELETE FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND id = ?", id);
         }
         blogTopics.clear();
     }
@@ -51,11 +51,11 @@ class QaInterestContractFlowTest extends QaContractSupport {
     /** A blog topic the Member chose, mapped to these groups; its name. */
     private String chosenTopic(long userId, String... groups) {
         String name = "QA quan tâm " + UUID.randomUUID().toString().substring(0, 8);
-        jdbc.update("INSERT INTO blog_topics (name, is_other, sort_order, is_active) VALUES (?, FALSE, 60, TRUE)", name);
-        long id = jdbc.queryForObject("SELECT id FROM blog_topics WHERE name = ?", Long.class, name);
+        jdbc.update("INSERT INTO catalog_items (scope, name, is_other, sort_order, is_active) VALUES ('BLOG_TOPIC', ?, FALSE, 60, TRUE)", name);
+        long id = jdbc.queryForObject("SELECT id FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND name = ?", Long.class, name);
         blogTopics.add(id);
         settings.getInterest().getBlogTopics().put(name, List.of(groups));
-        jdbc.update("INSERT INTO user_interest_topics (user_id, topic_id) VALUES (?, ?)", userId, id);
+        jdbc.update("INSERT INTO interactions (user_id, topic_id, kind) VALUES (?, ?, 'INTEREST')", userId, id);
         return name;
     }
 

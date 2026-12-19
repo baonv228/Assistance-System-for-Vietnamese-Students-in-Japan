@@ -350,9 +350,16 @@ Common objects:
 ```jsonc
 { "minutes": 300, "crossesMidnight": false,
   "blocking": [ { "code": "OVERLAP", "message": "Ca này trùng giờ với ca ở …", "shiftId": 640 } ],
-  "before": WindowSummary|null, "after": WindowSummary|null,     // engine.worst over the affected range
-  "warnings": [ … ],                                             // after, over the affected range, sorted
-  "needsConfirmation": true,
+  // QA report 16/12/2026 (BUG-W002 / BUG-W003), WorkRuleEngine.compare: after = the worst TERM_WEEK window holding a
+  // term date of the shift or VACATION_DAY date of the shift, with it; before = that same window/date without it (an
+  // edit: without its old version too), read under the allocation of after. Before that fix both were engine.worst
+  // over [first, last + 6] chosen apart, so another date's warning (27/12) became the result of a shift on 25/12.
+  "before": WindowSummary|null, "after": WindowSummary|null,
+  "addedMinutes": 479,                                           // after − before = the shift's minutes there; null without a summary
+  "allocation": "SPLIT",                                         // or "START_DAY" (night shift counted on its start date); null without a summary
+  "warnings": [ … ],                                             // after, the windows/dates/shift the proposed shift counts in, sorted
+  "otherWarnings": [ … ],                                        // after, the rest of the affected range: warnings the shift does not change
+  "needsConfirmation": true,                                     // unchanged: before (with the old version) vs after over the whole range
   "maxAdditionalMinutes": 240, "maxAdditionalDate": "2026-12-20", // capacity of the start date WITHOUT the proposed
                                                                   // shift (and without shiftId's old version); null = no limit applies
   "disclaimer": "…" }
@@ -376,7 +383,9 @@ Common objects:
               "shifts": [Shift…] } ],                   // 7 dates Mon–Sun of `date`'s week; a shift is listed on its start date
   "weekTotals": { "actualMinutes": 0, "plannedMinutes": 0, "forecastMinutes": 0 },
   "monthTotals": { "month": "2026-12", "actualMinutes": 0, "plannedMinutes": 0, "forecastMinutes": 0 },
-  "byPlace": [ { "workPlaceId": 12, "name": "…", "colorIndex": 2, "actualMinutes": 0, "plannedMinutes": 0 } ], // the week
+  "byPlace": [ { "workPlaceId": 12, "name": "…", "colorIndex": 2, "actualMinutes": 0, "plannedMinutes": 0 } ], // the week:
+                                                        // SPLIT minutes on its dates of every shift overlapping it (a night shift from the
+                                                        // Sunday before counts its Monday part, BUG-W001), so the sum equals weekTotals
   "pending": [Shift…], "pendingCount": 3,               // oldest first, at most 20 listed
   "warnings": [ … ],                                    // evaluate(min(weekStart, today), max(weekStart + 12, today + 41))
   "rules": [Rule…], "warnMinutes": 1440, "disclaimer": "…" }

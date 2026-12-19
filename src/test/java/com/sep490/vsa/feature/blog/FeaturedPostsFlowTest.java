@@ -17,8 +17,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 
 import java.sql.PreparedStatement;
 import java.sql.Statement;
@@ -37,7 +35,8 @@ import static org.mockito.Mockito.when;
 /**
  * "Bài nổi bật" on the Blog and the member Home, against MySQL ({@code asvsj_test}, like CommentEditFlowTest): only
  * comments by others count toward the score, and the Admin settings featured_top_n and featured_min_score decide
- * how many posts are featured and from which score. The settings are put back afterwards.
+ * how many posts are featured and from which score. "Bài nổi bật" is computed when read (FeaturedPostService): likes,
+ * comments and settings show at the next read, with no snapshot to refresh. The settings are put back afterwards.
  */
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:mysql://localhost:3306/asvsj_test?createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=utf8&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true",
@@ -59,11 +58,9 @@ class FeaturedPostsFlowTest {
     @Autowired
     private BlogFeedService feed;
     @Autowired
-    private FeaturedSnapshotService snapshots;
+    private FeaturedPostService featuredPosts;
     @Autowired
     private HomeService home;
-    @Autowired
-    private PlatformTransactionManager txManager;
     @MockBean
     private ImageModerator moderator;
 
@@ -89,7 +86,6 @@ class FeaturedPostsFlowTest {
         for (long id : users) {
             jdbc.update("DELETE FROM users WHERE id = ?", id);
         }
-        refresh();
     }
 
     @Test
@@ -125,56 +121,75 @@ class FeaturedPostsFlowTest {
         long third = blog(user(), HUGE - 2);
         long viewer = user();
 
-        refresh();
+        // Computed when read: the new posts are featured at once, no hourly run to wait for
         assertThat(featuredIds()).containsExactly(first, second, third);
         assertThat(home.member(viewer).featured().id()).isEqualTo(first);
 
-        // featured_top_n = 1: the Blog shows one post at once, and the next snapshot keeps one
+        // featured_top_n = 1: the Blog shows one post at the next read
         setSetting(SystemSettings.FEATURED_TOP_N, "1");
         assertThat(featuredIds()).containsExactly(first);
-        refresh();
-        assertThat(repository.latestFeatured(FeaturedSnapshotService.WEEK, 0)).containsExactly(first);
-        // Outside 1–3 (the snapshot keeps ranks 1 to 3) or not a number
+        assertThat(weekIds()).containsExactly(first);
+        // Outside 1–3 or not a number
         setSetting(SystemSettings.FEATURED_TOP_N, "7");
-        refresh();
         assertThat(featuredIds()).containsExactly(first, second, third);
         setSetting(SystemSettings.FEATURED_TOP_N, "0");
-        assertThat(snapshots.topN()).isEqualTo(1);
+        assertThat(featuredPosts.topN()).isEqualTo(1);
         setSetting(SystemSettings.FEATURED_TOP_N, "ba");
-        assertThat(snapshots.topN()).isEqualTo(3);
+        assertThat(featuredPosts.topN()).isEqualTo(3);
 
-        // featured_min_score raised above the second and third post: hidden at once on the Blog, and gone from the
-        // next snapshot
+        // featured_min_score raised above the second and third post: gone at the next read
         setSetting(SystemSettings.FEATURED_MIN_SCORE, String.valueOf(HUGE));
         assertThat(featuredIds()).containsExactly(first);
-        refresh();
-        assertThat(repository.latestFeatured(FeaturedSnapshotService.WEEK, 0)).containsExactly(first);
+        assertThat(weekIds()).containsExactly(first);
         assertThat(home.member(viewer).featured().id()).isEqualTo(first);
+        // ... and lowered again: back at the next read too (a snapshot made them wait an hour)
+        setSetting(SystemSettings.FEATURED_MIN_SCORE, "10");
+        assertThat(featuredIds()).containsExactly(first, second, third);
 
         // Above every post: nothing is featured, on the Blog or on Home
         setSetting(SystemSettings.FEATURED_MIN_SCORE, String.valueOf(Integer.MAX_VALUE));
-        refresh();
         assertThat(feed.featured().posts()).isEmpty();
         assertThat(home.member(viewer).featured()).isNull();
         setSetting(SystemSettings.FEATURED_MIN_SCORE, "-5");
-        assertThat(snapshots.minScore()).isZero();
+        assertThat(featuredPosts.minScore()).isZero();
+    }
+
+    @Test
+    void aNewLikeOrCommentMovesTheRankingAtTheNextRead() {
+        long first = blog(user(), HUGE);
+        long second = blog(user(), HUGE - 1);
+        long third = blog(user(), HUGE - 2);
+        long viewer = user();
+        assertThat(featuredIds()).containsExactly(first, second, third);
+
+        // Likes added (as the like counter does): the third post leads on the Blog and on Home at once
+        jdbc.update("UPDATE blogs SET like_count = ? WHERE id = ?", HUGE + 5, third);
+        assertThat(featuredIds()).containsExactly(third, first, second);
+        assertThat(home.member(viewer).featured().id()).isEqualTo(third);
+
+        // A comment by someone else is worth 2: the second post passes the first
+        jdbc.update("UPDATE blogs SET like_count = ? WHERE id = ?", HUGE - 1, first);
+        comment(second, viewer, "PUBLISHED");
+        assertThat(featuredIds()).containsExactly(third, second, first);
     }
 
     // ---------------------------------------------------------------- helpers
 
     private List<Long> featuredIds() {
         var featured = feed.featured();
-        assertThat(featured.period()).isEqualTo(FeaturedSnapshotService.WEEK);
+        assertThat(featured.period()).isEqualTo(FeaturedPostService.WEEK);
         return featured.posts().stream().map(BlogCard::id).toList();
+    }
+
+    /** The week's ranking straight from FeaturedPostService (the Blog reads it the same way). */
+    private List<Long> weekIds() {
+        return featuredPosts.featured(Instant.now().minus(Duration.ofDays(FeaturedPostService.WEEK_DAYS))).stream()
+                .map(Candidate::blogId).toList();
     }
 
     private Optional<Integer> score(long blog, Instant since) {
         return repository.featuredCandidates(since, 0).stream().filter(c -> c.blogId() == blog)
                 .map(Candidate::score).findFirst();
-    }
-
-    private void refresh() {
-        new TransactionTemplate(txManager).executeWithoutResult(tx -> snapshots.refresh());
     }
 
     private String setting(String key) {

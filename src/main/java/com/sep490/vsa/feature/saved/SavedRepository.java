@@ -16,8 +16,9 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Read-only SQL over {@code saved_places}, {@code saved_blogs}, {@code saved_guides} and {@code saved_phrases}. Saving
- * and unsaving are done by the features that own the items (POST/DELETE /api/blogs|questions|guides|phrases/{id}/save,
+ * Read-only SQL over the SAVE rows of {@code interactions} (V42: one per member and saved place, post or question,
+ * guide or phrase; {@code created_at} = when it was saved). Saving and unsaving are done by the features that own the
+ * items (POST/DELETE /api/blogs|questions|guides|phrases/{id}/save,
  * /api/map/places/{id}/save). Phrases are listed while not deleted.
  * <p>
  * Only items others can still see are listed: ACTIVE places (a merged place shows the place it was merged into),
@@ -29,29 +30,29 @@ import java.util.Optional;
 public class SavedRepository {
 
     private static final String SHOWN_PLACES = """
-            FROM saved_places sp
+            FROM interactions sp
             JOIN places p ON p.id = sp.place_id
             JOIN places shown ON shown.id = CASE WHEN p.status = 'MERGED' THEN p.merged_into_id ELSE p.id END
-            WHERE sp.user_id = ? AND shown.status = 'ACTIVE'""";
+            WHERE sp.user_id = ? AND sp.kind = 'SAVE' AND shown.status = 'ACTIVE'""";
 
     /** Saved posts and questions that are shown: published, by an active account. */
     private static final String SHOWN_BLOG = "b.status = 'PUBLISHED' AND " + ActiveAuthors.of("b");
 
     private static final String SHOWN_BLOGS = """
-            FROM saved_blogs sb JOIN blogs b ON b.id = sb.blog_id
-            WHERE sb.user_id = ? AND %s""".formatted(SHOWN_BLOG);
+            FROM interactions sb JOIN blogs b ON b.id = sb.blog_id
+            WHERE sb.user_id = ? AND sb.kind = 'SAVE' AND %s""".formatted(SHOWN_BLOG);
 
     /** Saved guides that are shown: published and not deleted (the rule of the guide page). */
     private static final String SHOWN_GUIDE = "g.published = TRUE AND g.deleted_at IS NULL";
 
     private static final String SHOWN_GUIDES = """
-            FROM saved_guides sg JOIN guide_items g ON g.id = sg.guide_id
-            WHERE sg.user_id = ? AND %s""".formatted(SHOWN_GUIDE);
+            FROM interactions sg JOIN guide_items g ON g.id = sg.guide_id
+            WHERE sg.user_id = ? AND sg.kind = 'SAVE' AND %s""".formatted(SHOWN_GUIDE);
 
     /** Saved entries of "Nhật ngữ" that are shown: not deleted by the Academic Manager. */
     private static final String SHOWN_PHRASES = """
-            FROM saved_phrases sv JOIN phrases ph ON ph.id = sv.phrase_id
-            WHERE sv.user_id = ? AND ph.deleted_at IS NULL""";
+            FROM interactions sv JOIN phrases ph ON ph.id = sv.phrase_id
+            WHERE sv.user_id = ? AND sv.kind = 'SAVE' AND ph.deleted_at IS NULL""";
 
     /** A saved guide's summary is cut to this many characters (whitespace collapsed), with "…" when cut. */
     static final int SUMMARY_MAX = 160;
@@ -74,12 +75,12 @@ public class SavedRepository {
     public List<SavedPlace> places(long userId) {
         return jdbc.query("""
                 SELECT shown.id, shown.name_vi, c.id, c.name_vi, c.icon, shown.address, shown.is_closed,
-                       MAX(sp.saved_at) AS saved_at
-                FROM saved_places sp
+                       MAX(sp.created_at) AS saved_at
+                FROM interactions sp
                 JOIN places p ON p.id = sp.place_id
                 JOIN places shown ON shown.id = CASE WHEN p.status = 'MERGED' THEN p.merged_into_id ELSE p.id END
                 JOIN place_categories c ON c.id = shown.category_id
-                WHERE sp.user_id = ? AND shown.status = 'ACTIVE'
+                WHERE sp.user_id = ? AND sp.kind = 'SAVE' AND shown.status = 'ACTIVE'
                 GROUP BY shown.id, shown.name_vi, c.id, c.name_vi, c.icon, shown.address, shown.is_closed
                 ORDER BY saved_at DESC, shown.id DESC""",
                 (rs, i) -> new SavedPlace(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4),
@@ -95,8 +96,8 @@ public class SavedRepository {
         return jdbc.query("""
                 SELECT b.id, b.blog_type, b.title, u.id, u.display_name, u.avatar_url, b.like_count, b.comment_count,
                        %s AS solved, b.created_at, sb.created_at AS saved_at
-                FROM saved_blogs sb JOIN blogs b ON b.id = sb.blog_id JOIN users u ON u.id = b.author_id
-                WHERE sb.user_id = ? AND %s AND b.blog_type = ?
+                FROM interactions sb JOIN blogs b ON b.id = sb.blog_id JOIN users u ON u.id = b.author_id
+                WHERE sb.user_id = ? AND sb.kind = 'SAVE' AND %s AND b.blog_type = ?
                 ORDER BY sb.created_at DESC, b.id DESC""".formatted(QaRepository.SOLVED_SQL, SHOWN_BLOG),
                 (rs, i) -> new SavedBlog(rs.getLong(1), rs.getString(2), rs.getString(3),
                         new SavedAuthor(rs.getLong(4), rs.getString(5), rs.getString(6)), List.of(),
@@ -111,12 +112,12 @@ public class SavedRepository {
      */
     public List<SavedGuide> guides(long userId) {
         return jdbc.query("""
-                SELECT g.id, g.title, g.summary, s.title, COALESCE(t.title, s.title), sg.created_at
-                FROM saved_guides sg
+                SELECT g.id, g.title, g.summary, s.name, COALESCE(t.name, s.name), sg.created_at
+                FROM interactions sg
                 JOIN guide_items g ON g.id = sg.guide_id
-                LEFT JOIN guide_stages s ON s.code = g.stage_code
-                LEFT JOIN guide_topics t ON t.code = g.topic_code
-                WHERE sg.user_id = ? AND %s
+                LEFT JOIN catalog_items s ON s.scope = 'GUIDE_STAGE' AND s.code = g.stage_code
+                LEFT JOIN catalog_items t ON t.id = g.topic_id AND t.scope = 'GUIDE_TOPIC'
+                WHERE sg.user_id = ? AND sg.kind = 'SAVE' AND %s
                 ORDER BY sg.created_at DESC, g.id DESC""".formatted(SHOWN_GUIDE),
                 (rs, i) -> new SavedGuide(rs.getLong(1), rs.getString(2), excerpt(rs.getString(3)), rs.getString(4),
                         rs.getString(5), instant(rs.getTimestamp(6))),
@@ -127,10 +128,10 @@ public class SavedRepository {
     public List<SavedPhrase> phrases(long userId) {
         return jdbc.query("""
                 SELECT ph.id, ph.kind, ph.japanese, ph.romaji, ph.meaning_vi, c.name_vi, c.icon, sv.created_at
-                FROM saved_phrases sv
+                FROM interactions sv
                 JOIN phrases ph ON ph.id = sv.phrase_id
                 JOIN place_categories c ON c.id = ph.category_id
-                WHERE sv.user_id = ? AND ph.deleted_at IS NULL
+                WHERE sv.user_id = ? AND sv.kind = 'SAVE' AND ph.deleted_at IS NULL
                 ORDER BY sv.created_at DESC, ph.id DESC""",
                 (rs, i) -> new SavedPhrase(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4),
                         rs.getString(5), rs.getString(6), rs.getString(7), instant(rs.getTimestamp(8))),

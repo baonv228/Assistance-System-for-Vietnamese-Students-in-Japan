@@ -8,7 +8,7 @@
 //                ?view=saved ("Đã lưu": entries saved with "Lưu", newest saved first; also listed on /saved)
 //   &status=learning|learned|new filters a set by the Member's marks ("Chưa thuộc", "Đã thuộc", "Chưa luyện").
 // The old "Yêu thích" was removed (user decision; old ?view=favorites links open the start page); "Lưu" came back later
-// as its own list (saved_phrases, V22), like saving a post, question or guide.
+// as its own list (V22; SAVE rows of `interactions` since V42), like saving a post, question or guide.
 //
 // Where each part of the screen is drawn (everything goes into <div id="content"> of phrases.html, except the dialogs):
 //   START PAGE  renderStart()

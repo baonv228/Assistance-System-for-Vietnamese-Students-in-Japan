@@ -5,7 +5,6 @@ import com.sep490.vsa.feature.blog.BlogDetailDtos.Author;
 import com.sep490.vsa.feature.blog.BlogDetailDtos.CommentNode;
 import com.sep490.vsa.feature.blog.BlogDetailRepository.BlogRow;
 import com.sep490.vsa.feature.blog.BlogDetailRepository.CommentRow;
-import com.sep490.vsa.feature.blog.BlogDetailRepository.RankRow;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
@@ -154,11 +153,11 @@ class BlogDetailRulesTest {
 
     @Test
     void rankFromPoints() {
-        List<RankRow> ranks = List.of(new RankRow("Senpai tin cậy", 300), new RankRow("Người chỉ đường", 100),
-                new RankRow("Người mới", 0));
-        assertThat(BlogDetailService.rankName(ranks, 0)).isEqualTo("Người mới");
-        assertThat(BlogDetailService.rankName(ranks, 100)).isEqualTo("Người chỉ đường");
-        assertThat(BlogDetailService.rankName(ranks, 999)).isEqualTo("Senpai tin cậy");
+        // The ranks are a code constant since K2 (feature/user/Ranks)
+        assertThat(BlogDetailService.rankName(0)).isEqualTo("Người mới");
+        assertThat(BlogDetailService.rankName(100)).isEqualTo("Người chỉ đường");
+        assertThat(BlogDetailService.rankName(999)).isEqualTo("Senpai tin cậy");
+        assertThat(BlogDetailService.rankName(-1)).as("below the lowest rank").isEqualTo("Người mới");
     }
 
     @Test

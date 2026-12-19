@@ -96,8 +96,6 @@ class HiddenAuthorFlowTest {
     @Autowired
     private QaRepository questions;
     @Autowired
-    private FeaturedSnapshotService snapshots;
-    @Autowired
     private PlatformTransactionManager txManager;
     @Autowired
     private AdminUserService adminUsers;
@@ -154,7 +152,6 @@ class HiddenAuthorFlowTest {
             jdbc.update("DELETE FROM users WHERE id = ?", id);
         }
         jdbc.update("DELETE FROM areas WHERE id = ?", area);
-        refreshFeatured();
     }
 
     // ---------------------------------------------------------------- the tests
@@ -214,23 +211,27 @@ class HiddenAuthorFlowTest {
     }
 
     @Test
-    void featuredPostsLeaveOutALockedAuthorEvenBeforeTheNextSnapshot() throws Exception {
+    void featuredPostsLeaveOutALockedAuthorAtOnce() throws Exception {
         World w = world();
         assertThat(featuredOnBlog()).contains(w.postX());
+        assertThat(featuredOnHome()).isEqualTo(w.postX());
 
-        // Locked behind the app's back (no snapshot refresh): the Blog's read-back still leaves the post out
+        // Locked behind the app's back (plain SQL): "Bài nổi bật" is computed when read, so the Blog and the member
+        // Home leave the post out at the next read, and take it back once the account is active again
         jdbc.update("UPDATE users SET status = 'LOCKED' WHERE id = ?", w.x());
-        assertThat(feed.latestFeatured(FeaturedSnapshotService.WEEK, 0)).contains(w.postX());
         assertThat(featuredOnBlog()).doesNotContain(w.postX());
+        assertThat(featuredOnHome()).isNotEqualTo(Long.valueOf(w.postX()));
         jdbc.update("UPDATE users SET status = 'ACTIVE' WHERE id = ?", w.x());
         assertThat(featuredOnBlog()).contains(w.postX());
+        assertThat(featuredOnHome()).isEqualTo(w.postX());
 
-        // Through the Admin API the snapshot itself is recomputed after the change, both ways
+        // The same through the Admin API, both ways
         setStatus(w.x(), "LOCKED");
-        assertThat(feed.latestFeatured(FeaturedSnapshotService.WEEK, 0)).doesNotContain(w.postX());
+        assertThat(featuredOnBlog()).doesNotContain(w.postX());
+        assertThat(featuredOnHome()).isNotEqualTo(Long.valueOf(w.postX()));
         setStatus(w.x(), "ACTIVE");
-        assertThat(feed.latestFeatured(FeaturedSnapshotService.WEEK, 0)).contains(w.postX());
         assertThat(featuredOnBlog()).contains(w.postX());
+        assertThat(featuredOnHome()).isEqualTo(w.postX());
     }
 
     @Test
@@ -419,7 +420,7 @@ class HiddenAuthorFlowTest {
         assertThat((Integer) JsonPath.read(saved, "$.data.counts.total")).isEqualTo(2);
         assertThat(savedCount()).isEqualTo(2);
         // The saves themselves are kept (they come back on unlock)
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM saved_blogs WHERE user_id = ?", Long.class, viewer))
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE user_id = ? AND kind = 'SAVE' AND blog_id IS NOT NULL", Long.class, viewer))
                 .isEqualTo(4);
 
         String home = body("/api/me/home", session(reader, "USER"));
@@ -454,7 +455,7 @@ class HiddenAuthorFlowTest {
         Instant now = Instant.now();
         long postX = blog(x, "POST", "Bài X " + word, now.minus(Duration.ofHours(2)), HUGE);
         topic(postX, SCAM);
-        jdbc.update("INSERT INTO blog_place_links (blog_id, place_id) VALUES (?, ?)", postX, place);
+        jdbc.update("INSERT INTO content_links (blog_id, place_id) VALUES (?, ?)", postX, place);
         long questionX = blog(x, "QA", "Câu hỏi X " + word, now.minus(Duration.ofMinutes(110)), 0);
         topic(questionX, VISA);
 
@@ -480,7 +481,6 @@ class HiddenAuthorFlowTest {
         perform(withCsrf(post("/api/blogs/" + postO + "/save"), viewer, "USER")).andExpect(status().isOk());
         perform(withCsrf(post("/api/questions/" + questionX + "/save"), viewer, "USER")).andExpect(status().isOk());
         perform(withCsrf(post("/api/questions/" + questionO + "/save"), viewer, "USER")).andExpect(status().isOk());
-        refreshFeatured();
         return new World(x, postX, questionX, postO, cX1, cX2, rV, cV, questionO, aX, aV, questionO2, aX2);
     }
 
@@ -513,7 +513,7 @@ class HiddenAuthorFlowTest {
     }
 
     private void topic(long blogId, String name) {
-        jdbc.update("INSERT INTO blog_topic_links (blog_id, topic_id) SELECT ?, id FROM blog_topics WHERE name = ?",
+        jdbc.update("INSERT INTO content_links (blog_id, topic_id) SELECT ?, id FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND name = ?",
                 blogId, name);
     }
 
@@ -534,10 +534,6 @@ class HiddenAuthorFlowTest {
         return key.getKey().longValue();
     }
 
-    private void refreshFeatured() {
-        new TransactionTemplate(txManager).executeWithoutResult(tx -> snapshots.refresh());
-    }
-
     // ---------------------------------------------------------------- requests
 
     /** Locks or unlocks through the Admin API, as the Admin page does. */
@@ -553,6 +549,12 @@ class HiddenAuthorFlowTest {
 
     private List<Long> featuredOnBlog() throws Exception {
         return ids(body("/api/blogs/overview", null), "$.data.featured.posts[*].id");
+    }
+
+    /** The id of the member Home's featured post (of the reader), null when there is none. */
+    private Long featuredOnHome() throws Exception {
+        Map<String, Object> featured = JsonPath.read(body("/api/me/home", session(reader, "USER")), "$.data.featured");
+        return featured == null ? null : ((Number) featured.get("id")).longValue();
     }
 
     private int savedCount() throws Exception {

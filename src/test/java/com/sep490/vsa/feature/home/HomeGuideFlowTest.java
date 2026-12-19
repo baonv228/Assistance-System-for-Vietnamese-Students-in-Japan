@@ -247,7 +247,7 @@ class HomeGuideFlowTest {
         markDone(me, draft, Instant.parse("2026-03-01T00:00:00Z"));
         markDone(me, deleted, Instant.parse("2026-03-01T00:00:00Z"));
         tick(me, g2, taskB);
-        jdbc.update("UPDATE guide_preparation_progress SET completed_at = ? WHERE user_id = ?",
+        jdbc.update("UPDATE interactions SET created_at = ? WHERE user_id = ? AND kind = 'DONE' AND guide_task_id IS NOT NULL",
                 Timestamp.from(Instant.parse("2026-03-01T00:00:00Z")), me);
         data = myGuides(me);
         assertThat(ids(data.get("inProgress"))).isEmpty();
@@ -316,9 +316,9 @@ class HomeGuideFlowTest {
     /** "Đánh dấu đã xong" (written by the guide page's API, which is not part of this test). */
     private void markDone(long userId, long guideId, Instant at) {
         if (at == null) {
-            jdbc.update("INSERT INTO user_guide_progress(user_id, item_id) VALUES (?, ?)", userId, guideId);
+            jdbc.update("INSERT INTO interactions(user_id, guide_id, kind) VALUES (?, ?, 'DONE')", userId, guideId);
         } else {
-            jdbc.update("INSERT INTO user_guide_progress(user_id, item_id, done_at) VALUES (?, ?, ?)", userId, guideId,
+            jdbc.update("INSERT INTO interactions(user_id, guide_id, kind, created_at) VALUES (?, ?, 'DONE', ?)", userId, guideId,
                     Timestamp.from(at));
         }
     }

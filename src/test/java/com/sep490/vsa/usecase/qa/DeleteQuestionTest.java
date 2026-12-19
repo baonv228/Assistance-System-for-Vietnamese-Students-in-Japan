@@ -44,11 +44,11 @@ class DeleteQuestionTest extends QuestionTestSupport {
         assertThat(blogExists(id)).isFalse();
         assertThat(commentExists(answer)).isFalse();
         assertThat(commentExists(reply)).isFalse();
-        for (String table : new String[]{"blog_likes", "saved_blogs", "blog_topic_links", "blog_place_links"}) {
+        for (String table : new String[]{"interactions", "content_links"}) {
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM " + table + " WHERE blog_id = ?", Integer.class, id))
                     .as(table).isZero();
         }
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM comment_likes WHERE comment_id = ?", Integer.class, answer))
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE comment_id = ? AND kind = 'LIKE'", Integer.class, answer))
                 .isZero();
         // The place itself stays on the map (Delete Post postcondition)
         assertThat(jdbc.queryForObject("SELECT status FROM places WHERE id = ?", String.class, place)).isEqualTo("ACTIVE");
@@ -111,7 +111,7 @@ class DeleteQuestionTest extends QuestionTestSupport {
                 question("Có ảnh " + t, "", topics("Khác"), List.of()), photo(), photo())
                 .andExpect(status().isOk())).at("/data/id").asLong();
         awaitStatus(id, "PUBLISHED");
-        List<Long> media = jdbc.queryForList("SELECT media_id FROM blog_media WHERE blog_id = ?", Long.class, id);
+        List<Long> media = jdbc.queryForList("SELECT id FROM media WHERE blog_id = ?", Long.class, id);
         assertThat(media).hasSize(2);
 
         deleteAs(asker, "/api/questions/{id}", id).andExpect(status().isOk());

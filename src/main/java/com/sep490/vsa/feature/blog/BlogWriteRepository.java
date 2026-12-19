@@ -1,5 +1,6 @@
 package com.sep490.vsa.feature.blog;
 
+import com.sep490.vsa.common.usage.UsageCounters;
 import com.sep490.vsa.feature.blog.BlogWriteDtos.ScamWarning;
 import com.sep490.vsa.feature.blog.BlogWriteDtos.TopicOption;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -9,7 +10,6 @@ import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Repository;
 
-import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.sql.Timestamp;
@@ -48,40 +48,44 @@ public class BlogWriteRepository {
                 userId).stream().findFirst();
     }
 
+    // Daily counters of new accounts in usage_counters (POSTS, PINS, VIDEOS; UsageCounters), the member's DAY row
+    // locked first. Event reviews count through these methods too (EventReviewService).
+
     public record Usage(int posts, int pins, int videos) {
     }
 
     /** Today's counters without locking (for the note on the screen). */
     public Usage usage(long userId, LocalDate day) {
-        return jdbc.query("SELECT posts, pins, videos FROM user_daily_usage WHERE user_id = ? AND usage_date = ?",
-                (rs, i) -> new Usage(rs.getInt(1), rs.getInt(2), rs.getInt(3)), userId, Date.valueOf(day))
-                .stream().findFirst().orElse(new Usage(0, 0, 0));
+        return usage(UsageCounters.read(jdbc, userId, day, UsageCounters.PINS, UsageCounters.POSTS,
+                UsageCounters.VIDEOS));
     }
 
     /**
-     * Today's counters, locked until the transaction ends, so two posts sent at the same moment cannot both
-     * slip under the limit. The upsert takes the row lock directly (no shared-lock upgrade, no deadlock).
+     * Today's counters, locked until the transaction ends (the member's DAY row first, then these counters), so two
+     * posts sent at the same moment cannot both slip under the limit. The upserts take the row locks directly (no
+     * shared-lock upgrade, no deadlock).
      */
     public Usage lockUsage(long userId, LocalDate day) {
-        jdbc.update("""
-                INSERT INTO user_daily_usage (user_id, usage_date) VALUES (?, ?)
-                ON DUPLICATE KEY UPDATE posts = posts""", userId, Date.valueOf(day));
-        return jdbc.queryForObject(
-                "SELECT posts, pins, videos FROM user_daily_usage WHERE user_id = ? AND usage_date = ? FOR UPDATE",
-                (rs, i) -> new Usage(rs.getInt(1), rs.getInt(2), rs.getInt(3)), userId, Date.valueOf(day));
+        return usage(UsageCounters.lockDayAndCounters(jdbc, userId, day, UsageCounters.PINS, UsageCounters.POSTS,
+                UsageCounters.VIDEOS));
     }
 
+    /** Counts a new post (or review) and a video; 0 adds nothing. After {@link #lockUsage} in the same transaction. */
     public void addUsage(long userId, LocalDate day, int posts, int videos) {
-        jdbc.update("""
-                INSERT INTO user_daily_usage (user_id, usage_date, posts, videos) VALUES (?, ?, ?, ?)
-                ON DUPLICATE KEY UPDATE posts = posts + ?, videos = videos + ?""",
-                userId, Date.valueOf(day), posts, videos, posts, videos);
+        UsageCounters.add(jdbc, userId, day, UsageCounters.POSTS, posts);
+        UsageCounters.add(jdbc, userId, day, UsageCounters.VIDEOS, videos);
+    }
+
+    private static Usage usage(Map<String, Integer> counters) {
+        return new Usage(counters.get(UsageCounters.POSTS), counters.get(UsageCounters.PINS),
+                counters.get(UsageCounters.VIDEOS));
     }
 
     // ---------------------------------------------------------------- topics and places
 
     public List<TopicOption> activeTopics() {
-        return jdbc.query("SELECT id, name, is_other FROM blog_topics WHERE is_active ORDER BY is_other, sort_order, name",
+        return jdbc.query("SELECT id, name, is_other FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND is_active "
+                        + "ORDER BY is_other, sort_order, name",
                 (rs, i) -> new TopicOption(rs.getLong(1), rs.getString(2), rs.getBoolean(3),
                         SCAM_WARNING_TOPIC.equals(rs.getString(2))));
     }
@@ -90,7 +94,8 @@ public class BlogWriteRepository {
         if (ids.isEmpty()) {
             return 0;
         }
-        Integer n = named.queryForObject("SELECT COUNT(*) FROM blog_topics WHERE is_active AND id IN (:ids)",
+        Integer n = named.queryForObject(
+                "SELECT COUNT(*) FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND is_active AND id IN (:ids)",
                 Map.of("ids", ids), Integer.class);
         return n == null ? 0 : n;
     }
@@ -105,7 +110,8 @@ public class BlogWriteRepository {
         if (ids.isEmpty()) {
             return 0;
         }
-        return named.queryForList("SELECT id FROM blog_topics WHERE is_active AND id IN (:ids) ORDER BY id FOR SHARE",
+        return named.queryForList("SELECT id FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND is_active AND id IN (:ids) "
+                        + "ORDER BY id FOR SHARE",
                 Map.of("ids", ids), Long.class).size();
     }
 
@@ -142,9 +148,9 @@ public class BlogWriteRepository {
         return named.query("""
                 SELECT shown.id, b.id, b.title
                 FROM blogs b
-                JOIN blog_topic_links btl ON btl.blog_id = b.id
-                JOIN blog_topics t ON t.id = btl.topic_id AND t.name = :topic AND t.is_active
-                JOIN blog_place_links bpl ON bpl.blog_id = b.id
+                JOIN content_links btl ON btl.blog_id = b.id
+                JOIN catalog_items t ON t.id = btl.topic_id AND t.scope = 'BLOG_TOPIC' AND t.name = :topic AND t.is_active
+                JOIN content_links bpl ON bpl.blog_id = b.id AND bpl.place_id IS NOT NULL
                 JOIN places p ON p.id = bpl.place_id
                 JOIN places shown ON shown.id = CASE WHEN p.status = 'MERGED' THEN p.merged_into_id ELSE p.id END
                 WHERE b.status = 'PUBLISHED' AND b.blog_type = 'POST' AND shown.status = 'ACTIVE' AND %s
@@ -176,18 +182,26 @@ public class BlogWriteRepository {
 
     public void linkTopics(long blogId, List<Long> topicIds) {
         for (Long topicId : topicIds) {
-            jdbc.update("INSERT INTO blog_topic_links (blog_id, topic_id) VALUES (?, ?)", blogId, topicId);
+            jdbc.update("INSERT INTO content_links (blog_id, topic_id) VALUES (?, ?)", blogId, topicId);
         }
     }
 
     public void linkPlaces(long blogId, List<Long> placeIds) {
         for (Long placeId : placeIds) {
-            jdbc.update("INSERT INTO blog_place_links (blog_id, place_id) VALUES (?, ?)", blogId, placeId);
+            jdbc.update("INSERT INTO content_links (blog_id, place_id) VALUES (?, ?)", blogId, placeId);
         }
     }
 
+    /**
+     * Attaches a file {@code MediaService.save} just stored to the post. A file belongs to at most one post or review
+     * (V43): one already attached to something is never moved, the post is rolled back instead of losing a photo.
+     */
     public void linkMedia(long blogId, long mediaId, int sortOrder) {
-        jdbc.update("INSERT INTO blog_media (blog_id, media_id, sort_order) VALUES (?, ?, ?)", blogId, mediaId, sortOrder);
+        int n = jdbc.update("UPDATE media SET blog_id = ?, sort_order = ? WHERE id = ? AND blog_id IS NULL AND review_id IS NULL",
+                blogId, sortOrder, mediaId);
+        if (n != 1) {
+            throw new IllegalStateException("Media " + mediaId + " is already attached to a post or review");
+        }
     }
 
     // ---------------------------------------------------------------- editing a post
@@ -206,8 +220,8 @@ public class BlogWriteRepository {
     /** Active topics the post is linked to, in the order of the topic list. */
     public List<Long> topicIds(long blogId) {
         return jdbc.query("""
-                SELECT t.id FROM blog_topic_links btl JOIN blog_topics t ON t.id = btl.topic_id
-                WHERE btl.blog_id = ? AND t.is_active ORDER BY t.is_other, t.sort_order, t.name""",
+                SELECT t.id FROM content_links btl JOIN catalog_items t ON t.id = btl.topic_id
+                WHERE btl.blog_id = ? AND t.scope = 'BLOG_TOPIC' AND t.is_active ORDER BY t.is_other, t.sort_order, t.name""",
                 (rs, i) -> rs.getLong(1), blogId);
     }
 
@@ -218,9 +232,9 @@ public class BlogWriteRepository {
     /** Photos and video of the post that are not deleted (rejected files are deleted by the scan), in display order. */
     public List<AttachedMedia> attachedMedia(long blogId) {
         return jdbc.query("""
-                SELECT m.id, m.media_type, m.storage_key, m.scan_status, bm.sort_order
-                FROM blog_media bm JOIN media m ON m.id = bm.media_id
-                WHERE bm.blog_id = ? AND m.deleted_at IS NULL ORDER BY bm.sort_order, m.id""",
+                SELECT m.id, m.media_type, m.storage_key, m.scan_status, m.sort_order
+                FROM media m
+                WHERE m.blog_id = ? AND m.deleted_at IS NULL ORDER BY m.sort_order, m.id""",
                 (rs, i) -> new AttachedMedia(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4),
                         rs.getInt(5)), blogId);
     }
@@ -232,23 +246,23 @@ public class BlogWriteRepository {
     }
 
     public void unlinkTopics(long blogId) {
-        jdbc.update("DELETE FROM blog_topic_links WHERE blog_id = ?", blogId);
+        jdbc.update("DELETE FROM content_links WHERE blog_id = ? AND topic_id IS NOT NULL", blogId);
     }
 
     public void unlinkPlaces(long blogId) {
-        jdbc.update("DELETE FROM blog_place_links WHERE blog_id = ?", blogId);
+        jdbc.update("DELETE FROM content_links WHERE blog_id = ? AND place_id IS NOT NULL", blogId);
     }
 
     public void unlinkMedia(long blogId, List<Long> mediaIds) {
         if (mediaIds.isEmpty()) {
             return;
         }
-        named.update("DELETE FROM blog_media WHERE blog_id = :blogId AND media_id IN (:ids)",
+        named.update("UPDATE media SET blog_id = NULL WHERE blog_id = :blogId AND id IN (:ids)",
                 Map.of("blogId", blogId, "ids", mediaIds));
     }
 
     public void setMediaOrder(long blogId, long mediaId, int sortOrder) {
-        jdbc.update("UPDATE blog_media SET sort_order = ? WHERE blog_id = ? AND media_id = ?", sortOrder, blogId, mediaId);
+        jdbc.update("UPDATE media SET sort_order = ? WHERE id = ? AND blog_id = ?", sortOrder, mediaId, blogId);
     }
 
     /** True when the post has already earned its points once (they are never paid twice, even after an edit). */
@@ -286,8 +300,8 @@ public class BlogWriteRepository {
     /** Media of the post that is not deleted, in display order. */
     public List<MediaState> mediaStates(long blogId) {
         return jdbc.query("""
-                SELECT m.id, m.scan_status FROM blog_media bm JOIN media m ON m.id = bm.media_id
-                WHERE bm.blog_id = ? AND m.deleted_at IS NULL ORDER BY bm.sort_order, m.id""",
+                SELECT m.id, m.scan_status FROM media m
+                WHERE m.blog_id = ? AND m.deleted_at IS NULL ORDER BY m.sort_order, m.id""",
                 (rs, i) -> new MediaState(rs.getLong(1), rs.getString(2)), blogId);
     }
 

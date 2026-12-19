@@ -4,6 +4,7 @@ import com.sep490.vsa.common.exception.ApiException;
 import com.sep490.vsa.common.settings.SystemSettings;
 import com.sep490.vsa.feature.admin.ActivityLogService;
 import com.sep490.vsa.feature.review.PinService;
+import com.sep490.vsa.feature.user.Ranks;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -51,8 +52,7 @@ public class PinSettingsService {
 
     @Transactional(readOnly = true)
     public PinSettings get() {
-        List<RankRef> ranks = jdbc.query("SELECT name, min_points FROM ranks ORDER BY min_points",
-                (rs, i) -> new RankRef(rs.getString(1), rs.getInt(2)));
+        List<RankRef> ranks = Ranks.ALL.stream().map(r -> new RankRef(r.name(), r.minPoints())).toList();   // lowest first
         Integer waiting = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM places WHERE status = 'PENDING' AND source = 'USER'", Integer.class);
         return new PinSettings(settings.getInt(SystemSettings.PIN_AUTO_APPROVE, PinService.AUTO_DEFAULT_ON) == 1,

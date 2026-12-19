@@ -72,7 +72,7 @@ class GeminiMediaReaderTest {
 
     private final ObjectMapper json = new ObjectMapper();
     private final List<Request> requests = new CopyOnWriteArrayList<>();
-    /** What the client counted in api_usage, in order. */
+    /** What the client counted in usage_counters, in order. */
     private final List<String> counted = new CopyOnWriteArrayList<>();
     /** Answers to generateContent, one per request; the last one repeats. */
     private final Deque<Reply> generateReplies = new ConcurrentLinkedDeque<>();

@@ -23,7 +23,6 @@ import com.sep490.vsa.feature.place.MapDtos.ReviewPage;
 import com.sep490.vsa.feature.place.MapDtos.SaveState;
 import com.sep490.vsa.feature.place.MapDtos.Tag;
 import com.sep490.vsa.feature.place.MapRepository.PlaceRow;
-import com.sep490.vsa.feature.place.MapRepository.RankRow;
 import com.sep490.vsa.feature.place.MapRepository.ReviewRow;
 import com.sep490.vsa.feature.place.MapRepository.ReviewTarget;
 import com.sep490.vsa.feature.place.PlaceDtos.PlaceOption;
@@ -31,9 +30,11 @@ import com.sep490.vsa.feature.place.PlaceDtos.PlaceSearch;
 import com.sep490.vsa.feature.moderation.ContentFilter;
 import com.sep490.vsa.feature.report.ContentReportService;
 import com.sep490.vsa.feature.report.ContentReportService.Target;
+import com.sep490.vsa.feature.user.Ranks;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
@@ -253,10 +254,9 @@ public class MapService {
         Map<Long, List<ReviewMedia>> media = repository.media(reviewIds, viewer, mediaBaseUrl);
         Map<Long, List<Tag>> tags = repository.tags(rows.stream().map(ReviewRow::authorId).distinct().toList());
         Set<Long> liked = viewer == null ? Set.of() : repository.likedReviews(reviewIds, viewer);
-        List<RankRow> ranks = repository.ranks();
         List<ReviewItem> items = new ArrayList<>();
         for (ReviewRow r : rows) {
-            items.add(new ReviewItem(r.id(), author(r, tags, ranks), r.rating(), r.content(),
+            items.add(new ReviewItem(r.id(), author(r, tags), r.rating(), r.content(),
                     media.getOrDefault(r.id(), List.of()), r.createdAt(), r.edited(), r.status(), r.likeCount(),
                     liked.contains(r.id()), viewer != null && r.authorId() == viewer,
                     r.likeCount() > HELPFUL_LIKES));
@@ -264,15 +264,12 @@ public class MapService {
         return new ReviewPage(items, p, REVIEW_PAGE, repository.reviewCount(id, viewer));
     }
 
-    private static Author author(ReviewRow r, Map<Long, List<Tag>> tags, List<RankRow> ranks) {
+    private static Author author(ReviewRow r, Map<Long, List<Tag>> tags) {
         if (r.authorDeleted()) {
             return new Author(null, "Người dùng đã xóa", null, List.of(), null, null);
         }
         String staff = STAFF_LABELS.get(r.role());
-        String rank = staff != null ? null : ranks.stream()
-                .filter(k -> r.points() >= k.minPoints())
-                .map(RankRow::name)
-                .findFirst().orElse(null);
+        String rank = staff != null ? null : Ranks.nameOf(r.points());   // null below every rank, as before
         return new Author(r.authorId(), r.authorName(), r.avatarUrl(), tags.getOrDefault(r.authorId(), List.of()),
                 rank, staff);
     }
@@ -284,8 +281,12 @@ public class MapService {
 
     // ---------------------------------------------------------------- actions
 
-    /** Saving works on any place on the map, including the viewer's own pin waiting for approval. */
-    @Transactional
+    /**
+     * Saving works on any place on the map, including the viewer's own pin waiting for approval. READ COMMITTED: the
+     * SAVE row is written with INSERT IGNORE / DELETE on the unique key of {@code interactions} shared by every
+     * member, so no gap locks are taken that two members saving at once could deadlock on.
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public SaveState save(AppUserPrincipal me, long placeId, boolean on) {
         long userId = member(me);
         long id = visible(placeId, userId).id();
@@ -337,10 +338,15 @@ public class MapService {
         return new MapDtos.ClosedState(count, threshold, count >= threshold);
     }
 
-    @Transactional
+    /**
+     * The review row is locked first ({@code FOR UPDATE}), then the LIKE row written and the count recounted, so likes
+     * of one review run one after another and its {@code like_count} equals its LIKE rows (READ COMMITTED, no gap
+     * locks on the shared unique key of {@code interactions}).
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public LikeState likeReview(AppUserPrincipal me, long reviewId, boolean on) {
         long userId = member(me);
-        ReviewTarget review = publishedReview(reviewId);
+        ReviewTarget review = publishedReview(reviewId, true);
         if (review.authorId() == userId) {
             throw ApiException.badRequest("Bạn không thể thích review của chính mình.");
         }
@@ -360,7 +366,11 @@ public class MapService {
     }
 
     private ReviewTarget publishedReview(long reviewId) {
-        ReviewTarget review = repository.reviewTarget(reviewId)
+        return publishedReview(reviewId, false);
+    }
+
+    private ReviewTarget publishedReview(long reviewId, boolean lock) {
+        ReviewTarget review = repository.reviewTarget(reviewId, lock)
                 .filter(r -> "PUBLISHED".equals(r.status()) && r.placeId() != null && "ACTIVE".equals(r.placeStatus()))
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Review này không còn hiển thị."));
         return review;

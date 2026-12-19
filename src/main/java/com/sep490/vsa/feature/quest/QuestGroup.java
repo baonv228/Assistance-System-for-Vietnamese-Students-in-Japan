@@ -4,8 +4,9 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * A group of entries of "Luyện tập", as the page and the app filter them: a learning topic ({@code by} "topic", id of
- * {@code learning_topics}) or a place category ({@code by} "category", id of {@code place_categories}). Written
+ * A group of entries of "Luyện tập", as the page and the app filter them: a learning topic ({@code by} "topic",
+ * {@code catalog_items.code} of a LEARNING_TOPIC) or a place category ({@code by} "category", id of
+ * {@code place_categories}). Written
  * {@code topic:pay} / {@code category:station} in the settings ({@code app.quests.interest.*}).
  * <p>
  * A quest that follows a group keeps it in its params ({@code by}, {@code group}, {@code groupName}); TOPIC rows made

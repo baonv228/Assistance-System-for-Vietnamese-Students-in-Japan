@@ -44,7 +44,7 @@ import java.util.regex.Pattern;
 @Transactional(isolation = Isolation.READ_COMMITTED)
 public class ModeratorTopicService {
 
-    /** {@code blog_topics.name} is VARCHAR(60). */
+    /** A blog topic's name is limited to 60 characters ({@code catalog_items}, CHECK ck_catalog_name_length). */
     static final int NAME_MAX = 60;
     static final int OTHER_PAGE_SIZE = 10;
     /** Pages of "Bài trong “Khác”" are kept within 0–199, as the other lists of the site. */

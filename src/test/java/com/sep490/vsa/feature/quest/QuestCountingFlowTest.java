@@ -40,9 +40,8 @@ class QuestCountingFlowTest extends QuestFlowSupport {
         assertThat(second.path("changed")).isEmpty();
         assertThat(second.path("justCompleted")).isEmpty();
         assertThat(progress(user, "FLASH_REVIEW")).isEqualTo(1);
-        assertThat(rows("""
-                SELECT COUNT(*) FROM user_quest_items i JOIN user_daily_quests q ON q.id = i.user_daily_quest_id
-                WHERE q.user_id = ?""", user)).isEqualTo(1);
+        assertThat(countedEntries(user)).isEqualTo(1);
+        assertThat(counted(quest(today(user), "FLASH_REVIEW").path("id").asLong())).containsExactly(ids.get(0));
     }
 
     @Test
@@ -181,6 +180,7 @@ class QuestCountingFlowTest extends QuestFlowSupport {
         assertThat(changedCodes(change)).containsExactlyInAnyOrder("FLASH_REVIEW", "LEARN_NEW", "TOPIC");
         change.path("changed").forEach(c -> assertThat(c.path("progress").asInt()).isEqualTo(1));
         assertThat(change.path("justCompleted")).isEmpty();
+        assertThat(change.path("pointsAwarded").asInt()).isZero();
         assertThat(change.path("coinsAwarded").asInt()).isZero();
     }
 
@@ -221,10 +221,10 @@ class QuestCountingFlowTest extends QuestFlowSupport {
 
         assertThat(fast.path("learned").asBoolean()).isTrue();
         assertThat(fast.path("quests").path("changed")).isEmpty();
-        assertThat(rows("SELECT COUNT(*) FROM user_phrase_marks WHERE user_id = ? AND phrase_id = ? AND is_learned",
+        assertThat(rows("SELECT COUNT(*) FROM interactions WHERE user_id = ? AND phrase_id = ? AND kind = 'CARD' AND value = 1",
                 user, ids.get(1))).isEqualTo(1);
         assertThat(progress(user, "FLASH_REVIEW")).isEqualTo(1);
-        assertThat(rows("SELECT COUNT(*) FROM phrase_answer_log WHERE user_id = ?", user)).isEqualTo(2);
+        assertThat(rows("SELECT COUNT(answered_at) FROM interactions WHERE user_id = ? AND kind = 'CARD'", user)).isEqualTo(2);
 
         // The spacing is measured from the previous answer, counted or not
         clock.advance(Duration.ofMillis(1499));

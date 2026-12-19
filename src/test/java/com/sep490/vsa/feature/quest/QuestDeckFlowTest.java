@@ -85,7 +85,8 @@ class QuestDeckFlowTest extends QuestFlowSupport {
             assertThat(flash.path("description").asText())
                     .isEqualTo("Trả lời 10 thẻ chọn cho bạn hôm nay, Chưa thuộc hay Đã thuộc đều được.");
             assertThat(flash.path("target").asInt()).isEqualTo(10);
-            assertThat(flash.path("coins").asInt()).isEqualTo(10);
+            assertThat(flash.path("points").asInt()).isEqualTo(1);
+            assertThat(flash.path("coins").asInt()).isZero();
             assertThat(flash.path("action").path("type").asText()).isEqualTo("PRACTICE");
             for (String field : List.of("by", "group", "groupName", "kind", "status")) {
                 assertThat(flash.path("action").path(field).asText()).as("FLASH_REVIEW action." + field).isEmpty();
@@ -273,8 +274,7 @@ class QuestDeckFlowTest extends QuestFlowSupport {
         assertThat(flash.path("progress").asInt()).isEqualTo(1);
         assertThat(done(flash)).containsExactly(deck.get(3));
         assertThat(shown(flash)).isEqualTo(deck);
-        assertThat(rows("SELECT COUNT(*) FROM user_quest_items WHERE user_daily_quest_id = ?",
-                flash.path("id").asLong())).isEqualTo(1);
+        assertThat(counted(flash.path("id").asLong())).containsExactly(deck.get(3));
     }
 
     @Test
@@ -299,23 +299,19 @@ class QuestDeckFlowTest extends QuestFlowSupport {
         JsonNode change = answer(user, library.get(0), false).path("quests");
         assertThat(change.path("justCompleted").get(0).path("code").asText()).isEqualTo("FLASH_REVIEW");
         assertThat(change.path("bonusJustCompleted").asBoolean()).isTrue();
-        assertThat(coinsOf(user)).isEqualTo(30);
+        assertThat(questPointsOf(user)).isEqualTo(2);
     }
 
     @Test
     void listeningCountsEachOfTheThreePhrasesOnceAndTheOldPhraseFieldMovesOn() throws Exception {
         LocalDate day = freshDay();
         isolateLibrary();
-        clearPhraseOfDay(day);
         List<Long> library = phrases(8);
         long user = member();
         JsonNode today = today(user);
         List<Long> listen = phraseIds(today, "LISTEN_PHRASES");
+        // A phrase outside the deck, such as the Home's phrase of the day: listening to it changes nothing
         long other = library.stream().filter(id -> !listen.contains(id)).findFirst().orElseThrow();
-        // The phrase of the day (Home) is not one of the 3: listening to it changes nothing
-        jdbc.update("DELETE FROM daily_phrases WHERE phrase_date = ?", Date.valueOf(day));
-        jdbc.update("INSERT INTO daily_phrases (phrase_date, phrase_id) VALUES (?, ?)", Date.valueOf(day), other);
-        assertThat(phraseOfDay.phraseOf(day).orElseThrow().id()).isEqualTo(other);
 
         assertThat(changedCodes(data(listen(user, other).andExpect(status().isOk())))).isEmpty();
         JsonNode one = data(listen(user, listen.get(0)).andExpect(status().isOk()));
@@ -336,7 +332,7 @@ class QuestDeckFlowTest extends QuestFlowSupport {
         JsonNode last = data(listen(user, listen.get(1)).andExpect(status().isOk()));
         assertThat(last.path("justCompleted").get(0).path("code").asText()).isEqualTo("LISTEN_PHRASES");
         assertThat(last.path("justCompleted").get(0).path("title").asText()).isEqualTo("Nghe 3 câu tiếng Nhật");
-        assertThat(last.path("justCompleted").get(0).path("coins").asInt()).isEqualTo(10);
+        assertThat(last.path("justCompleted").get(0).path("points").asInt()).isEqualTo(1);
         quest = quest(today(user), "LISTEN_PHRASES");
         assertThat(quest.path("completed").asBoolean()).isTrue();
         assertThat(done(quest)).isEqualTo(listen);
@@ -368,10 +364,10 @@ class QuestDeckFlowTest extends QuestFlowSupport {
         }
         assertThat(change.path("justCompleted").get(0).path("code").asText()).isEqualTo("FLASH_REVIEW");
         assertThat(change.path("bonusJustCompleted").asBoolean()).isTrue();
-        assertThat(change.path("bonusCoins").asInt()).isEqualTo(20);
+        assertThat(change.path("bonusPoints").asInt()).isEqualTo(1);
         assertThat(change.path("streakMilestone").path("days").asInt()).isEqualTo(7);
-        assertThat(change.path("coinsToday").asInt()).isEqualTo(40);
-        assertThat(coinsOf(user)).isEqualTo(10 + 10 + 20 + 50);
+        assertThat(change.path("streakMilestone").path("points").asInt()).isEqualTo(3);
+        assertThat(questPointsOf(user)).isEqualTo(1 + 1 + 1 + 3);
         JsonNode end = today(user);
         assertThat(end.path("bonus").path("completed").asBoolean()).isTrue();
         assertThat(end.path("streak").path("current").asInt()).isEqualTo(7);
@@ -412,7 +408,6 @@ class QuestDeckFlowTest extends QuestFlowSupport {
     void aForcedDayWithCodesNoLongerOfferedIsMadeAsBefore() throws Exception {
         LocalDate day = freshDay();
         isolateLibrary();
-        clearPhraseOfDay(day);
         List<Long> library = phrases(12, topic("Chủ đề ép"));
         long user = member();
         mark(user, library.get(0), false);

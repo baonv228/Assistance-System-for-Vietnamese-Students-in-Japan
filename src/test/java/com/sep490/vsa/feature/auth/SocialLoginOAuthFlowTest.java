@@ -160,8 +160,11 @@ class SocialLoginOAuthFlowTest {
                         .content("{\"displayName\":\"Van Google\",\"adultConfirmed\":true,\"acceptTerms\":true}")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.email").value(email));
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_auth_providers p JOIN users u ON u.id = p.user_id "
-                + "WHERE u.email = ? AND p.provider = 'GOOGLE' AND p.provider_user_id = ?", Long.class, email, sub)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE email = ? AND google_id = ?",
+                Long.class, email, sub)).isEqualTo(1);
+        // ... and the three documents accepted (users.consents, block K3)
+        assertThat(jdbc.queryForObject("SELECT JSON_LENGTH(consents) FROM users WHERE email = ?", Integer.class, email))
+                .isEqualTo(3);
         mvc.perform(get("/api/auth/me").session(session)).andExpect(jsonPath("$.data.email").value(email));
 
         // 4. another day, another browser: Google again → straight in, to the home page
@@ -185,8 +188,8 @@ class SocialLoginOAuthFlowTest {
         MvcResult back = signInAgain("google");
 
         assertThat(back.getResponse().getRedirectedUrl()).isEqualTo("/");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_auth_providers p JOIN users u ON u.id = p.user_id "
-                + "WHERE u.email = ? AND p.provider = 'GOOGLE'", Long.class, email)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE email = ? AND google_id = ?",
+                Long.class, email, "g-existing-" + tag)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE email = ?", Long.class, email)).isEqualTo(1);
     }
 
@@ -287,8 +290,10 @@ class SocialLoginOAuthFlowTest {
         mvc.perform(csrf(post("/api/auth/social/complete").session(session).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"displayName\":\"Van Facebook\",\"adultConfirmed\":true,\"acceptTerms\":true}")))
                 .andExpect(status().isOk());
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_auth_providers p JOIN users u ON u.id = p.user_id "
-                + "WHERE u.email = ? AND p.provider = 'FACEBOOK' AND p.provider_user_id = ?", Long.class, email, id)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE email = ? AND facebook_id = ?",
+                Long.class, email, id)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT JSON_LENGTH(consents) FROM users WHERE email = ?", Integer.class, email))
+                .isEqualTo(3);
 
         PROVIDER.reset();
         PROVIDER.facebook(id, email, "Nguyen Van Facebook");

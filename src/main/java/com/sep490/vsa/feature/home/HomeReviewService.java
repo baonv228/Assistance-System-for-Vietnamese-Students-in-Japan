@@ -5,6 +5,7 @@ import com.sep490.vsa.feature.home.HomeDtos.FeedReview;
 import com.sep490.vsa.feature.home.HomeDtos.ReviewFeed;
 import com.sep490.vsa.feature.home.HomeDtos.ScopeCount;
 import com.sep490.vsa.feature.home.HomeDtos.Tag;
+import com.sep490.vsa.feature.tag.HeldTags;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -147,9 +148,9 @@ public class HomeReviewService {
             return out;
         }
         jdbc.query("""
-                SELECT rm.review_id, m.media_type, m.storage_key FROM review_media rm JOIN media m ON m.id = rm.media_id
-                WHERE rm.review_id IN (:ids) AND m.deleted_at IS NULL AND m.scan_status = 'PASSED'
-                ORDER BY rm.review_id, rm.sort_order, m.id""", new MapSqlParameterSource("ids", reviewIds),
+                SELECT m.review_id, m.media_type, m.storage_key FROM media m
+                WHERE m.review_id IN (:ids) AND m.deleted_at IS NULL AND m.scan_status = 'PASSED'
+                ORDER BY m.review_id, m.sort_order, m.id""", new MapSqlParameterSource("ids", reviewIds),
                 (ResultSet rs) -> {
                     out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
                             .add(new MediaFile(rs.getString(2), rs.getString(3)));
@@ -157,15 +158,14 @@ public class HomeReviewService {
         return out;
     }
 
-    /** Approved, not revoked identity tags whose tag type is still active (like the Blog's tags). */
+    /** Held identity tags ({@link HeldTags}) whose tag type is still active (like the Blog's tags), in tag order. */
     private Map<Long, List<Tag>> tags(List<Long> userIds) {
         Map<Long, List<Tag>> out = new HashMap<>();
         if (userIds.isEmpty()) {
             return out;
         }
-        jdbc.query("""
-                SELECT ut.user_id, t.name, t.color FROM user_tags ut JOIN tag_types t ON t.id = ut.tag_type_id
-                WHERE ut.user_id IN (:ids) AND ut.revoked_at IS NULL AND t.is_active ORDER BY ut.user_id, t.id""",
+        jdbc.query("SELECT tr.user_id, t.name, t.color FROM " + HeldTags.FROM
+                        + " WHERE tr.user_id IN (:ids) AND t.is_active ORDER BY tr.user_id, t.id",
                 new MapSqlParameterSource("ids", userIds),
                 (ResultSet rs) -> {
                     out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())

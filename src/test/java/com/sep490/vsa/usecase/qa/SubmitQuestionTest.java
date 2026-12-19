@@ -22,7 +22,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * UC 1.14 Submit Question ("Đặt câu hỏi") – SRS Report 3, II.1.11 (Submit Question), which reuses the rules of
  * II.1.5 Create Post (file errors 6a, place errors 6b, links 7a, daily limit 7b, banned keyword 7c, media scan 8a).
  * Later team decisions from CLAUDE.md ("Hỏi-Đáp", "Write Post"): the description is optional, questions count
- * together with posts in {@code user_daily_usage}, MSG34 reads "Câu hỏi của bạn đã được đăng.", +10 points
+ * together with posts in {@code usage_counters} (POSTS), MSG34 reads "Câu hỏi của bạn đã được đăng.", +10 points
  * ({@code PointService.BLOG_POST}) the first time the question is published.
  * <p>
  * Not testable on the server (UI only): 3a Cancel with MSG15, 8b "Phiên đăng nhập đã hết…" (the page keeps the
@@ -338,8 +338,8 @@ class SubmitQuestionTest extends QuestionTestSupport {
     void communityRulesRunInTheDocumentedOrder() throws Exception {
         String t = token();
         long newbie = member(2);
-        jdbc.update("INSERT INTO user_daily_usage (user_id, usage_date, posts) VALUES (?, ?, 3)",
-                newbie, Date.valueOf(japanToday()));
+        jdbc.update("INSERT INTO usage_counters (usage_date, owner_key, user_id, counter, amount) "
+                + "VALUES (?, ?, ?, 'POSTS', 3)", Date.valueOf(japanToday()), newbie, newbie);
 
         // Link and keyword and limit all broken: the link is reported first
         sendQuestion(newbie, question("Hỏi " + BANNED + " " + t, "Xem https://example.com/a", List.of(topic("Khác")), List.of()))
@@ -412,7 +412,7 @@ class SubmitQuestionTest extends QuestionTestSupport {
         assertThat(notificationsOf(asker)).contains("Câu hỏi “" + title
                 + "” chưa được đăng vì ảnh hoặc video vi phạm Quy tắc cộng đồng. Bạn có thể sửa bài rồi gửi lại.");
         assertThat(jdbc.queryForList("""
-                SELECT m.deleted_at FROM media m JOIN blog_media bm ON bm.media_id = m.id WHERE bm.blog_id = ?""",
+                SELECT m.deleted_at FROM media m WHERE m.blog_id = ?""",
                 Object.class, id)).hasSize(1).doesNotContainNull();
         assertThat(points(asker)).isZero();
         assertThat(listIds(null, t, null, null)).isEmpty();

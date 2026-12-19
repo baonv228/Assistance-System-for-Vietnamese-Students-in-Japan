@@ -31,7 +31,7 @@ it; kept as the feature's design document afterwards.
 - Duplicates: guides 34/44 "Gia hạn thời gian lưu trú", 35/45 "Đăng ký điện, nước và gas" → identical passages must be
   indexed once.
 - 11 FAQ entries. Entry 11 has an empty `faq_entries.answer`: its text is in `faq_answers` (V26, FAQ made from best
-  answers). The index must read both, as the FAQ page does (`FaqService`).
+  answers; since V38 the `content` of its `faq_sources` row with status USED). The index must read both, as the FAQ page does (`FaqService`).
 - Emergency content already exists: guide 43 "Gọi cảnh sát và cấp cứu tại Nhật", 42 "Ứng phó khi xảy ra động đất",
   41 "Xử lý khi mất hộ chiếu Việt Nam", FAQ 9 "Khi gặp tình huống khẩn cấp tại Nhật cần gọi số nào?". Ids differ on
   local databases: link by search, never by id.
@@ -42,7 +42,7 @@ it; kept as the feature's design document afterwards.
 
 ```
 Member question ─▶ AssistantService
-   │ checks: Member, 2–500 chars, one question at a time, daily limit (assistant_daily_usage, Japan day)
+   │ checks: Member, 2–500 chars, one question at a time, daily limit (usage_counters since V40, Japan day)
    │ EmergencyDetector (keywords) ─▶ emergency flag (the page shows the emergency card first)
    ▼
  Retriever.retrieve(query, 5)  (knowledge/HybridRetriever)
@@ -105,7 +105,7 @@ app.assistant.gemini.embed-requests-per-minute=20   (embedContent / batchEmbedCo
 app.assistant.gemini.embed-texts-per-minute=90      (each text of a batch counts, as in Google's free tier; passages at most 80 %)
 ```
 
-`api_usage.service` names: `GEMINI_ASSISTANT_CHAT`, `GEMINI_ASSISTANT_DOCUMENT`, `GEMINI_EMBED` (count every HTTP
+`api_usage.service` names (since V40 server rows of `usage_counters`, `counter` = the same name): `GEMINI_ASSISTANT_CHAT`, `GEMINI_ASSISTANT_DOCUMENT`, `GEMINI_EMBED` (count every HTTP
 request sent, answered or not, through `ApiUsageCounter`, like `GeminiMediaReader`).
 
 ## 5. Data (V30, lead)
@@ -119,7 +119,8 @@ request sent, answered or not, through `ApiUsageCounter`, like `GeminiMediaReade
   USER | ASSISTANT, kind TEXT | DOCUMENT, question_id → the USER row an ASSISTANT row answers, content, answer_type
   ANSWERED | NOT_FOUND | REFUSED | BUSY | ERROR, emergency, citations JSON, retrieval JSON, model, latency_ms, feedback
   1 / -1 / NULL, feedback_at, reviewed_at / reviewed_by (Moderator handled the gap), created_at).
-- `assistant_daily_usage` (user_id, usage_date (Japan), questions, documents).
+- `assistant_daily_usage` (user_id, usage_date (Japan), questions, documents). Since V40: the member rows
+  `ASSISTANT_QUESTIONS` / `ASSISTANT_DOCUMENTS` of `usage_counters` (never the DAY lock row; kept 60 days).
 - JSON shapes: `citations` = `[{"n":1,"chunkId":5,"documentId":2,"sourceType":"GUIDE","title":"…","heading":"…",
   "link":"/guides/22","sourceUrl":"https://…"}]`; `retrieval` = `[{"chunkId":5,"score":0.031,"vectorRank":1,
   "keywordRank":3}]` (all passages retrieved, cited or not).
@@ -232,7 +233,7 @@ CRUD under `/api/admin/emergency-contacts` (activity log target `EMERGENCY_CONTA
 ## 7. Knowledge and search (K)
 
 - Sources, exactly what the public pages show: guides through `GuideService`'s published rule (published, status,
-  `deleted_at`), FAQ entries through `FaqService`'s published rule incl. `faq_answers`, MANUAL with status ACTIVE.
+  `deleted_at`), FAQ entries through `FaqService`'s published rule incl. `faq_answers` (`faq_sources` since V38), MANUAL with status ACTIVE.
 - Passages: guide → an optional first passage (summary + stage/topic names) + one per section (`heading` = section
   heading) + one for the preparation checklist when enabled; sections over 1,500 characters split at paragraphs into
   ≤ 1,200-character pieces with one paragraph of overlap. FAQ → heading = question, content = question + answer(s).

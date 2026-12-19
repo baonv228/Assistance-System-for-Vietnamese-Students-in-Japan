@@ -48,7 +48,7 @@ import java.util.regex.Pattern;
  * not be written), and {@code truncated} marks an answer cut at {@code maxOutputTokens} ({@code finishReason
  * MAX_TOKENS}, an ERROR), which the caller may ask again more briefly.
  * <p>
- * Every request sent, answered or not, is counted in {@code api_usage} under the request's {@code usageService};
+ * Every request sent, answered or not, is counted in {@code usage_counters} under the request's {@code usageService};
  * nothing is counted when nothing was sent. The key travels only in the {@code x-goog-api-key} header and is never
  * logged. On Windows the client also trusts the Windows certificate store ({@link WindowsTrust}).
  * <p>
@@ -110,7 +110,7 @@ public class GeminiAssistantLlm implements AssistantLlm {
 
     /**
      * @param baseUrl e.g. https://generativelanguage.googleapis.com
-     * @param usage   counts every request sent ({@code api_usage})
+     * @param usage   counts every request sent ({@code usage_counters})
      */
     public GeminiAssistantLlm(String apiKey, String model, String baseUrl, int requestsPerMinute, ObjectMapper json,
                               ApiUsageCounter usage) {
@@ -522,7 +522,7 @@ public class GeminiAssistantLlm implements AssistantLlm {
         try {
             usage.count(service == null || service.isBlank() ? "GEMINI_ASSISTANT" : service);
         } catch (RuntimeException e) {
-            log.warn("Could not count a {} request in api_usage: {}", service, e.getMessage());
+            log.warn("Could not count a {} request in usage_counters: {}", service, e.getMessage());
         }
     }
 

@@ -27,7 +27,6 @@ class QuestEventsFlowTest extends QuestFlowSupport {
 
     /** Today = FLASH_REVIEW (3 entries) + PHRASE_OF_DAY; the phrase of the day's id. */
     private long listenDay(long user, LocalDate day) throws Exception {
-        clearPhraseOfDay(day);
         phrases(3);
         force(user, "FLASH_REVIEW", "PHRASE_OF_DAY");
         return quest(today(user), "PHRASE_OF_DAY").path("phrase").path("id").asLong();
@@ -45,12 +44,12 @@ class QuestEventsFlowTest extends QuestFlowSupport {
         JsonNode wrong = data(listen(user, other).andExpect(status().isOk()));
         assertThat(wrong.path("changed")).isEmpty();
         assertThat(wrong.path("justCompleted")).isEmpty();
-        assertThat(wrong.path("coinsAwarded").asInt()).isZero();
+        assertThat(wrong.path("pointsAwarded").asInt()).isZero();
 
         JsonNode right = whole(listen(user, phrase).andExpect(status().isOk()));
         assertThat(right.path("success").asBoolean()).isTrue();
         assertThat(right.path("message").asText())
-                .isEqualTo("Đã ghi nhận. Xong nhiệm vụ “Nghe câu tiếng Nhật hôm nay” · +10 xu.");
+                .isEqualTo("Đã ghi nhận. Xong nhiệm vụ “Nghe câu tiếng Nhật hôm nay” · +1 điểm.");
         JsonNode change = right.path("data");
         assertThat(change.path("changed")).hasSize(1);
         assertThat(change.path("changed").get(0).path("code").asText()).isEqualTo("PHRASE_OF_DAY");
@@ -58,18 +57,19 @@ class QuestEventsFlowTest extends QuestFlowSupport {
         assertThat(change.path("changed").get(0).path("target").asInt()).isEqualTo(1);
         assertThat(change.path("changed").get(0).path("completed").asBoolean()).isTrue();
         assertThat(change.path("justCompleted").get(0).path("title").asText()).isEqualTo("Nghe câu tiếng Nhật hôm nay");
-        assertThat(change.path("justCompleted").get(0).path("coins").asInt()).isEqualTo(10);
+        assertThat(change.path("justCompleted").get(0).path("points").asInt()).isEqualTo(1);
         assertThat(change.path("bonusJustCompleted").asBoolean()).isFalse();
-        assertThat(change.path("coinsAwarded").asInt()).isEqualTo(10);
-        assertThat(change.path("wallet").path("coins").asInt()).isEqualTo(10);
+        assertThat(change.path("pointsAwarded").asInt()).isEqualTo(1);
+        assertThat(change.path("wallet").path("points").asInt()).isEqualTo(1);
+        assertThat(change.path("wallet").path("coins").asInt()).isZero();
 
         // Again: idempotent
         JsonNode again = whole(listen(user, phrase).andExpect(status().isOk()));
         assertThat(again.path("message").asText()).isEqualTo("Đã ghi nhận.");
         assertThat(again.path("data").path("changed")).isEmpty();
-        assertThat(again.path("data").path("coinsAwarded").asInt()).isZero();
-        assertThat(rows("SELECT COUNT(*) FROM coin_transactions WHERE user_id = ?", user)).isEqualTo(1);
-        assertThat(coinsOf(user)).isEqualTo(10);
+        assertThat(again.path("data").path("pointsAwarded").asInt()).isZero();
+        assertThat(rows("SELECT COUNT(*) FROM point_transactions WHERE user_id = ?", user)).isEqualTo(1);
+        assertThat(pointsOf(user)).isEqualTo(1);
         JsonNode listened = quest(today(user), "PHRASE_OF_DAY");
         assertThat(listened.path("completed").asBoolean()).isTrue();
         assertThat(listened.path("progress").asInt()).isEqualTo(1);
@@ -86,7 +86,7 @@ class QuestEventsFlowTest extends QuestFlowSupport {
         JsonNode change = data(listen(user, phrase).andExpect(status().isOk()));
 
         assertThat(change.path("changed")).isEmpty();
-        assertThat(change.path("coinsAwarded").asInt()).isZero();
+        assertThat(change.path("pointsAwarded").asInt()).isZero();
         assertThat(quest(today(user), "FLASH_REVIEW").path("progress").asInt()).isZero();
     }
 
@@ -140,7 +140,7 @@ class QuestEventsFlowTest extends QuestFlowSupport {
 
         clock.advance(Duration.ofSeconds(61));
         listen(user, phrase).andExpect(status().isOk());
-        assertThat(rows("SELECT COUNT(*) FROM coin_transactions WHERE user_id = ?", user)).isEqualTo(1);
+        assertThat(rows("SELECT COUNT(*) FROM point_transactions WHERE user_id = ?", user)).isEqualTo(1);
     }
 
     @Test
@@ -173,9 +173,9 @@ class QuestEventsFlowTest extends QuestFlowSupport {
         }
         long questId = quest(today(user), "PHRASE_OF_DAY").path("id").asLong();
         assertThat(rows("""
-                SELECT COUNT(*) FROM coin_transactions WHERE user_id = ? AND reason = 'DAILY_QUEST' AND ref_id = ?""",
+                SELECT COUNT(*) FROM point_transactions WHERE user_id = ? AND reason = 'QUEST_DONE' AND ref_id = ?""",
                 user, questId)).isEqualTo(1);
-        assertThat(coinsOf(user)).isEqualTo(10);
+        assertThat(pointsOf(user)).isEqualTo(1);
     }
 
     @Test
@@ -212,8 +212,9 @@ class QuestEventsFlowTest extends QuestFlowSupport {
                 .andExpect(jsonPath("$.data.learning").value(false))
                 .andExpect(jsonPath("$.data.learned").value(true))
                 .andExpect(jsonPath("$.data.quests.changed").isArray())
-                .andExpect(jsonPath("$.data.quests.dailyCap").value(50))
-                .andExpect(jsonPath("$.data.quests.wallet.rate").value(50));
+                .andExpect(jsonPath("$.data.quests.dailyCap").value(0))
+                .andExpect(jsonPath("$.data.quests.wallet.rate").value(0))
+                .andExpect(jsonPath("$.data.quests.questPoints.monthCap").value(10));
         next();
         flash(user, phrase, false).andExpect(status().isOk())
                 .andExpect(jsonPath("$.message").value("Đã lưu: Chưa thuộc."))
@@ -232,7 +233,7 @@ class QuestEventsFlowTest extends QuestFlowSupport {
                 .andExpect(jsonPath("$.message").value("Bạn không có quyền thực hiện thao tác này."));
         guestPost("/api/phrases/" + phrase + "/flash", "{\"learned\":true}").andExpect(status().isUnauthorized());
         assertThat(questRows(moderator)).isZero();
-        assertThat(rows("SELECT COUNT(*) FROM phrase_answer_log WHERE user_id = ?", moderator)).isZero();
+        assertThat(rows("SELECT COUNT(answered_at) FROM interactions WHERE user_id = ? AND kind = 'CARD'", moderator)).isZero();
         // The old request rules too
         postAs(user, "/api/phrases/" + phrase + "/flash", "{}").andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.data.learned").value("Hãy chọn Chưa thuộc hoặc Đã thuộc."));
@@ -254,8 +255,10 @@ class QuestEventsFlowTest extends QuestFlowSupport {
         assertThat(before.streak()).isEqualTo(2);
         assertThat(before.todayDone()).isFalse();
         assertThat(before.coinsToday()).isZero();
-        assertThat(before.dailyCap()).isEqualTo(50);
+        assertThat(before.dailyCap()).isZero();
         assertThat(before.coins()).isZero();
+        assertThat(before.questPoints().thisMonth()).isZero();
+        assertThat(before.questPoints().monthCap()).isEqualTo(10);
         assertThat(questRows(user)).isZero();
         assertThat(rows("SELECT COUNT(*) FROM user_quest_days WHERE user_id = ? AND quest_date = ?", user,
                 java.sql.Date.valueOf(day))).isZero();
@@ -270,8 +273,9 @@ class QuestEventsFlowTest extends QuestFlowSupport {
         HomeQuests half = quests.homeSummary(user);
         assertThat(half.done()).isEqualTo(1);
         assertThat(half.bonusDone()).isFalse();
-        assertThat(half.coinsToday()).isEqualTo(10);
-        assertThat(half.coins()).isEqualTo(10);
+        assertThat(half.coinsToday()).isZero();
+        assertThat(half.coins()).isZero();
+        assertThat(half.questPoints().thisMonth()).isEqualTo(1);
         assertThat(half.streak()).isEqualTo(2);
 
         next();
@@ -282,8 +286,10 @@ class QuestEventsFlowTest extends QuestFlowSupport {
         assertThat(done.bonusDone()).isTrue();
         assertThat(done.todayDone()).isTrue();
         assertThat(done.streak()).isEqualTo(3);
-        assertThat(done.coinsToday()).isEqualTo(40);
-        assertThat(done.coins()).isEqualTo(40);
+        assertThat(done.coinsToday()).isZero();
+        assertThat(done.coins()).isZero();
         assertThat(done.exchangeableNow()).isZero();
+        assertThat(done.questPoints().thisMonth()).isEqualTo(3);
+        assertThat(done.questPoints().monthLeft()).isEqualTo(7);
     }
 }

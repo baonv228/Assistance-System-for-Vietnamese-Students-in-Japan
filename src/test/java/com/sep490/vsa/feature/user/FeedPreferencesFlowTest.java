@@ -113,7 +113,7 @@ class FeedPreferencesFlowTest {
                 jdbc.queryForObject("SELECT display_name FROM areas WHERE id = ?", String.class, areaA));
         assertThat((String) JsonPath.read(body, "$.data.stage")).isEqualTo("PRE");
         assertThat(longs(JsonPath.read(body, "$.data.topicIds"))).isEqualTo(jdbc.queryForList("""
-                SELECT id FROM blog_topics WHERE id IN (?, ?) ORDER BY sort_order, name""", Long.class, housing, japanese));
+                SELECT id FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND id IN (?, ?) ORDER BY sort_order, name""", Long.class, housing, japanese));
 
         // topicIds null (the topics did not change or could not be loaded): area and stage only, the topics stay
         putPreferences(member, "USER", areaB, "ARR", null).andExpect(status().isOk());
@@ -135,7 +135,7 @@ class FeedPreferencesFlowTest {
         long housing = topic("Nhà ở");
         putPreferences(member, "USER", areaA, "ARR", List.of(housing)).andExpect(status().isOk());
         List<Long> six = jdbc.queryForList(
-                "SELECT id FROM blog_topics WHERE is_active AND NOT is_other ORDER BY sort_order, name LIMIT 6", Long.class);
+                "SELECT id FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND is_active AND NOT is_other ORDER BY sort_order, name LIMIT 6", Long.class);
         assertThat(six).hasSize(6);
         List<Long> two = six.subList(1, 3);
 
@@ -161,15 +161,16 @@ class FeedPreferencesFlowTest {
     }
 
     /**
-     * The error of 11/13: the shared database still lacked V22 {@code saved_phrases}. The Home saved the topics, then
+     * The error of 11/13: the shared database still lacked a table of V22 (phrases saved with "Lưu"; since V42 the
+     * SAVE rows of {@code interactions}, stubbed so below). The Home saved the topics, then
      * called PUT /api/me/profile, whose answer is the whole "Tôi" page (with the count of "Đã lưu"): it failed (500,
      * "Có lỗi xảy ra, vui lòng thử lại.") and its save was undone, so the page said "Đã lưu chủ đề quan tâm, nhưng chưa
      * lưu được khu vực và giai đoạn". The Home's one request reads nothing of "Đã lưu".
      */
     @Test
     void aTableOfAnotherFeatureThatCannotBeReadDoesNotUndoTheSave() throws Exception {
-        doThrow(new BadSqlGrammarException("count", "SELECT COUNT(*) FROM saved_phrases",
-                new SQLSyntaxErrorException("Table 'asvsj.saved_phrases' doesn't exist")))
+        doThrow(new BadSqlGrammarException("count", "SELECT COUNT(*) FROM interactions",
+                new SQLSyntaxErrorException("Table 'asvsj.interactions' doesn't exist")))
                 .when(saved).count(anyLong());
         long housing = topic("Nhà ở");
 
@@ -273,11 +274,11 @@ class FeedPreferencesFlowTest {
     }
 
     private long topic(String name) {
-        return jdbc.queryForObject("SELECT id FROM blog_topics WHERE name = ?", Long.class, name);
+        return jdbc.queryForObject("SELECT id FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND name = ?", Long.class, name);
     }
 
     private List<Long> chosenIds(long userId) {
-        return jdbc.queryForList("SELECT topic_id FROM user_interest_topics WHERE user_id = ?", Long.class, userId);
+        return jdbc.queryForList("SELECT topic_id FROM interactions WHERE user_id = ? AND kind = 'INTEREST'", Long.class, userId);
     }
 
     /** area_id (as a Long), stage and status of the users row. */

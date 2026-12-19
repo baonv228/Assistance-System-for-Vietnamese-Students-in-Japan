@@ -131,10 +131,10 @@ class InterestServiceTest {
             if (sql.startsWith(READ_ACCOUNT)) {
                 return account == null ? List.of() : mapRows(mapper, List.of(account));
             }
-            if (sql.contains("FROM user_interest_topics ui")) {
+            if (sql.contains("FROM interactions ui")) {
                 return mapRows(mapper, chosen);
             }
-            if (sql.contains("FROM blog_topics WHERE is_active")) {
+            if (sql.contains("FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND is_active")) {
                 return mapRows(mapper, OFFERED);
             }
             return List.of();
@@ -222,7 +222,7 @@ class InterestServiceTest {
     @SuppressWarnings("unchecked")
     private List<List<Object>> inserted() {
         ArgumentCaptor<List<Object[]>> rows = ArgumentCaptor.forClass(List.class);
-        verify(jdbc).batchUpdate(contains("INSERT INTO user_interest_topics"), rows.capture());
+        verify(jdbc).batchUpdate(contains("INSERT INTO interactions"), rows.capture());
         return rows.getValue().stream().map(Arrays::asList).toList();
     }
 
@@ -298,7 +298,8 @@ class InterestServiceTest {
             assertThat(values(check.param("ids"))).containsExactly(8L, 3L);
             Call delete = deleteCall();
             assertThat(delete.sql())
-                    .isEqualTo("DELETE FROM user_interest_topics WHERE user_id = :userId AND topic_id NOT IN (:ids)");
+                    .isEqualTo("DELETE FROM interactions WHERE user_id = :userId AND kind = 'INTEREST' "
+                            + "AND topic_id NOT IN (:ids)");
             assertThat(delete.param("userId")).isEqualTo(MEMBER_ID);
             assertThat(values(delete.param("ids"))).containsExactly(8L, 3L);
             assertThat(inserted()).containsExactly(List.of(MEMBER_ID, 8L), List.of(MEMBER_ID, 3L));
@@ -311,10 +312,10 @@ class InterestServiceTest {
 
             InOrder order = inOrder(jdbc, named);
             order.verify(jdbc).query(eq(LOCK_ACCOUNT), any(RowMapper.class), eq(MEMBER_ID));
-            order.verify(named).queryForObject(contains("FROM blog_topics"), any(SqlParameterSource.class),
+            order.verify(named).queryForObject(contains("FROM catalog_items"), any(SqlParameterSource.class),
                     eq(Integer.class));
-            order.verify(named).update(startsWith("DELETE FROM user_interest_topics"), any(SqlParameterSource.class));
-            order.verify(jdbc).batchUpdate(contains("INSERT INTO user_interest_topics"), anyList());
+            order.verify(named).update(startsWith("DELETE FROM interactions"), any(SqlParameterSource.class));
+            order.verify(jdbc).batchUpdate(contains("INSERT INTO interactions"), anyList());
         }
 
         @Test
@@ -357,7 +358,7 @@ class InterestServiceTest {
             service.update(MEMBER_ID, List.of());
 
             assertThat(calls(named)).doesNotContain("queryForObject");
-            assertThat(deleteCall().sql()).isEqualTo("DELETE FROM user_interest_topics WHERE user_id = :userId");
+            assertThat(deleteCall().sql()).isEqualTo("DELETE FROM interactions WHERE user_id = :userId AND kind = 'INTEREST'");
             assertThat(inserted()).isEmpty();
         }
 
@@ -406,7 +407,8 @@ class InterestServiceTest {
 
             // FOR SHARE: a Moderator who hides or deletes one of them at that moment waits for this save
             assertThat(offeredCheck().flat()).isEqualTo(
-                    "SELECT COUNT(*) FROM blog_topics WHERE id IN (:ids) AND is_active AND NOT is_other FOR SHARE");
+                    "SELECT COUNT(*) FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND id IN (:ids) AND is_active"
+                            + " AND NOT is_other FOR SHARE");
         }
 
         @Test
@@ -417,8 +419,8 @@ class InterestServiceTest {
             assertThat(deleteCall().sql()).contains("AND topic_id NOT IN (:ids)");
             ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
             verify(jdbc).batchUpdate(sql.capture(), anyList());
-            assertThat(sql.getValue().replaceAll("\\s+", " ")).isEqualTo("INSERT INTO user_interest_topics "
-                    + "(user_id, topic_id) VALUES (?, ?) ON DUPLICATE KEY UPDATE user_id = user_id");
+            assertThat(sql.getValue().replaceAll("\\s+", " ")).isEqualTo("INSERT INTO interactions "
+                    + "(user_id, topic_id, kind) VALUES (?, ?, 'INTEREST') ON DUPLICATE KEY UPDATE user_id = user_id");
         }
 
         @ParameterizedTest(name = "[{index}] vai trò {0}")
@@ -473,8 +475,8 @@ class InterestServiceTest {
             assertThat(flagged(answer, true)).containsExactly("Nhà ở", "Học tiếng Nhật");
             assertThat(flagged(answer, false)).containsExactly("Ăn uống");
             InOrder order = inOrder(jdbc);
-            order.verify(jdbc).batchUpdate(contains("INSERT INTO user_interest_topics"), anyList());
-            order.verify(jdbc).query(contains("FROM user_interest_topics ui"), any(RowMapper.class), eq(MEMBER_ID),
+            order.verify(jdbc).batchUpdate(contains("INSERT INTO interactions"), anyList());
+            order.verify(jdbc).query(contains("FROM interactions ui"), any(RowMapper.class), eq(MEMBER_ID),
                     eq(5));
         }
     }
@@ -555,7 +557,8 @@ class InterestServiceTest {
             service.settings(MEMBER_ID);
 
             assertThat(sqlRun()).anyMatch(sql -> sql.replaceAll("\\s+", " ").trim().equals(
-                    "SELECT id, name FROM blog_topics WHERE is_active AND NOT is_other ORDER BY sort_order, name"));
+                    "SELECT id, name FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND is_active AND NOT is_other"
+                            + " ORDER BY sort_order, name"));
         }
 
         @Test
@@ -595,8 +598,9 @@ class InterestServiceTest {
 
             ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
             verify(jdbc).query(sql.capture(), any(RowMapper.class), eq(MEMBER_ID), eq(5));
-            assertThat(sql.getValue().replaceAll("\\s+", " ")).contains("FROM user_interest_topics ui",
-                    "WHERE ui.user_id = ? AND t.is_active AND NOT t.is_other", "ORDER BY t.sort_order, t.name LIMIT ?");
+            assertThat(sql.getValue().replaceAll("\\s+", " ")).contains("FROM interactions ui",
+                    "WHERE ui.user_id = ? AND ui.kind = 'INTEREST' AND t.is_active AND NOT t.is_other",
+                    "ORDER BY t.sort_order, t.name LIMIT ?");
         }
 
         @Test
@@ -638,8 +642,9 @@ class InterestServiceTest {
         void utc143_learntWeights() {
             service.interests(MEMBER_ID);
 
-            assertThat(learntCall().flat()).contains("SELECT l.blog_id, 1 AS weight FROM blog_likes l",
-                    "SELECT s.blog_id, 2 FROM saved_blogs s", "SELECT DISTINCT c.blog_id, 2 FROM comments c",
+            assertThat(learntCall().flat()).contains("SELECT l.blog_id, 1 AS weight FROM interactions l",
+                    "l.kind = 'LIKE' AND l.blog_id IS NOT NULL", "SELECT s.blog_id, 2 FROM interactions s",
+                    "s.kind = 'SAVE' AND s.blog_id IS NOT NULL", "SELECT DISTINCT c.blog_id, 2 FROM comments c",
                     "c.status = 'PUBLISHED'", "SELECT b.id, 3 FROM blogs b", "b.status = 'PUBLISHED'",
                     "HAVING SUM(acts.weight) >= :minWeight", "ORDER BY SUM(acts.weight) DESC, t.sort_order, t.name",
                     "LIMIT :limit");

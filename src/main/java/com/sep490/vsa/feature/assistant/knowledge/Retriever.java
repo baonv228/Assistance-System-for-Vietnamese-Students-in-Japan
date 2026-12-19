@@ -25,10 +25,22 @@ public interface Retriever {
      * @param score       fused score, higher is better (comparable within one result only)
      * @param vectorRank  1-based rank in the vector search, null when not among its hits
      * @param keywordRank 1-based rank in the keyword search, null when not among its hits
+     * @param cosine      cosine of the question's vector and the passage's, null when the vector search did not run
+     *                    or the passage has no vector
+     * @param coverage    weighted share of the question's words of a subject the passage holds (0–1), null when not
+     *                    worked out
      */
     record RetrievedChunk(long chunkId, long documentId, String sourceType, Long sourceId, String title,
                           String heading, String content, String link, String sourceUrl, double score,
-                          Integer vectorRank, Integer keywordRank) {
+                          Integer vectorRank, Integer keywordRank, Double cosine, Double coverage) {
+
+        /** A passage without its measures (tests, the reading of a letter given as a passage). */
+        public RetrievedChunk(long chunkId, long documentId, String sourceType, Long sourceId, String title,
+                              String heading, String content, String link, String sourceUrl, double score,
+                              Integer vectorRank, Integer keywordRank) {
+            this(chunkId, documentId, sourceType, sourceId, title, heading, content, link, sourceUrl, score,
+                    vectorRank, keywordRank, null, null);
+        }
     }
 
     /**

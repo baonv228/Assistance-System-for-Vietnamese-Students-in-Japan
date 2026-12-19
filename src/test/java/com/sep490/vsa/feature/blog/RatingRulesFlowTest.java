@@ -144,7 +144,7 @@ class RatingRulesFlowTest {
         long answer = comment(question, b, null);
         // stars a question got before the rule (manual tests) stay in the table and show nowhere
         for (long rater : List.of(a, b, c)) {
-            jdbc.update("INSERT INTO blog_ratings (blog_id, user_id, stars) VALUES (?, ?, 5)", older, rater);
+            jdbc.update("INSERT INTO interactions (blog_id, user_id, kind, value) VALUES (?, ?, 'RATING', 5)", older, rater);
         }
 
         send(put("/api/questions/" + question + "/rating").content(FOUR), a, status().isNotFound());
@@ -262,7 +262,7 @@ class RatingRulesFlowTest {
         send(put("/api/blogs/" + hidden + "/rating").content(FIVE), alt, status().isNotFound());
 
         // R1 comes before R2: with a row of the alt kept from before the rule, another alt still hears OWN_CONTENT
-        jdbc.update("INSERT INTO blog_ratings (blog_id, user_id, stars) VALUES (?, ?, 5)", post, alt);
+        jdbc.update("INSERT INTO interactions (blog_id, user_id, kind, value) VALUES (?, ?, 'RATING', 5)", post, alt);
         assertThat(message(send(put(postPath).content(FOUR), alt2, status().isBadRequest())))
                 .isEqualTo(Ratings.OWN_CONTENT);
 
@@ -365,7 +365,7 @@ class RatingRulesFlowTest {
         long post = blog(author, "POST", "PUBLISHED");
         String path = "/api/blogs/" + post + "/rating";
         // two rows of one mailbox kept from before the rule
-        jdbc.update("INSERT INTO blog_ratings (blog_id, user_id, stars) VALUES (?, ?, 5), (?, ?, 1)",
+        jdbc.update("INSERT INTO interactions (blog_id, user_id, kind, value) VALUES (?, ?, 'RATING', 5), (?, ?, 'RATING', 1)",
                 post, first, post, second);
 
         assertThat(message(send(put(path).content("{\"stars\":3}"), second, status().isBadRequest())))
@@ -557,9 +557,9 @@ class RatingRulesFlowTest {
 
         assertThat(jdbc.queryForObject("SELECT status FROM users WHERE id = ?", String.class, leaving))
                 .isEqualTo("DELETED");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM blog_ratings WHERE user_id = ?", Integer.class, leaving))
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE user_id = ? AND kind = 'RATING' AND blog_id IS NOT NULL", Integer.class, leaving))
                 .isZero();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM comment_ratings WHERE user_id = ?", Integer.class,
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE user_id = ? AND kind = 'RATING' AND comment_id IS NOT NULL", Integer.class,
                 leaving)).isZero();
         // the other members' stars stay
         assertThat(blogStars(post, a)).isEqualTo(4);
@@ -772,23 +772,23 @@ class RatingRulesFlowTest {
     }
 
     private int blogRows(long blogId) {
-        return jdbc.queryForObject("SELECT COUNT(*) FROM blog_ratings WHERE blog_id = ?", Integer.class, blogId);
+        return jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE blog_id = ? AND kind = 'RATING'", Integer.class, blogId);
     }
 
     private int commentRows(long commentId) {
-        return jdbc.queryForObject("SELECT COUNT(*) FROM comment_ratings WHERE comment_id = ?", Integer.class,
+        return jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE comment_id = ? AND kind = 'RATING'", Integer.class,
                 commentId);
     }
 
     private Integer blogStars(long blogId, long userId) {
-        List<Integer> stars = jdbc.queryForList("SELECT stars FROM blog_ratings WHERE blog_id = ? AND user_id = ?",
+        List<Integer> stars = jdbc.queryForList("SELECT value FROM interactions WHERE blog_id = ? AND user_id = ? AND kind = 'RATING'",
                 Integer.class, blogId, userId);
         return stars.isEmpty() ? null : stars.get(0);
     }
 
     private Integer commentStars(long commentId, long userId) {
         List<Integer> stars = jdbc.queryForList(
-                "SELECT stars FROM comment_ratings WHERE comment_id = ? AND user_id = ?", Integer.class, commentId,
+                "SELECT value FROM interactions WHERE comment_id = ? AND user_id = ? AND kind = 'RATING'", Integer.class, commentId,
                 userId);
         return stars.isEmpty() ? null : stars.get(0);
     }

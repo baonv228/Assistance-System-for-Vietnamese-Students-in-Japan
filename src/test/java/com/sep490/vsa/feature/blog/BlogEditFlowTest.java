@@ -96,8 +96,8 @@ class BlogEditFlowTest {
         veteran = user("USER", 30);
         other = user("USER", 30);
         staff = user("MODERATOR", 30);
-        experience = jdbc.queryForObject("SELECT id FROM blog_topics WHERE name = 'Kinh nghiệm'", Long.class);
-        scam = jdbc.queryForObject("SELECT id FROM blog_topics WHERE name = 'Cảnh báo lừa đảo'", Long.class);
+        experience = jdbc.queryForObject("SELECT id FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND name = 'Kinh nghiệm'", Long.class);
+        scam = jdbc.queryForObject("SELECT id FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND name = 'Cảnh báo lừa đảo'", Long.class);
         List<Long> places = jdbc.queryForList("SELECT id FROM places WHERE status = 'ACTIVE' ORDER BY id LIMIT 2", Long.class);
         place = places.get(0);
         otherPlace = places.get(1);
@@ -126,9 +126,9 @@ class BlogEditFlowTest {
         Map<String, Object> row = jdbc.queryForMap("SELECT title, content, status, is_edited FROM blogs WHERE id = ?", id);
         assertThat(row).containsEntry("title", "Bài đã sửa").containsEntry("content", "Nội dung mới")
                 .containsEntry("status", "PUBLISHED").containsEntry("is_edited", true);
-        assertThat(jdbc.queryForList("SELECT topic_id FROM blog_topic_links WHERE blog_id = ?", Long.class, id))
+        assertThat(jdbc.queryForList("SELECT topic_id FROM content_links WHERE blog_id = ? AND topic_id IS NOT NULL", Long.class, id))
                 .containsExactly(scam);
-        assertThat(jdbc.queryForList("SELECT place_id FROM blog_place_links WHERE blog_id = ?", Long.class, id))
+        assertThat(jdbc.queryForList("SELECT place_id FROM content_links WHERE blog_id = ? AND place_id IS NOT NULL", Long.class, id))
                 .containsExactly(otherPlace);
         // No points for an edit, and it is not a new post for the daily limit
         assertThat(points(newbie)).isEqualTo(10);
@@ -140,7 +140,7 @@ class BlogEditFlowTest {
                         .content(body("POST", "Lần hai", "Nội dung", List.of(experience), List.of()).json())
                         .session(session(newbie, "USER")).cookie(new Cookie("XSRF-TOKEN", CSRF)).header("X-XSRF-TOKEN", CSRF))
                 .andExpect(status().isOk());
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM blog_place_links WHERE blog_id = ?", Integer.class, id)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM content_links WHERE blog_id = ? AND place_id IS NOT NULL", Integer.class, id)).isZero();
     }
 
     @Test
@@ -211,6 +211,11 @@ class BlogEditFlowTest {
                 .andExpect(jsonPath("$.message").value(BlogWriteRules.MSG37))
                 .andExpect(jsonPath("$.data.title").exists())
                 .andExpect(jsonPath("$.data.topicIds").exists());
+        // a topic of another list in catalog_items (an FAQ topic) is no blog topic
+        long faqTopic = jdbc.queryForObject("SELECT MIN(id) FROM catalog_items WHERE scope = 'FAQ_TOPIC'", Long.class);
+        update(veteran, body("POST", "Bài sạch", "nội dung", List.of(faqTopic), List.of()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.data.topicIds").value(BlogWriteService.TOPICS_GONE));
         update(veteran, body("POST", "Link", "Xem https://www.city.arakawa.tokyo.jp nhé", List.of(experience), List.of()))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("Chỉ tài khoản đã có tag định danh mới được chèn link."));
@@ -221,7 +226,7 @@ class BlogEditFlowTest {
         Map<String, Object> row = jdbc.queryForMap("SELECT title, content, is_edited FROM blogs WHERE id = ?", id);
         assertThat(row).containsEntry("title", "Bài sạch").containsEntry("content", "nội dung")
                 .containsEntry("is_edited", false);
-        assertThat(jdbc.queryForList("SELECT topic_id FROM blog_topic_links WHERE blog_id = ?", Long.class, id))
+        assertThat(jdbc.queryForList("SELECT topic_id FROM content_links WHERE blog_id = ? AND topic_id IS NOT NULL", Long.class, id))
                 .containsExactly(experience);
     }
 
@@ -432,8 +437,8 @@ class BlogEditFlowTest {
     /** Attached media that is not deleted, in display order. */
     private List<Long> mediaOf(long blogId) {
         return jdbc.queryForList("""
-                SELECT m.id FROM blog_media bm JOIN media m ON m.id = bm.media_id
-                WHERE bm.blog_id = ? AND m.deleted_at IS NULL ORDER BY bm.sort_order, m.id""", Long.class, blogId);
+                SELECT m.id FROM media m
+                WHERE m.blog_id = ? AND m.deleted_at IS NULL ORDER BY m.sort_order, m.id""", Long.class, blogId);
     }
 
     private int points(long userId) {
@@ -446,14 +451,15 @@ class BlogEditFlowTest {
                 Integer.class, blogId);
     }
 
+    /** Today's POSTS and VIDEOS counters of usage_counters (block K6); a missing counter is 0. */
     private Map<String, Object> usage(long userId) {
-        List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT posts, videos FROM user_daily_usage WHERE user_id = ? AND usage_date = ?",
-                userId, java.sql.Date.valueOf(LocalDate.now(ZoneId.of("Asia/Tokyo"))));
-        if (rows.isEmpty()) {
-            return Map.of("posts", 0, "videos", 0);
-        }
-        return Map.of("posts", ((Number) rows.get(0).get("posts")).intValue(),
-                "videos", ((Number) rows.get(0).get("videos")).intValue());
+        Map<String, Object> usage = new java.util.HashMap<>(Map.of("posts", 0, "videos", 0));
+        jdbc.query("""
+                SELECT counter, amount FROM usage_counters
+                WHERE owner_key = ? AND usage_date = ? AND counter IN ('POSTS', 'VIDEOS')""",
+                (java.sql.ResultSet rs) -> {
+                    usage.put(rs.getString(1).toLowerCase(java.util.Locale.ROOT), rs.getInt(2));
+                }, userId, java.sql.Date.valueOf(LocalDate.now(ZoneId.of("Asia/Tokyo"))));
+        return usage;
     }
 }

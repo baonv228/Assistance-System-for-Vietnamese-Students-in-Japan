@@ -11,7 +11,6 @@ import com.sep490.vsa.feature.chat.notify.NotifyRepository.Account;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
-import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
@@ -66,10 +65,10 @@ public class NotifyService {
     }
 
     /**
-     * Made the first time any member asks (see {@link WebPushKeyStore}); outside a transaction, so the new row is
-     * committed at once and a request racing this one reads it.
+     * The server's VAPID public key ({@link WebPushKeyStore}: the configuration, or the old web_push_keys row during
+     * the transition).
      */
-    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @Transactional(readOnly = true)
     public PushKey pushKey(AppUserPrincipal me) {
         member(me);
         return new PushKey(keys.keys().publicKeyBase64Url());

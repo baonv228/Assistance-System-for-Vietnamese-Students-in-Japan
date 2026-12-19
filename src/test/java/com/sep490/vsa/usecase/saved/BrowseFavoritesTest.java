@@ -166,7 +166,7 @@ class BrowseFavoritesTest extends SavedTestSupport {
         assertThat(saved.get("questions")).isEmpty();
         assertThat(saved.get("counts").get("total").asInt()).isEqualTo(1);
         // Nothing is deleted: the saved rows are still there
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM saved_blogs WHERE user_id = ?", Integer.class, me))
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM interactions WHERE user_id = ? AND kind = 'SAVE' AND blog_id IS NOT NULL", Integer.class, me))
                 .isEqualTo(6);
     }
 

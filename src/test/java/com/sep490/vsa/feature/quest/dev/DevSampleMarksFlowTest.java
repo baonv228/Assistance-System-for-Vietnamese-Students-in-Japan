@@ -24,15 +24,15 @@ class DevSampleMarksFlowTest extends DevApiTestSupport {
         freshDay();
         long user = jdbc.queryForObject("SELECT id FROM users WHERE email = 'user@gmail.com'", Long.class);
         int learned = rows("""
-                SELECT COUNT(*) FROM user_phrase_marks m JOIN phrases ph ON ph.id = m.phrase_id
-                WHERE m.user_id = ? AND ph.deleted_at IS NULL AND m.is_learned""", user);
+                SELECT COUNT(*) FROM interactions m JOIN phrases ph ON ph.id = m.phrase_id
+                WHERE m.user_id = ? AND m.kind = 'CARD' AND ph.deleted_at IS NULL AND m.value = 1""", user);
         int learning = rows("""
-                SELECT COUNT(*) FROM user_phrase_marks m JOIN phrases ph ON ph.id = m.phrase_id
-                WHERE m.user_id = ? AND ph.deleted_at IS NULL AND m.is_learning""", user);
+                SELECT COUNT(*) FROM interactions m JOIN phrases ph ON ph.id = m.phrase_id
+                WHERE m.user_id = ? AND m.kind = 'CARD' AND ph.deleted_at IS NULL AND m.value = 0""", user);
         int unmarked = rows("""
                 SELECT COUNT(*) FROM phrases ph
-                WHERE ph.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM user_phrase_marks m
-                    WHERE m.user_id = ? AND m.phrase_id = ph.id AND (m.is_learned OR m.is_learning))""", user);
+                WHERE ph.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM interactions m
+                    WHERE m.user_id = ? AND m.phrase_id = ph.id AND m.kind = 'CARD' AND m.value IS NOT NULL)""", user);
         assertThat(learned).isGreaterThanOrEqualTo(5);
         assertThat(learning).isGreaterThanOrEqualTo(5);
         assertThat(unmarked).isGreaterThanOrEqualTo(3);

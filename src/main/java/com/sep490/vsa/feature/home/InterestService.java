@@ -22,9 +22,9 @@ import java.util.stream.Collectors;
 
 /**
  * "Chủ đề quan tâm" of a Member, as "Dành cho bạn" ({@link HomeService}) reads them: the blog topics the Member chose
- * ({@code user_interest_topics}, V21: on Tôi and in "Điều chỉnh" on the Home) and the topics learnt from what the
- * Member did on posts and questions. Only active topics other than "Khác" are offered, chosen or learnt; the Blog's
- * topic table belongs to the blog feature and is only read here.
+ * (INTEREST rows of {@code interactions}, V42: on Tôi and in "Điều chỉnh" on the Home) and the topics learnt from
+ * what the Member did on posts and questions. Only active topics other than "Khác" are offered, chosen or learnt;
+ * the Blog's topic table belongs to the blog feature and is only read here.
  */
 @Service
 public class InterestService {
@@ -96,19 +96,21 @@ public class InterestService {
         MapSqlParameterSource params = new MapSqlParameterSource("userId", userId).addValue("ids", wanted);
         if (!wanted.isEmpty()) {
             // FOR SHARE (primary key order) before any row of the Member is touched: a Moderator who hides or deletes
-            // one of these topics at that moment (ModeratorTopicService locks every topic row first) waits for this
-            // save, or this save sees the change, instead of the two waiting for each other
+            // one of these topics at that moment (ModeratorTopicService locks every blog topic row first) waits for
+            // this save, or this save sees the change, instead of the two waiting for each other. Only blog topics
+            // count: an id of another list of the catalogue is refused like a topic that is gone
             Integer offered = named.queryForObject("""
-                    SELECT COUNT(*) FROM blog_topics WHERE id IN (:ids) AND is_active AND NOT is_other FOR SHARE""",
+                    SELECT COUNT(*) FROM catalog_items
+                    WHERE scope = 'BLOG_TOPIC' AND id IN (:ids) AND is_active AND NOT is_other FOR SHARE""",
                     params, Integer.class);
             if (offered == null || offered != wanted.size()) {
                 throw ApiException.badRequest(NOT_OFFERED);
             }
         }
-        named.update("DELETE FROM user_interest_topics WHERE user_id = :userId"
+        named.update("DELETE FROM interactions WHERE user_id = :userId AND kind = 'INTEREST'"
                 + (wanted.isEmpty() ? "" : " AND topic_id NOT IN (:ids)"), params);
         jdbc.batchUpdate("""
-                INSERT INTO user_interest_topics (user_id, topic_id) VALUES (?, ?)
+                INSERT INTO interactions (user_id, topic_id, kind) VALUES (?, ?, 'INTEREST')
                 ON DUPLICATE KEY UPDATE user_id = user_id""",
                 wanted.stream().map(id -> new Object[] {userId, id}).toList());
         return read(userId);
@@ -125,7 +127,8 @@ public class InterestService {
         Set<Long> chosenIds = ids(chosen);
         Set<Long> learntIds = ids(learnt(userId, chosen));
         List<InterestTopic> topics = jdbc.query("""
-                SELECT id, name FROM blog_topics WHERE is_active AND NOT is_other ORDER BY sort_order, name""",
+                SELECT id, name FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND is_active AND NOT is_other
+                ORDER BY sort_order, name""",
                 (rs, i) -> new InterestTopic(rs.getLong(1), rs.getString(2), chosenIds.contains(rs.getLong(1)),
                         learntIds.contains(rs.getLong(1))));
         return new InterestSettings(CHOSEN_MAX, topics);
@@ -138,8 +141,9 @@ public class InterestService {
     /** The topics the user chose that are still offered, in the Blog's topic order. */
     private List<Interest> chosen(long userId) {
         return jdbc.query("""
-                SELECT t.id, t.name FROM user_interest_topics ui JOIN blog_topics t ON t.id = ui.topic_id
-                WHERE ui.user_id = ? AND t.is_active AND NOT t.is_other
+                SELECT t.id, t.name FROM interactions ui
+                JOIN catalog_items t ON t.id = ui.topic_id AND t.scope = 'BLOG_TOPIC'
+                WHERE ui.user_id = ? AND ui.kind = 'INTEREST' AND t.is_active AND NOT t.is_other
                 ORDER BY t.sort_order, t.name LIMIT ?""",
                 (rs, i) -> new Interest(rs.getLong(1), rs.getString(2), true), userId, CHOSEN_MAX);
     }
@@ -161,9 +165,11 @@ public class InterestService {
         }
         return named.query("""
                 SELECT t.id, t.name FROM (
-                    SELECT l.blog_id, 1 AS weight FROM blog_likes l WHERE l.user_id = :userId AND l.created_at >= :since
+                    SELECT l.blog_id, 1 AS weight FROM interactions l
+                    WHERE l.user_id = :userId AND l.kind = 'LIKE' AND l.blog_id IS NOT NULL AND l.created_at >= :since
                     UNION ALL
-                    SELECT s.blog_id, 2 FROM saved_blogs s WHERE s.user_id = :userId AND s.created_at >= :since
+                    SELECT s.blog_id, 2 FROM interactions s
+                    WHERE s.user_id = :userId AND s.kind = 'SAVE' AND s.blog_id IS NOT NULL AND s.created_at >= :since
                     UNION ALL
                     SELECT DISTINCT c.blog_id, 2 FROM comments c
                     WHERE c.author_id = :userId AND c.status = 'PUBLISHED' AND c.created_at >= :since
@@ -171,8 +177,9 @@ public class InterestService {
                     SELECT b.id, 3 FROM blogs b
                     WHERE b.author_id = :userId AND b.status = 'PUBLISHED' AND b.created_at >= :since
                 ) acts
-                JOIN blog_topic_links btl ON btl.blog_id = acts.blog_id
-                JOIN blog_topics t ON t.id = btl.topic_id AND t.is_active AND NOT t.is_other%s
+                JOIN content_links btl ON btl.blog_id = acts.blog_id
+                JOIN catalog_items t ON t.id = btl.topic_id AND t.scope = 'BLOG_TOPIC' AND t.is_active
+                                    AND NOT t.is_other%s
                 GROUP BY t.id, t.name, t.sort_order
                 HAVING SUM(acts.weight) >= :minWeight
                 ORDER BY SUM(acts.weight) DESC, t.sort_order, t.name

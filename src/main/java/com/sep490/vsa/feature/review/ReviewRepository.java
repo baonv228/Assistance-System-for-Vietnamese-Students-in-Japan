@@ -1,20 +1,24 @@
 package com.sep490.vsa.feature.review;
 
+import com.sep490.vsa.common.usage.UsageCounters;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Repository;
 
-import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
-/** Plain SQL on {@code reviews}, {@code review_media} and the daily usage of new accounts. */
+/**
+ * Plain SQL on {@code reviews}, their files ({@code media} rows with a {@code review_id}) and the daily counters of new
+ * accounts ({@code usage_counters} through {@link UsageCounters}).
+ */
 @Repository
 public class ReviewRepository {
 
@@ -57,32 +61,31 @@ public class ReviewRepository {
         return n != null && n > 0;
     }
 
-    // ---------------------------------------------------------------- daily usage (shared with posts)
+    // ------------------------------------- daily counters in usage_counters (the DAY row and POSTS shared with posts)
 
     public record Usage(int posts, int videos) {
     }
 
     public Usage usage(long userId, LocalDate day) {
-        return jdbc.query("SELECT posts, videos FROM user_daily_usage WHERE user_id = ? AND usage_date = ?",
-                        (rs, i) -> new Usage(rs.getInt(1), rs.getInt(2)), userId, Date.valueOf(day))
-                .stream().findFirst().orElse(new Usage(0, 0));
+        return usage(UsageCounters.read(jdbc, userId, day, UsageCounters.POSTS, UsageCounters.VIDEOS));
     }
 
-    /** Today's counters, locked until the transaction ends (two reviews sent at once cannot both slip through). */
+    /**
+     * Today's counters, locked until the transaction ends (the member's DAY row first, then these counters): two
+     * reviews sent at once cannot both slip through.
+     */
     public Usage lockUsage(long userId, LocalDate day) {
-        jdbc.update("""
-                INSERT INTO user_daily_usage (user_id, usage_date) VALUES (?, ?)
-                ON DUPLICATE KEY UPDATE posts = posts""", userId, Date.valueOf(day));
-        return jdbc.queryForObject(
-                "SELECT posts, videos FROM user_daily_usage WHERE user_id = ? AND usage_date = ? FOR UPDATE",
-                (rs, i) -> new Usage(rs.getInt(1), rs.getInt(2)), userId, Date.valueOf(day));
+        return usage(UsageCounters.lockDayAndCounters(jdbc, userId, day, UsageCounters.POSTS, UsageCounters.VIDEOS));
     }
 
+    /** Counts a new review and a video; 0 adds nothing. After {@link #lockUsage} in the same transaction. */
     public void addUsage(long userId, LocalDate day, int posts, int videos) {
-        jdbc.update("""
-                INSERT INTO user_daily_usage (user_id, usage_date, posts, videos) VALUES (?, ?, ?, ?)
-                ON DUPLICATE KEY UPDATE posts = posts + ?, videos = videos + ?""",
-                userId, Date.valueOf(day), posts, videos, posts, videos);
+        UsageCounters.add(jdbc, userId, day, UsageCounters.POSTS, posts);
+        UsageCounters.add(jdbc, userId, day, UsageCounters.VIDEOS, videos);
+    }
+
+    private static Usage usage(Map<String, Integer> counters) {
+        return new Usage(counters.get(UsageCounters.POSTS), counters.get(UsageCounters.VIDEOS));
     }
 
     // ---------------------------------------------------------------- reviews
@@ -164,25 +167,17 @@ public class ReviewRepository {
     }
 
     public int pinsToday(long userId, LocalDate day) {
-        Integer n = jdbc.query("SELECT pins FROM user_daily_usage WHERE user_id = ? AND usage_date = ?",
-                (rs, i) -> rs.getInt(1), userId, Date.valueOf(day)).stream().findFirst().orElse(0);
-        return n;
+        return UsageCounters.read(jdbc, userId, day, UsageCounters.PINS).get(UsageCounters.PINS);
     }
 
-    /** Today's pins, the usage row locked until the transaction ends. */
+    /** Today's pins, the member's DAY row and the PINS counter locked until the transaction ends. */
     public int lockPins(long userId, LocalDate day) {
-        jdbc.update("""
-                INSERT INTO user_daily_usage (user_id, usage_date) VALUES (?, ?)
-                ON DUPLICATE KEY UPDATE pins = pins""", userId, Date.valueOf(day));
-        return jdbc.queryForObject(
-                "SELECT pins FROM user_daily_usage WHERE user_id = ? AND usage_date = ? FOR UPDATE",
-                Integer.class, userId, Date.valueOf(day));
+        return UsageCounters.lockDayAndCounters(jdbc, userId, day, UsageCounters.PINS).get(UsageCounters.PINS);
     }
 
+    /** Counts a new pin. After {@link #lockPins} in the same transaction. */
     public void addPin(long userId, LocalDate day) {
-        jdbc.update("""
-                INSERT INTO user_daily_usage (user_id, usage_date, pins) VALUES (?, ?, 1)
-                ON DUPLICATE KEY UPDATE pins = pins + 1""", userId, Date.valueOf(day));
+        UsageCounters.add(jdbc, userId, day, UsageCounters.PINS, 1);
     }
 
     public record NearPlace(long id, String nameVi, String nameJa, String nameEn, String categoryName, double lat,
@@ -224,27 +219,25 @@ public class ReviewRepository {
 
     /**
      * How many of this member's pins went on the map without a Moderator between {@code from} and {@code to} (a Japan
-     * day): "AUTO" now, "TOP_RANK" for the rule before it.
+     * day): "AUTO" now, "TOP_RANK" for the rule before it (their PIN_APPROVED rows in {@code activity_logs}, block K5).
      */
     public int autoApprovedBetween(long userId, Instant from, Instant to) {
         Integer n = jdbc.queryForObject("""
-                SELECT COUNT(*) FROM place_history
-                WHERE actor_id = ? AND action = 'APPROVED' AND created_at >= ? AND created_at < ?
-                  AND JSON_UNQUOTE(JSON_EXTRACT(detail, '$.via')) IN ('AUTO', 'TOP_RANK')""",
+                SELECT COUNT(*) FROM activity_logs
+                WHERE actor_id = ? AND action = 'PIN_APPROVED' AND target_type = 'PLACE'
+                  AND created_at >= ? AND created_at < ?
+                  AND JSON_UNQUOTE(JSON_EXTRACT(history_detail, '$.via')) IN ('AUTO', 'TOP_RANK')""",
                 Integer.class, userId, Timestamp.from(from), Timestamp.from(to));
         return n == null ? 0 : n;
     }
 
     /**
      * A pin approved by the Moderators' rule ({@code pin_auto_*} settings) goes on the map at once; no Moderator took
-     * part, so reviewed_by stays empty and the history says "via AUTO".
+     * part, so reviewed_by stays empty and the history says "via AUTO" (the PIN_APPROVED row PinService writes).
      */
-    public void approveOwnPin(long placeId, long userId, Instant now) {
+    public void approveOwnPin(long placeId, Instant now) {
         Timestamp at = Timestamp.from(now);
         jdbc.update("UPDATE places SET status = 'ACTIVE', reviewed_at = ?, updated_at = ? WHERE id = ?", at, at, placeId);
-        jdbc.update("""
-                INSERT INTO place_history (place_id, action, actor_id, detail, created_at)
-                VALUES (?, 'APPROVED', ?, JSON_OBJECT('via', 'AUTO'), ?)""", placeId, userId, at);
     }
 
     /**
@@ -273,11 +266,8 @@ public class ReviewRepository {
             ps.setTimestamp(11, at);
             return ps;
         }, key);
-        long id = key.getKey().longValue();
-        jdbc.update("""
-                INSERT INTO place_history (place_id, action, actor_id, detail, created_at)
-                VALUES (?, 'CREATED', ?, JSON_OBJECT('source', 'USER', 'via', 'PIN'), ?)""", id, userId, at);
-        return id;
+        // Its PIN_CREATED row in activity_logs is written by PinService (block K5)
+        return key.getKey().longValue();
     }
 
     // ---------------------------------------------------------------- media
@@ -288,30 +278,37 @@ public class ReviewRepository {
     /** Photos and the video of the review that were not deleted, in order. */
     public List<AttachedMedia> media(long reviewId) {
         return jdbc.query("""
-                SELECT m.id, m.media_type, m.storage_key, m.scan_status FROM review_media rm
-                JOIN media m ON m.id = rm.media_id
-                WHERE rm.review_id = ? AND m.deleted_at IS NULL ORDER BY rm.sort_order, m.id""",
+                SELECT m.id, m.media_type, m.storage_key, m.scan_status FROM media m
+                WHERE m.review_id = ? AND m.deleted_at IS NULL ORDER BY m.sort_order, m.id""",
                 (rs, i) -> new AttachedMedia(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4)),
                 reviewId);
     }
 
     public List<Long> allMediaIds(long reviewId) {
-        return jdbc.query("SELECT media_id FROM review_media WHERE review_id = ?", (rs, i) -> rs.getLong(1), reviewId);
+        return jdbc.query("SELECT id FROM media WHERE review_id = ?", (rs, i) -> rs.getLong(1), reviewId);
     }
 
+    /**
+     * Attaches a file {@code MediaService.save} just stored to the review. A file belongs to at most one post or
+     * review (V43): one already attached to something is never moved, the review is rolled back instead.
+     */
     public void linkMedia(long reviewId, long mediaId, int order) {
-        jdbc.update("INSERT INTO review_media (review_id, media_id, sort_order) VALUES (?, ?, ?)",
-                reviewId, mediaId, order);
+        int n = jdbc.update("""
+                UPDATE media SET review_id = ?, sort_order = ? WHERE id = ? AND blog_id IS NULL AND review_id IS NULL""",
+                reviewId, order, mediaId);
+        if (n != 1) {
+            throw new IllegalStateException("Media " + mediaId + " is already attached to a post or review");
+        }
     }
 
     public void setMediaOrder(long reviewId, long mediaId, int order) {
-        jdbc.update("UPDATE review_media SET sort_order = ? WHERE review_id = ? AND media_id = ?",
-                order, reviewId, mediaId);
+        jdbc.update("UPDATE media SET sort_order = ? WHERE id = ? AND review_id = ?",
+                order, mediaId, reviewId);
     }
 
     public void unlinkMedia(long reviewId, List<Long> mediaIds) {
         for (Long id : mediaIds) {
-            jdbc.update("DELETE FROM review_media WHERE review_id = ? AND media_id = ?", reviewId, id);
+            jdbc.update("UPDATE media SET review_id = NULL WHERE review_id = ? AND id = ?", reviewId, id);
         }
     }
 }

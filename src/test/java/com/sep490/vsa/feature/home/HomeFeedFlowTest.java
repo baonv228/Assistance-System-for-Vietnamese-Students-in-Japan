@@ -4,7 +4,7 @@ import com.jayway.jsonpath.JsonPath;
 import com.sep490.vsa.common.security.AppUserPrincipal;
 import com.sep490.vsa.feature.blog.ActiveAuthors;
 import com.sep490.vsa.feature.blog.BlogFeedRepository;
-import com.sep490.vsa.feature.blog.FeaturedSnapshotService;
+import com.sep490.vsa.feature.blog.FeaturedPostService;
 import com.sep490.vsa.feature.guide.GuideProgressService;
 import com.sep490.vsa.feature.home.HomeDtos.Featured;
 import com.sep490.vsa.feature.home.HomeDtos.FeedPost;
@@ -18,6 +18,7 @@ import com.sep490.vsa.feature.home.HomeDtos.Stats;
 import com.sep490.vsa.feature.home.HomeDtos.Tag;
 import com.sep490.vsa.feature.phrase.PhraseOfDayService;
 import com.sep490.vsa.feature.quest.QuestService;
+import com.sep490.vsa.feature.tag.TagTestSupport;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -81,7 +82,7 @@ class HomeFeedFlowTest {
     @Autowired
     private JdbcTemplate jdbc;
     @Autowired
-    private FeaturedSnapshotService featuredPosts;
+    private FeaturedPostService featuredPosts;
     @Autowired
     private GuideProgressService guideProgress;
     @Autowired
@@ -172,11 +173,11 @@ class HomeFeedFlowTest {
             Instant now = Instant.now();
             long inArea = blog(author, "POST", "PUBLISHED", now.minusSeconds(3 * 3600), 0, 0, true, null);
             long inPrefecture = blog(author, "POST", "PUBLISHED", now.minusSeconds(2 * 3600), 0, 0, false, null);
-            jdbc.update("INSERT INTO blog_place_links (blog_id, place_id) VALUES (?, ?)", inPrefecture, other);
+            jdbc.update("INSERT INTO content_links (blog_id, place_id) VALUES (?, ?)", inPrefecture, other);
             long elsewhere = blog(author, "POST", "PUBLISHED", now.minusSeconds(3600), HUGE, 0, false, null);
             // Linked to both: one reason, naming the place in the area
             long both = blog(author, "POST", "PUBLISHED", now.minusSeconds(4 * 3600), 0, 0, true, null);
-            jdbc.update("INSERT INTO blog_place_links (blog_id, place_id) VALUES (?, ?)", both, other);
+            jdbc.update("INSERT INTO content_links (blog_id, place_id) VALUES (?, ?)", both, other);
 
             List<Map<String, Object>> feed = forYou(viewer);
             assertThat(ids(feed)).startsWith(inArea, both, inPrefecture);
@@ -299,11 +300,11 @@ class HomeFeedFlowTest {
 
         save(viewer, blog(author, "POST", "PUBLISHED", now, 0, 0, false, "Nhà ở"), now);
         assertThat(home.member(viewer).interests()).containsExactly("Nhà ở");
-        jdbc.update("UPDATE blog_topics SET is_active = FALSE WHERE name = 'Nhà ở'");
+        jdbc.update("UPDATE catalog_items SET is_active = FALSE WHERE scope = 'BLOG_TOPIC' AND name = 'Nhà ở'");
         try {
             assertThat(home.member(viewer).interests()).isEmpty();
         } finally {
-            jdbc.update("UPDATE blog_topics SET is_active = TRUE WHERE name = 'Nhà ở'");
+            jdbc.update("UPDATE catalog_items SET is_active = TRUE WHERE scope = 'BLOG_TOPIC' AND name = 'Nhà ở'");
         }
     }
 
@@ -423,7 +424,7 @@ class HomeFeedFlowTest {
         // Nothing chosen, nothing done: no interest, "Tất cả" only
         assertThat(scopeCodes(page(viewer, null, 0))).containsExactly("ALL");
 
-        long topicId = jdbc.queryForObject("SELECT id FROM blog_topics WHERE name = 'Học tiếng Nhật'", Long.class);
+        long topicId = jdbc.queryForObject("SELECT id FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND name = 'Học tiếng Nhật'", Long.class);
         mvc.perform(put("/api/me/interests").session(session(viewer))
                         .cookie(new Cookie("XSRF-TOKEN", CSRF)).header("X-XSRF-TOKEN", CSRF)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"topicIds\":[" + topicId + "]}"))
@@ -453,9 +454,8 @@ class HomeFeedFlowTest {
         String hiddenTag = "Tag tắt " + word;
         jdbc.update("INSERT INTO tag_types (name, description, color, is_active) VALUES (?, 'test', 'gray', FALSE)",
                 hiddenTag);
-        jdbc.update("""
-                INSERT INTO user_tags (user_id, tag_type_id, granted_by)
-                SELECT ?, id, ? FROM tag_types WHERE name IN ('Mentor', ?)""", author, staff, hiddenTag);
+        TagTestSupport.grant(jdbc, author, "Mentor", staff);
+        TagTestSupport.grant(jdbc, author, hiddenTag, staff);
         try {
             FeedPost first = home.member(viewer).forYou().get(0);
             assertThat(first.id()).isEqualTo(post);
@@ -466,14 +466,14 @@ class HomeFeedFlowTest {
             assertThat(featured.authorTags()).extracting(Tag::name).containsExactly("Mentor");
 
             // "Nhà ở" switched off by the Admin: no stage badge and no topic label any more
-            jdbc.update("UPDATE blog_topics SET is_active = FALSE WHERE name = 'Nhà ở'");
+            jdbc.update("UPDATE catalog_items SET is_active = FALSE WHERE scope = 'BLOG_TOPIC' AND name = 'Nhà ở'");
             first = home.member(viewer).forYou().get(0);
             assertThat(first.id()).isEqualTo(post);
             assertThat(first.reason()).isNull();
             assertThat(first.topicName()).isNull();
         } finally {
-            jdbc.update("UPDATE blog_topics SET is_active = TRUE WHERE name = 'Nhà ở'");
-            jdbc.update("DELETE FROM user_tags WHERE user_id = ?", author);
+            jdbc.update("UPDATE catalog_items SET is_active = TRUE WHERE scope = 'BLOG_TOPIC' AND name = 'Nhà ở'");
+            jdbc.update("DELETE FROM tag_requests WHERE user_id = ?", author);
             jdbc.update("DELETE FROM tag_types WHERE name = ?", hiddenTag);
         }
     }
@@ -848,7 +848,7 @@ class HomeFeedFlowTest {
         long id = jdbc.queryForObject("SELECT MAX(id) FROM blogs WHERE author_id = ? AND title = ?", Long.class,
                 authorId, title);
         if (inArea) {
-            jdbc.update("INSERT INTO blog_place_links (blog_id, place_id) VALUES (?, ?)", id, place);
+            jdbc.update("INSERT INTO content_links (blog_id, place_id) VALUES (?, ?)", id, place);
         }
         if (topicName != null) {
             topic(id, topicName);
@@ -865,7 +865,7 @@ class HomeFeedFlowTest {
         long id = jdbc.queryForObject("SELECT MAX(id) FROM blogs WHERE author_id = ? AND title = ?", Long.class,
                 authorId, title);
         if (inArea) {
-            jdbc.update("INSERT INTO blog_place_links (blog_id, place_id) VALUES (?, ?)", id, place);
+            jdbc.update("INSERT INTO content_links (blog_id, place_id) VALUES (?, ?)", id, place);
         }
         if (topicName != null) {
             topic(id, topicName);
@@ -874,25 +874,25 @@ class HomeFeedFlowTest {
     }
 
     private void topic(long blogId, String topicName) {
-        jdbc.update("INSERT INTO blog_topic_links (blog_id, topic_id) SELECT ?, id FROM blog_topics WHERE name = ?",
+        jdbc.update("INSERT INTO content_links (blog_id, topic_id) SELECT ?, id FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND name = ?",
                 blogId, topicName);
     }
 
     /** The member chose these topics ("Chủ đề quan tâm"). */
     private void choose(long userId, String... topicNames) {
         for (String name : topicNames) {
-            jdbc.update("INSERT INTO user_interest_topics (user_id, topic_id) SELECT ?, id FROM blog_topics WHERE name = ?",
+            jdbc.update("INSERT INTO interactions (user_id, topic_id, kind) SELECT ?, id, 'INTEREST' FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND name = ?",
                     userId, name);
         }
     }
 
     private void like(long userId, long blogId, Instant at) {
-        jdbc.update("INSERT INTO blog_likes (blog_id, user_id, created_at) VALUES (?, ?, ?)", blogId, userId,
+        jdbc.update("INSERT INTO interactions (blog_id, user_id, kind, created_at) VALUES (?, ?, 'LIKE', ?)", blogId, userId,
                 Timestamp.from(at));
     }
 
     private void save(long userId, long blogId, Instant at) {
-        jdbc.update("INSERT INTO saved_blogs (blog_id, user_id, created_at) VALUES (?, ?, ?)", blogId, userId,
+        jdbc.update("INSERT INTO interactions (blog_id, user_id, kind, created_at) VALUES (?, ?, 'SAVE', ?)", blogId, userId,
                 Timestamp.from(at));
     }
 
@@ -964,7 +964,7 @@ class HomeFeedFlowTest {
         Long n = new NamedParameterJdbcTemplate(jdbc).queryForObject("""
                 SELECT COUNT(*) FROM blogs b WHERE b.status = 'PUBLISHED' AND b.blog_type = 'POST'
                 AND b.author_id <> :userId AND %s AND EXISTS (
-                    SELECT 1 FROM blog_topic_links btl JOIN blog_topics t ON t.id = btl.topic_id
+                    SELECT 1 FROM content_links btl JOIN catalog_items t ON t.id = btl.topic_id AND t.scope = 'BLOG_TOPIC'
                     WHERE btl.blog_id = b.id AND t.is_active AND t.name IN (:names))""".formatted(ActiveAuthors.of("b")),
                 new MapSqlParameterSource("userId", userId).addValue("names", topicNames), Long.class);
         return n == null ? 0 : n;

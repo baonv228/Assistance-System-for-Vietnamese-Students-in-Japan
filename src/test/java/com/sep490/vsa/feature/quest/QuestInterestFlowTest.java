@@ -78,7 +78,7 @@ class QuestInterestFlowTest extends QuestFlowSupport {
         }
         guides.clear();
         for (String code : guideTopics) {
-            jdbc.update("DELETE FROM guide_topics WHERE code = ?", code);
+            jdbc.update("DELETE FROM catalog_items WHERE scope = 'GUIDE_TOPIC' AND code = ?", code);
         }
         guideTopics.clear();
         for (long id : blogs) {
@@ -86,8 +86,8 @@ class QuestInterestFlowTest extends QuestFlowSupport {
         }
         blogs.clear();
         for (long id : blogTopics) {
-            jdbc.update("DELETE FROM user_interest_topics WHERE topic_id = ?", id);
-            jdbc.update("DELETE FROM blog_topics WHERE id = ?", id);
+            jdbc.update("DELETE FROM interactions WHERE topic_id = ? AND kind = 'INTEREST'", id);
+            jdbc.update("DELETE FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND id = ?", id);
         }
         blogTopics.clear();
         staff = null;
@@ -246,9 +246,9 @@ class QuestInterestFlowTest extends QuestFlowSupport {
         Topic unmapped = blogTopic("QI Unmapped");
         Topic empty = blogTopic("QI Empty", "topic:" + gone, "topic:nosuchtopic");
         Topic other = blogTopic("QI Khác", "topic:" + t1);
-        jdbc.update("UPDATE blog_topics SET is_other = TRUE WHERE id = ?", other.id());
+        jdbc.update("UPDATE catalog_items SET is_other = TRUE WHERE scope = 'BLOG_TOPIC' AND id = ?", other.id());
         Topic off = blogTopic("QI Off", "topic:" + t1);
-        jdbc.update("UPDATE blog_topics SET is_active = FALSE WHERE id = ?", off.id());
+        jdbc.update("UPDATE catalog_items SET is_active = FALSE WHERE scope = 'BLOG_TOPIC' AND id = ?", off.id());
         Topic a = blogTopic("QI A", "topic:" + t1);
         Topic b = blogTopic("QI B", "topic:" + t2);
         Topic c = blogTopic("QI C", "topic:" + t3);
@@ -327,14 +327,17 @@ class QuestInterestFlowTest extends QuestFlowSupport {
         List<String> stageTopics = settings.topicsFor("ARR");
         assertThat(stageTopics).isNotEmpty();
         String stageTopic = stageTopics.get(0);
-        boolean existed = rows("SELECT COUNT(*) FROM learning_topics WHERE id = ?", stageTopic) > 0;
+        boolean existed = rows("SELECT COUNT(*) FROM catalog_items WHERE scope = 'LEARNING_TOPIC' AND code = ?",
+                stageTopic) > 0;
         if (!existed) {
-            jdbc.update("INSERT INTO learning_topics (id, name, icon) VALUES (?, 'Giai đoạn QI', 'label')", stageTopic);
+            jdbc.update("""
+                    INSERT INTO catalog_items (scope, code, name, icon)
+                    VALUES ('LEARNING_TOPIC', ?, 'Giai đoạn QI', 'label')""", stageTopic);
         }
         try {
             List<Long> entries = phrases(5);
             for (long id : entries) {
-                jdbc.update("INSERT INTO phrase_topic_links (phrase_id, topic_id) VALUES (?, ?)", id, stageTopic);
+                linkTopic(id, stageTopic);
             }
             isolateLibrary();
 
@@ -345,8 +348,7 @@ class QuestInterestFlowTest extends QuestFlowSupport {
             assertThat(topic.path("reason").get("detail").isNull()).isTrue();
         } finally {
             if (!existed) {
-                jdbc.update("DELETE FROM phrase_topic_links WHERE topic_id = ?", stageTopic);
-                jdbc.update("DELETE FROM learning_topics WHERE id = ?", stageTopic);
+                deleteLearningTopic(stageTopic);
             }
         }
     }
@@ -650,14 +652,15 @@ class QuestInterestFlowTest extends QuestFlowSupport {
                 .containsExactly("topic:health", "category:hospital", "category:pharmacy");
         assertThat(interest.groupsOfGuideTopic("transport")).containsExactly("topic:train", "category:station");
         assertThat(interest.groupsOfGuideTopic("WORK")).isEmpty();
-        List<String> blogNames = jdbc.queryForList("SELECT name FROM blog_topics WHERE NOT is_other", String.class);
+        List<String> blogNames = jdbc.queryForList("SELECT name FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND NOT is_other", String.class);
         for (String name : List.of("Thủ tục giấy tờ", "Visa và cư trú", "Nhà ở", "Ăn uống", "Đi lại",
                 "Học tiếng Nhật", "Y tế", "Mua sắm", "Ngân hàng và tiền", "Sau khi về nước")) {
             assertThat(blogNames).as("V1 still names the topic " + name).contains(name);
             assertThat(interest.groupsOfBlogTopic(name)).as(name).isNotEmpty();
         }
         for (String code : List.of("LIVING", "PROCEDURES", "STUDY", "HOUSING", "HEALTH", "TRANSPORT")) {
-            assertThat(rows("SELECT COUNT(*) FROM guide_topics WHERE code = ?", code)).as(code).isEqualTo(1);
+            assertThat(rows("SELECT COUNT(*) FROM catalog_items WHERE scope = 'GUIDE_TOPIC' AND code = ?", code))
+                    .as(code).isEqualTo(1);
             assertThat(interest.groupsOfGuideTopic(code)).as(code).isNotEmpty();
         }
         for (List<String> groups : List.of(blogMapping.values(), guideMapping.values()).stream()
@@ -956,9 +959,9 @@ class QuestInterestFlowTest extends QuestFlowSupport {
     /** A blog topic made for this test (unique name), mapped to these groups. */
     private Topic blogTopic(String name, String... groups) {
         String unique = name + " " + rand();
-        jdbc.update("INSERT INTO blog_topics (name, is_other, sort_order, is_active) VALUES (?, FALSE, 50, TRUE)",
+        jdbc.update("INSERT INTO catalog_items (scope, name, is_other, sort_order, is_active) VALUES ('BLOG_TOPIC', ?, FALSE, 50, TRUE)",
                 unique);
-        long id = jdbc.queryForObject("SELECT id FROM blog_topics WHERE name = ?", Long.class, unique);
+        long id = jdbc.queryForObject("SELECT id FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND name = ?", Long.class, unique);
         blogTopics.add(id);
         if (groups.length > 0) {
             settings.getInterest().getBlogTopics().put(unique, List.of(groups));
@@ -973,18 +976,20 @@ class QuestInterestFlowTest extends QuestFlowSupport {
 
     private String guideTopicTitled(String title, String... groups) {
         String code = "QI" + rand().toUpperCase();
-        jdbc.update("INSERT INTO guide_topics (code, title, sort_order) VALUES (?, ?, 50)", code, title);
+        jdbc.update("INSERT INTO catalog_items (scope, code, name, sort_order) VALUES ('GUIDE_TOPIC', ?, ?, 50)",
+                code, title);
         guideTopics.add(code);
         settings.getInterest().getGuideTopics().put(code, List.of(groups));
         return code;
     }
 
     private String titleOf(String guideTopic) {
-        return jdbc.queryForObject("SELECT title FROM guide_topics WHERE code = ?", String.class, guideTopic);
+        return jdbc.queryForObject("SELECT name FROM catalog_items WHERE scope = 'GUIDE_TOPIC' AND code = ?",
+                String.class, guideTopic);
     }
 
     private void choose(long userId, Topic topic) {
-        jdbc.update("INSERT INTO user_interest_topics (user_id, topic_id) VALUES (?, ?)", userId, topic.id());
+        jdbc.update("INSERT INTO interactions (user_id, topic_id, kind) VALUES (?, ?, 'INTEREST')", userId, topic.id());
     }
 
     private long author() {
@@ -1011,18 +1016,18 @@ class QuestInterestFlowTest extends QuestFlowSupport {
         long id = jdbc.queryForObject("SELECT id FROM blogs WHERE title = ?", Long.class, title);
         blogs.add(id);
         for (Topic topic : topics) {
-            jdbc.update("INSERT INTO blog_topic_links (blog_id, topic_id) VALUES (?, ?)", id, topic.id());
+            jdbc.update("INSERT INTO content_links (blog_id, topic_id) VALUES (?, ?)", id, topic.id());
         }
         return id;
     }
 
     private void like(long userId, long blogId, int daysAgo) {
-        jdbc.update("INSERT INTO blog_likes (blog_id, user_id, created_at) VALUES (?, ?, ?)", blogId, userId,
+        jdbc.update("INSERT INTO interactions (blog_id, user_id, kind, created_at) VALUES (?, ?, 'LIKE', ?)", blogId, userId,
                 daysAgo(daysAgo));
     }
 
     private void saveBlog(long userId, long blogId, int daysAgo) {
-        jdbc.update("INSERT INTO saved_blogs (blog_id, user_id, created_at) VALUES (?, ?, ?)", blogId, userId,
+        jdbc.update("INSERT INTO interactions (blog_id, user_id, kind, created_at) VALUES (?, ?, 'SAVE', ?)", blogId, userId,
                 daysAgo(daysAgo));
     }
 
@@ -1042,8 +1047,9 @@ class QuestInterestFlowTest extends QuestFlowSupport {
     private long guide(String topicCode, boolean published, boolean deleted) {
         String title = "QI cẩm nang " + UUID.randomUUID();
         jdbc.update("""
-                INSERT INTO guide_items (stage_code, title, topic_code, published, deleted_at, created_by, updated_by)
-                VALUES ('ARR', ?, ?, ?, ?, ?, ?)""", title, topicCode, published,
+                INSERT INTO guide_items (stage_code, title, topic_id, published, deleted_at, created_by, updated_by)
+                VALUES ('ARR', ?, (SELECT id FROM catalog_items WHERE scope = 'GUIDE_TOPIC' AND code = ?), ?, ?, ?, ?)""",
+                title, topicCode, published,
                 deleted ? Timestamp.from(clock.instant()) : null, staff(), staff());
         long id = jdbc.queryForObject("SELECT id FROM guide_items WHERE title = ?", Long.class, title);
         guides.add(id);
@@ -1051,12 +1057,12 @@ class QuestInterestFlowTest extends QuestFlowSupport {
     }
 
     private void saveGuide(long userId, long guideId, int daysAgo) {
-        jdbc.update("INSERT INTO saved_guides (user_id, guide_id, created_at) VALUES (?, ?, ?)", userId, guideId,
+        jdbc.update("INSERT INTO interactions (user_id, guide_id, kind, created_at) VALUES (?, ?, 'SAVE', ?)", userId, guideId,
                 daysAgo(daysAgo));
     }
 
     private void doneGuide(long userId, long guideId, int daysAgo) {
-        jdbc.update("INSERT INTO user_guide_progress (user_id, item_id, done_at) VALUES (?, ?, ?)", userId, guideId,
+        jdbc.update("INSERT INTO interactions (user_id, guide_id, kind, created_at) VALUES (?, ?, 'DONE', ?)", userId, guideId,
                 daysAgo(daysAgo));
     }
 
@@ -1066,7 +1072,7 @@ class QuestInterestFlowTest extends QuestFlowSupport {
         jdbc.update("INSERT INTO guide_preparation_tasks (guide_id, title, sort_order) VALUES (?, ?, 0)", guideId,
                 title);
         long task = jdbc.queryForObject("SELECT id FROM guide_preparation_tasks WHERE title = ?", Long.class, title);
-        jdbc.update("INSERT INTO guide_preparation_progress (user_id, task_id, completed_at) VALUES (?, ?, ?)", userId,
+        jdbc.update("INSERT INTO interactions (user_id, guide_task_id, kind, created_at) VALUES (?, ?, 'DONE', ?)", userId,
                 task, daysAgo(daysAgo));
     }
 }

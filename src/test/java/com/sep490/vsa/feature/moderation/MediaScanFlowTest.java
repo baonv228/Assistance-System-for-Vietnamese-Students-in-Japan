@@ -8,6 +8,7 @@ import com.sep490.vsa.feature.media.MediaStorage;
 import com.sep490.vsa.feature.moderation.ImageModerator.Verdict;
 import com.sep490.vsa.feature.moderation.MediaReader.Flag;
 import com.sep490.vsa.feature.moderation.MediaReader.Reading;
+import com.sep490.vsa.feature.tag.TagTestSupport;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -118,8 +119,8 @@ class MediaScanFlowTest {
         tagged = user("USER", 30);
         staff = user("MODERATOR", 30);
         long mentorTag = jdbc.queryForObject("SELECT id FROM tag_types WHERE name = 'Mentor'", Long.class);
-        jdbc.update("INSERT INTO user_tags (user_id, tag_type_id, granted_by) VALUES (?, ?, ?)", tagged, mentorTag, staff);
-        topic = jdbc.queryForObject("SELECT id FROM blog_topics WHERE name = 'Kinh nghiệm'", Long.class);
+        TagTestSupport.grant(jdbc, tagged, mentorTag, staff);
+        topic = jdbc.queryForObject("SELECT id FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND name = 'Kinh nghiệm'", Long.class);
     }
 
     // ---------------------------------------------------------------- photos: the image scanner, then the reader
@@ -736,7 +737,7 @@ class MediaScanFlowTest {
 
     /** The one file of the post. */
     private long mediaOf(long blogId) {
-        return jdbc.queryForObject("SELECT media_id FROM blog_media WHERE blog_id = ?", Long.class, blogId);
+        return jdbc.queryForObject("SELECT id FROM media WHERE blog_id = ?", Long.class, blogId);
     }
 
     private String storageKey(long blogId) {

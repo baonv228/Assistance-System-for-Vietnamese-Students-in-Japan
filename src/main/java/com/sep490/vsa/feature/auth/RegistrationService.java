@@ -227,7 +227,8 @@ public class RegistrationService {
         if (toMailbox.size() >= AuthRules.CODES_PER_DAY) {
             throw ApiException.tooManyRequests("Email này đã nhận quá nhiều mã hôm nay. Vui lòng thử lại vào ngày mai.");
         }
-        // Every code counts here (any purpose): they all go out through the same mail account
+        // Every sign-up code counts here (any purpose): they all go out through the same mail account. The reset links
+        // of accounts (same table, no email) are not counted, as before.
         if (lastDay.size() >= AuthRules.CODES_PER_DAY_SITE) {
             throw ApiException.tooManyRequests(
                     "Hôm nay Senpai ơi đã gửi quá nhiều mã xác thực. Vui lòng thử lại sau vài giờ.");

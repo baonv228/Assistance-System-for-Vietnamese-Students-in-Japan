@@ -9,6 +9,7 @@ import com.sep490.vsa.feature.admin.AdminAccountDtos.RankInfo;
 import com.sep490.vsa.feature.admin.AdminAccountDtos.SafetyMetrics;
 import com.sep490.vsa.feature.admin.AdminDtos.TagChip;
 import com.sep490.vsa.feature.admin.AdminDtos.UserItem;
+import com.sep490.vsa.feature.user.Ranks;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -66,12 +67,9 @@ public class AdminAccountDetailService {
         return new ModeratorCapacity(active == null ? 0 : active, userService.getMaxModeratorsAllowed());
     }
 
-    /** Hạng cao nhất mà tổng điểm đã đạt; null nếu bảng ranks trống. */
+    /** Hạng cao nhất mà tổng điểm đã đạt (hằng số {@link Ranks}); null khi chưa đạt hạng nào (điểm âm). */
     private RankInfo rankOf(int points) {
-        List<RankInfo> ranks = jdbc.query(
-                "SELECT name, min_points FROM ranks WHERE min_points <= ? ORDER BY min_points DESC LIMIT 1",
-                (rs, i) -> new RankInfo(rs.getString(1), rs.getInt(2)), points);
-        return ranks.isEmpty() ? null : ranks.get(0);
+        return Ranks.of(points).map(r -> new RankInfo(r.name(), r.minPoints())).orElse(null);
     }
 
     /**

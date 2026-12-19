@@ -404,6 +404,168 @@ class AssistantDocumentFlowTest extends AssistantTestSupport {
         assertThat(documentsUsed(member.id())).isEqualTo(3);
     }
 
+    /** A New Year card of one photo (c=177), its translation and Japanese text as given. */
+    private String card(String translation, String originalText) throws Exception {
+        ObjectNode node = sorted("LETTER");
+        node.put("docType", "Thiệp chúc mừng năm mới (年賀状)").put("sender", "")
+                .put("summary", "Thiệp chúc mừng năm mới gửi bạn.").put("translation", translation)
+                .put("originalText", originalText).put("urgency", "LOW");
+        node.putArray("deadlines");
+        node.putArray("amounts");
+        node.putArray("actions");
+        return json.writeValueAsString(node);
+    }
+
+    @Test
+    void aShortTextShortenedForNoReasonIsReadOnceMoreInFull() throws Exception {
+        Member member = member();
+        when(llm.aiEnabled()).thenReturn(true);
+        when(retriever.retrieve(anyString(), anyInt())).thenReturn(unsure());
+        // c=177: a card of two lines read as one line and "... (đã rút gọn)"
+        String shortened = card("Thành tâm chúc mừng năm mới... (đã rút gọn)", "謹んで初春のお慶びを申し上げます (đã rút gọn)");
+        String whole = card("Kính chúc mừng năm mới.\nChúc mừng năm mới.",
+                "謹んで初春のお慶びを申し上げます\n明けましておめでとうございます");
+        doReturn(modelSays(shortened)).doReturn(modelSays(whole)).when(llm).generate(any());
+
+        JsonNode result = sendOk(member, null, photo("png"));
+
+        assertThat(result.at("/answer/answerType").asText()).isEqualTo("ANSWERED");
+        assertThat(result.at("/answer/document/translation").asText())
+                .isEqualTo("Kính chúc mừng năm mới.\nChúc mừng năm mới.");
+        assertThat(result.at("/answer/document/originalText").asText()).endsWith("明けましておめでとうございます");
+        assertThat(documentsUsed(member.id())).isEqualTo(1);
+        ArgumentCaptor<LlmRequest> sent = ArgumentCaptor.forClass(LlmRequest.class);
+        verify(llm, times(2)).generate(sent.capture());
+        assertThat(lastText(sent.getAllValues().get(0))).doesNotContain("in full");
+        LlmRequest second = sent.getAllValues().get(1);
+        assertThat(lastText(second)).contains("write both in full").contains("(không đọc rõ)").contains("3000");
+        assertThat(second.turns().get(0).parts()).hasSize(2);
+        // The rules: shortened only past 3,000 characters, unreadable parts marked, no Hán-Nôm, nothing added
+        assertThat(second.systemInstruction()).contains("Write both in full whenever they fit in 3,000 characters")
+                .contains("(không đọc rõ)").contains("never call it \"chữ Hán-Nôm\"")
+                .contains("never add wishes, words or sentences");
+        String stored = jdbc.queryForObject("SELECT content FROM assistant_messages WHERE id = ?", String.class,
+                result.at("/answer/id").asLong());
+        assertThat(stored).contains("明けましておめでとうございます").doesNotContain("rút gọn");
+
+        // The second request failing, or not answering a reading, keeps the first
+        clearInvocations(llm);
+        doReturn(modelSays(shortened)).doThrow(new LlmRequestException(LlmException.Kind.BUSY, "no slot", false, false))
+                .when(llm).generate(any());
+        JsonNode kept = sendOk(member, null, photo("png"));
+        assertThat(kept.at("/answer/answerType").asText()).isEqualTo("ANSWERED");
+        assertThat(kept.at("/answer/document/translation").asText()).endsWith("(đã rút gọn)");
+        clearInvocations(llm);
+        doReturn(modelSays(shortened)).doReturn(modelSays("not json")).when(llm).generate(any());
+        assertThat(sendOk(member, null, photo("png")).at("/answer/document/originalText").asText())
+                .isEqualTo("謹んで初春のお慶びを申し上げます (đã rút gọn)");
+        assertThat(documentsUsed(member.id())).isEqualTo(3);
+
+        // A long text that was really shortened is not asked again
+        clearInvocations(llm);
+        doReturn(modelSays(card("Dài. ".repeat(400) + "(đã rút gọn)", ""))).when(llm).generate(any());
+        assertThat(sendOk(member, null, photo("png")).at("/answer/answerType").asText()).isEqualTo("ANSWERED");
+        verify(llm, times(1)).generate(any());
+    }
+
+    private JsonNode askOk(Member member, long conversationId, String question) throws Exception {
+        MvcResult result = mvc.perform(csrf(post("/api/me/assistant/ask"), member.session())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsBytes(Map.of("conversationId", conversationId, "question", question))))
+                .andReturn();
+        assertThat(result.getResponse().getStatus()).as(result.getResponse().getContentAsString(StandardCharsets.UTF_8))
+                .isEqualTo(200);
+        return data(result.getResponse().getContentAsString(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void aQuestionAfterALetterIsAnsweredFromItsReading() throws Exception {
+        Member member = member();
+        when(llm.aiEnabled()).thenReturn(true);
+        when(llm.model()).thenReturn("gemini-test");
+        when(retriever.retrieve(anyString(), anyInt())).thenReturn(unsure());
+        when(llm.generate(any())).thenReturn(modelSays(reading()));
+        long conversation = sendOk(member, null, photo("png")).path("conversationId").asLong();
+
+        // c=177: "Đầy đủ ra" right after the reading is about the letter, which the knowledge base cannot answer
+        clearInvocations(llm, retriever);
+        when(llm.generate(any())).thenReturn(modelSays(chatJson(true,
+                "Bản dịch đầy đủ:\nKính gửi ông/bà... Số thẻ cư trú [số].\nHạn nộp 31/12/2026. [1]", false, "Nộp ở đâu?")));
+        JsonNode full = askOk(member, conversation, "Đầy đủ ra");
+
+        JsonNode answer = full.path("answer");
+        assertThat(answer.path("answerType").asText()).isEqualTo("ANSWERED");
+        assertThat(answer.path("text").asText()).startsWith("Bản dịch đầy đủ:\nKính gửi").endsWith("[1]");
+        assertThat(answer.path("citations")).hasSize(1);
+        assertThat(answer.at("/citations/0/sourceType").asText()).isEqualTo("LETTER");
+        assertThat(answer.at("/citations/0/title").asText()).isEqualTo("Giấy tờ bạn đã gửi");
+        assertThat(answer.at("/citations/0/heading").asText()).isEqualTo("Thông báo nộp thuế cư trú (住民税 納税通知書)");
+        assertThat(nothing(answer.at("/citations/0/link"))).isTrue();
+        assertThat(answer.path("followUps")).extracting(JsonNode::asText).containsExactly("Nộp ở đâu?");
+        assertThat(questionsUsed(member.id())).isEqualTo(1);
+        // Searched alone, then with what the letter is about (the reading came after any text question)
+        verify(retriever).retrieve("Đầy đủ ra", 5);
+        verify(retriever).retrieve(org.mockito.ArgumentMatchers.startsWith(
+                "Thông báo nộp thuế cư trú (住民税 納税通知書) Bạn cần nộp thuế cư trú năm 2026"), org.mockito.ArgumentMatchers.eq(5));
+        // What the model got: the letter's rules, the reading (masked) as passage [1], room for the whole text
+        ArgumentCaptor<LlmRequest> sent = ArgumentCaptor.forClass(LlmRequest.class);
+        verify(llm).generate(sent.capture());
+        LlmRequest request = sent.getValue();
+        assertThat(request.usageService()).isEqualTo("GEMINI_ASSISTANT_CHAT");
+        assertThat(request.systemInstruction()).isEqualTo(AssistantPrompts.LETTER_RULES)
+                .contains("passage [1] under \"PASSAGES\" is your reading");
+        assertThat(request.maxOutputTokens()).isEqualTo(8_192);
+        assertThat(request.turns()).hasSize(1);
+        assertThat(lastText(request))
+                .startsWith("PASSAGES\n[1] Giấy tờ bạn đã gửi › Thông báo nộp thuế cư trú (住民税 納税通知書)\n")
+                .contains("Nơi gửi: Phòng thuế quận Arakawa").contains("Hạn: 31/12/2026 – Hạn nộp kỳ 3")
+                .contains("Số tiền: 12.000 yên – Số tiền kỳ 3").contains("Việc cần làm:\n- Mang giấy này ra konbini")
+                .contains("Bản dịch tiếng Việt:\nKính gửi ông/bà... Số thẻ cư trú [số].")
+                .contains("Văn bản tiếng Nhật đã đọc:\n住民税 納税通知書\n口座番号 [số]")
+                .doesNotContain("AB12345678CD").doesNotContain("1234 5678 9012").doesNotContain("[2]")
+                .endsWith("QUESTION\nĐầy đủ ra");
+        // Stored: the letter as source without ids of the knowledge base
+        long answerId = answer.path("id").asLong();
+        JsonNode citations = json.readTree(jdbc.queryForObject("SELECT citations FROM assistant_messages WHERE id = ?",
+                String.class, answerId));
+        assertThat(citations.at("/0/sourceType").asText()).isEqualTo("LETTER");
+        assertThat(nothing(citations.at("/0/chunkId"))).isTrue();
+        assertThat(nothing(citations.at("/0/documentId"))).isTrue();
+        JsonNode read = data(mvc.perform(get("/api/me/assistant/conversations/" + conversation)
+                .session(member.session())).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+        assertThat(read.at("/messages/3/citations/0/sourceType").asText()).isEqualTo("LETTER");
+
+        // A question the guides answer: passages the search is sure of follow the letter
+        var konbini = passage(601, 80, "Thuế cư trú", "Nộp ở konbini", "Giấy báo có mã vạch thì nộp được ở konbini.");
+        when(retriever.retrieve(anyString(), anyInt())).thenReturn(confident(konbini));
+        when(llm.generate(any())).thenReturn(modelSays(chatJson(true,
+                "Hạn nộp kỳ 3 là 31/12/2026 [1]. Bạn nộp ở konbini được [2].", false)));
+        JsonNode both = askOk(member, conversation, "Nộp thuế này ở konbini được không?");
+        assertThat(both.at("/answer/citations")).extracting(c -> c.path("sourceType").asText())
+                .containsExactly("LETTER", "GUIDE");
+        assertThat(both.at("/answer/citations/1/link").asText()).isEqualTo("/guides/80");
+        verify(llm, times(2)).generate(sent.capture());
+        LlmRequest second = sent.getAllValues().get(sent.getAllValues().size() - 1);
+        assertThat(second.turns()).hasSize(3);
+        assertThat(second.turns().get(1).parts().get(0).text()).doesNotContain("[1]").startsWith("Bản dịch đầy đủ:");
+        assertThat(lastText(second)).contains("\n\n[2] Thuế cư trú › Nộp ở konbini\n");
+
+        // Nothing in the reading or the guides: told the photos are not kept, the model's call counted
+        when(retriever.retrieve(anyString(), anyInt())).thenReturn(unsure());
+        when(llm.generate(any())).thenReturn(modelSays(chatJson(false, "", false)));
+        JsonNode none = askOk(member, conversation, "Người gửi có số điện thoại không?");
+        assertThat(none.at("/answer/answerType").asText()).isEqualTo("NOT_FOUND");
+        assertThat(none.at("/answer/text").asText()).isEqualTo(AssistantService.LETTER_NOT_FOUND_TEXT);
+        assertThat(questionsUsed(member.id())).isEqualTo(3);
+
+        // Busy: never a quote of the letter; nothing went out, so the question is given back
+        when(llm.generate(any())).thenThrow(new LlmRequestException(LlmException.Kind.BUSY, "no slot", false, false));
+        JsonNode busy = askOk(member, conversation, "Dịch hết ra");
+        assertThat(busy.at("/answer/answerType").asText()).isEqualTo("BUSY");
+        assertThat(busy.at("/answer/text").asText()).doesNotContain("Kính gửi");
+        assertThat(questionsUsed(member.id())).isEqualTo(3);
+    }
+
     @Test
     void readingsOfLettersTakeNoFeedback() throws Exception {
         Member member = member();

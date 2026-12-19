@@ -163,8 +163,9 @@ class ReviewFlowTest {
     @Test
     void newAccountsShareTheDailyLimitWithPosts() throws Exception {
         long fresh = user("USER", 1);
-        jdbc.update("INSERT INTO user_daily_usage (user_id, usage_date, posts) VALUES (?, ?, 3) "
-                + "ON DUPLICATE KEY UPDATE posts = 3", fresh, java.sql.Date.valueOf(java.time.LocalDate.now(java.time.ZoneId.of("Asia/Tokyo"))));
+        jdbc.update("INSERT INTO usage_counters (usage_date, owner_key, user_id, counter, amount) "
+                + "VALUES (?, ?, ?, 'POSTS', 3) ON DUPLICATE KEY UPDATE amount = 3",
+                java.sql.Date.valueOf(java.time.LocalDate.now(java.time.ZoneId.of("Asia/Tokyo"))), fresh, fresh);
         send(post("/api/reviews"), fresh, "{\"placeId\":" + place + ",\"rating\":5,\"content\":\"Hôm nay đăng nhiều quá rồi.\"}")
                 .andExpect(status().isTooManyRequests());
     }
@@ -218,7 +219,7 @@ class ReviewFlowTest {
         await().atMost(Duration.ofSeconds(15)).until(() -> "PUBLISHED".equals(
                 jdbc.queryForObject("SELECT status FROM reviews WHERE id = ?", String.class, id)));
         String key = jdbc.queryForObject("""
-                SELECT m.storage_key FROM review_media rm JOIN media m ON m.id = rm.media_id WHERE rm.review_id = ?""",
+                SELECT m.storage_key FROM media m WHERE m.review_id = ?""",
                 String.class, id);
         assertThat(key).startsWith("review/");
 

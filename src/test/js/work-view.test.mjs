@@ -415,7 +415,10 @@ test("checkModel words the live preview", () => {
     assert.equal(m.minutes, "Ca này 7 giờ (qua nửa đêm)");
     assert.deepEqual(m.blocking, ["Ca này trùng giờ với ca ở Lawson 18/12 18:00–22:00."]);
     assert.equal(m.after, "7 ngày 10–16/12: 29 giờ / 28 giờ sau khi sửa ca này");
-    assert.equal(m.before, "Trước đó: 20 giờ");
+    // an edit: the same window without the shift being edited (a server without addedMinutes: no "tính" part)
+    assert.equal(m.before, "Không tính ca đang sửa: 20 giờ · vượt 1 giờ");
+    assert.equal(m.startDayNote, "");
+    assert.deepEqual(m.others, []);
     assert.equal(m.level.label, "Vượt giới hạn");
     assert.equal(m.capacity, "Ngày 16/12 không còn giờ trong giới hạn nếu không đổi lịch khác (không tính ca đang sửa).");
     assert.equal(m.confirm, true);
@@ -424,6 +427,43 @@ test("checkModel words the live preview", () => {
     assert.equal(plain.after, "");
     assert.equal(V.summaryLine({ rule: "VACATION_DAY", from: "2026-12-26", to: "2026-12-26", forecastMinutes: 480, limitMinutes: 480 }),
         "Ngày 26/12 (kỳ nghỉ dài): 8 giờ / 8 giờ");
+});
+
+test("checkModel: the simulation speaks of its own date, before + added = after (QA report BUG-W002 / BUG-W003)", () => {
+    const day = (minutes, severity) => ({ rule: "VACATION_DAY", from: "2026-12-25", to: "2026-12-25", limitMinutes: 480,
+        forecastMinutes: minutes, remainingMinutes: Math.max(0, 480 - minutes), exceededMinutes: Math.max(0, minutes - 480), severity });
+    const m = V.checkModel({
+        minutes: 479, before: day(0, "NORMAL"), after: day(479, "NORMAL"), addedMinutes: 479, allocation: "SPLIT",
+        warnings: [],
+        otherWarnings: [{ code: "VACATION_DAY_REACHED", severity: "LIMIT_REACHED", ruleCode: "VACATION_DAY",
+            from: "2026-12-27", to: "2026-12-27", message: "Ngày 27/12 (kỳ nghỉ dài): tổng giờ dự kiến đạt đúng giới hạn 8 giờ/ngày." }]
+    });
+    assert.equal(m.after, "Ngày 25/12 (kỳ nghỉ dài): 7 giờ 59 phút / 8 giờ sau khi thêm ca này");
+    assert.equal(m.level.label, "Chưa đến mức nhắc");
+    assert.equal(m.before, "Trước khi thêm ca: 0 phút · ca này thêm 7 giờ 59 phút · còn 1 phút trong giới hạn");
+    assert.equal(m.startDayNote, "");
+    assert.equal(m.warnings.length, 0);
+    assert.equal(m.others.length, 1);
+    assert.equal(m.others[0].level.label, "Đạt đúng giới hạn");
+
+    const reached = V.checkModel({ minutes: 480, before: day(0, "NORMAL"), after: day(480, "LIMIT_REACHED"), addedMinutes: 480 });
+    assert.equal(reached.before, "Trước khi thêm ca: 0 phút · ca này thêm 8 giờ · còn 0 phút trong giới hạn");
+    const edited = V.checkModel({ minutes: 300, before: day(180, "NORMAL"), after: day(480, "LIMIT_REACHED"), addedMinutes: 300 },
+        { editing: true });
+    assert.equal(edited.before, "Không tính ca đang sửa: 3 giờ · ca này tính 5 giờ · còn 0 phút trong giới hạn");
+
+    // a night shift read on its start date (the stricter way): said under the result
+    const night = V.checkModel({ minutes: 480, crossesMidnight: true, before: day(0, "NORMAL"),
+        after: day(480, "LIMIT_REACHED"), addedMinutes: 480, allocation: "START_DAY" });
+    assert.equal(night.startDayNote, V.START_DAY_NOTE);
+    for (const phrase of ["hợp pháp", "an toàn", "được phép làm", "không vi phạm", "tuân thủ", "chắc chắn"]) {
+        assert.ok(!V.START_DAY_NOTE.toLowerCase().includes(phrase), phrase);
+        assert.ok(!m.before.toLowerCase().includes(phrase), phrase);
+    }
+    // nothing to compare: no before line, no note
+    const none = V.checkModel({ minutes: 120, allocation: null });
+    assert.equal(none.before, "");
+    assert.equal(none.startDayNote, "");
 });
 
 test("copyItems: only OK items are copyable, with a reason otherwise", () => {
