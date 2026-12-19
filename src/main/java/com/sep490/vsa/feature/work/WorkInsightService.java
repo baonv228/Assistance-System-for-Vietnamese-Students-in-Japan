@@ -31,6 +31,8 @@ import com.sep490.vsa.feature.work.calc.WorkFormat;
 import com.sep490.vsa.feature.work.rules.Evaluation;
 import com.sep490.vsa.feature.work.rules.RuleBook;
 import com.sep490.vsa.feature.work.rules.Severity;
+import com.sep490.vsa.feature.work.rules.WindowCheck;
+import com.sep490.vsa.feature.work.rules.WindowComparison;
 import com.sep490.vsa.feature.work.rules.WindowSummary;
 import com.sep490.vsa.feature.work.rules.WorkContext;
 import com.sep490.vsa.feature.work.rules.WorkRuleEngine;
@@ -145,8 +147,12 @@ public class WorkInsightService {
 
         DayTotals week = DayTotals.of(weekStart, weekEnd, state.shifts(), Allocation.SPLIT, ctx.vacations());
         SortedMap<LocalDate, Integer> capacities = engine.capacities(ctx, weekStart, weekEnd);
+        // a shift is listed on its start date, while its minutes count on every date they fall on (BUG-W001: a night
+        // shift from Sunday before the week counted in the calendar but not in "Theo nơi làm")
         List<ShiftRow> weekRows = shifts.startingIn(userId, WorkTime.startOf(weekStart),
                 WorkTime.startOf(weekEnd.plusDays(1)), true, true);
+        List<ShiftRow> weekMinutes = shifts.overlapping(userId, WorkTime.startOf(weekStart),
+                WorkTime.startOf(weekEnd.plusDays(1)), false);
         Map<LocalDate, List<Shift>> byDate = new LinkedHashMap<>();
         for (ShiftRow row : weekRows) {
             byDate.computeIfAbsent(row.start().toLocalDate(), d -> new ArrayList<>()).add(WorkViews.shift(row, now));
@@ -180,7 +186,7 @@ public class WorkInsightService {
         return new Overview(today, date, weekStart, weekEnd, places.hasAny(userId), evaluation.status(), current,
                 currentVacation, thisWeek.week(), thisWeek.worst(), days, new Totals(weekActual, weekPlanned, weekActual + weekPlanned),
                 new MonthTotals(monthStart.format(MONTH_KEY), monthActual, monthPlanned, monthActual + monthPlanned),
-                byPlace(weekRows, weekStart, weekEnd), pending, pendingCount, evaluation.warnings(),
+                byPlace(weekMinutes, weekStart, weekEnd), pending, pendingCount, evaluation.warnings(),
                 WorkViews.rules(ctx.rules(), today), ctx.warnMinutes(), WorkWarnings.DISCLAIMER,
                 income.overviewIncome(userId, today, now));
     }
@@ -282,10 +288,25 @@ public class WorkInsightService {
         Evaluation old = evaluator.evaluate(before.context(), ranges);
         Evaluation next = evaluator.evaluate(after.context(), ranges);
 
-        int capacity = evaluator.engine().capacity(without.context(), draft.firstDate());
+        // The main result and the warnings speak of the windows and dates the proposed shift counts in, never of
+        // another date's warning (BUG-W002); "before" is that same window or date without the shift, under the same
+        // allocation (BUG-W003). The confirmation still compares the whole ranges, with the old version.
+        WorkRuleEngine engine = evaluator.engine();
+        WorkContext withShift = after.context();
+        List<LocalDate> dates = draft.firstDate().datesUntil(draft.lastDate().plusDays(1)).toList();
+        WindowComparison compared = engine.compare(without.context(), withShift, dates);
+        List<WindowCheck> own = new ArrayList<>();
+        List<WindowCheck> others = new ArrayList<>();
+        for (WindowCheck check : next.checks()) {
+            (WorkRuleEngine.counts(withShift, check, dates, spanId) ? own : others).add(check);
+        }
+
+        int capacity = engine.capacity(without.context(), draft.firstDate());
         boolean limited = capacity != Integer.MAX_VALUE;
         return new CheckResult(draft.minutes(), ShiftMinutes.crossesMidnight(draft.start(), draft.end()), blocking,
-                evaluator.worst(before.context(), ranges), evaluator.worst(after.context(), ranges), next.warnings(),
+                compared.before(), compared.after(), compared.addedMinutes(),
+                compared.allocation() == null ? null : compared.allocation().name(),
+                engine.warningsOf(withShift, own), engine.warningsOf(withShift, others),
                 WorkRuleEngine.needsConfirmation(old, next), limited ? Math.max(0, capacity) : null,
                 limited ? draft.firstDate() : null, WorkWarnings.DISCLAIMER);
     }
@@ -366,7 +387,9 @@ public class WorkInsightService {
 
     /**
      * Minutes of each place on the dates [from, to] (SPLIT), cancelled shifts left out: actual for COMPLETED, planned
-     * otherwise; places with the most minutes first.
+     * otherwise; places with the most minutes first. {@code rows} = the shifts whose counted time overlaps the dates
+     * ({@link WorkShiftRepository#overlapping}), so the part of a night shift that began the day before {@code from}
+     * counts as it does in the calendar's per-date totals ({@code DayTotals}, same SPLIT allocation).
      */
     static List<PlaceMinutes> byPlace(Collection<ShiftRow> rows, LocalDate from, LocalDate to) {
         Map<Long, int[]> minutes = new LinkedHashMap<>();

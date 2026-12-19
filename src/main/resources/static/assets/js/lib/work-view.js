@@ -725,15 +725,34 @@ export function summaryLine(summary) {
     return `${where}: ${formatMinutes(summary.forecastMinutes)} / ${formatMinutes(summary.limitMinutes)}`;
 }
 
+/** Said under the simulation's result when it reads night shifts on their start date (the stricter way, BR-W03). */
+export const START_DAY_NOTE = "Có ca qua nửa đêm: con số trên tính cả ca vào ngày bắt đầu vì cách tính này cho kết quả nặng hơn, nên có thể khác số giờ chia theo từng ngày trên lịch.";
+
+/**
+ * "Trước khi thêm ca: 0 phút · ca này thêm 7 giờ 59 phút · còn 1 phút trong giới hạn": the same window or date as
+ * `after`, without the shift (an edit: without its old version too, "Không tính ca đang sửa"), and what the shift adds.
+ */
+function beforeLine(before, after, added, editing) {
+    if (!before) return "";
+    const parts = [`${editing ? "Không tính ca đang sửa" : "Trước khi thêm ca"}: ${formatMinutes(before.forecastMinutes)}`];
+    if (added != null) parts.push(`ca này ${editing ? "tính" : "thêm"} ${formatMinutes(added)}`);
+    if (after && Number(after.exceededMinutes) > 0) parts.push(`vượt ${formatMinutes(after.exceededMinutes)}`);
+    else if (after && after.remainingMinutes != null) parts.push(`còn ${formatMinutes(after.remainingMinutes)} trong giới hạn`);
+    return parts.join(" · ");
+}
+
 /**
  * The live preview of the shift form / the result of "Kiểm tra nhận thêm ca":
- * { minutes, blocking[], after, before, level, capacity, confirm, warnings[] } (plain texts).
+ * { minutes, blocking[], after, before, level, startDayNote, capacity, confirm, warnings[], others[] } (plain texts).
+ * `after` / `before` speak of one window or date the shift counts in (server: `after`, `before`, `addedMinutes`);
+ * `others` = warnings of the dates around that the shift does not change (`otherWarnings`).
  * `editing` = the check is about an existing shift (its old version is left out of the numbers).
  */
 export function checkModel(result, { editing = false } = {}) {
     const worked = Number(result?.minutes) || 0;
     const after = result?.after ?? null;
     const before = result?.before ?? null;
+    const added = result?.addedMinutes == null ? null : Number(result.addedMinutes);
     let capacity = "";
     if (result?.maxAdditionalDate && result.maxAdditionalMinutes != null) {
         const day = formatDate(result.maxAdditionalDate);
@@ -746,11 +765,13 @@ export function checkModel(result, { editing = false } = {}) {
         minutes: `Ca này ${formatMinutes(worked)}${result?.crossesMidnight ? " (qua nửa đêm)" : ""}`,
         blocking: (result?.blocking ?? []).map((b) => b.message).filter(Boolean),
         after: after ? `${summaryLine(after)} sau khi ${editing ? "sửa" : "thêm"} ca này` : "",
-        before: before ? `Trước đó: ${formatMinutes(before.forecastMinutes)}` : "",
+        before: beforeLine(before, after, added, editing),
         level: after ? levelOf(after.severity) : null,
+        startDayNote: after && result?.allocation === "START_DAY" ? START_DAY_NOTE : "",
         capacity,
         confirm: Boolean(result?.needsConfirmation),
-        warnings: (result?.warnings ?? []).map(warningModel)
+        warnings: (result?.warnings ?? []).map(warningModel),
+        others: (result?.otherWarnings ?? []).map(warningModel)
     };
 }
 

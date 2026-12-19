@@ -10,7 +10,6 @@ import com.sep490.vsa.feature.work.rules.RuleBook;
 import com.sep490.vsa.feature.work.rules.RuleVersion;
 import com.sep490.vsa.feature.work.rules.Severity;
 import com.sep490.vsa.feature.work.rules.WindowCheck;
-import com.sep490.vsa.feature.work.rules.WindowSummary;
 import com.sep490.vsa.feature.work.rules.WorkContext;
 import com.sep490.vsa.feature.work.rules.WorkRuleEngine;
 import com.sep490.vsa.feature.work.rules.WorkWarning;
@@ -139,18 +138,6 @@ class WorkEvaluator {
                 new ArrayList<>(checks.values()), status);
     }
 
-    /** The worst TERM_WEEK window or VACATION_DAY date ending in the ranges; null when no rule applies there. */
-    WindowSummary worst(WorkContext ctx, List<DateRange> ranges) {
-        WindowSummary worst = null;
-        for (DateRange range : plan(ranges)) {
-            WindowSummary part = engine.worst(ctx, range.from(), range.to());
-            if (part != null && (worst == null || worse(part, worst))) {
-                worst = part;
-            }
-        }
-        return worst;
-    }
-
     /**
      * BR-W07: when the change from {@code before} to {@code after} makes a limit go over (or further over) on a window
      * of the ranges and {@code confirmToken} is not the token of {@code after}, 409 WMSG-05 with the warnings and the
@@ -223,20 +210,6 @@ class WorkEvaluator {
             }
         }
         return pieces;
-    }
-
-    /** Higher severity, then larger forecast − limit, then earlier (the order of {@code WorkRuleEngine.worst}). */
-    private static boolean worse(WindowSummary a, WindowSummary b) {
-        int bySeverity = a.severity().compareTo(b.severity());
-        if (bySeverity != 0) {
-            return bySeverity > 0;
-        }
-        int overA = a.forecastMinutes() - a.limitMinutes();
-        int overB = b.forecastMinutes() - b.limitMinutes();
-        if (overA != overB) {
-            return overA > overB;
-        }
-        return a.to().isBefore(b.to());
     }
 
     /** Dates from..to, inclusive, from ≤ to. */

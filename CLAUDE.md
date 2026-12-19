@@ -1567,6 +1567,18 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   `feature/work/**` (database `asvsj_work_test_20261215`, another with `-Dwork.test.db=`; `feature/work/qa/*` and
   `qa2/*` are the independent QA tests of Phase 1 and Phase 1b–3), `src/test/js/work-view.test.mjs`,
   `work-qa.test.mjs`, `work-money.test.mjs`, `work-qa2.test.mjs`.
+- Fixed after the QA report of 16/12/2026 (`WorkSimulationFlowTest`, REG-01…REG-15; `WorkRuleEngineCompareTest`):
+  "Theo nơi làm" of the overview reads every shift overlapping the week (`WorkShiftRepository.overlapping`, as
+  statistics did), so a night shift from the Sunday before counts its Monday part and the places add up to the week's
+  total (BUG-W001); a shift is still listed on its start date. The simulation (`/shifts/check`,
+  `WorkRuleEngine.compare`) answers about the windows and dates the proposed shift has minutes in: `after` = the worst
+  TERM_WEEK window holding one of its term dates or VACATION_DAY date of it, `before` = that same one without the
+  shift (an edit: without its old version too) under the same allocation, `addedMinutes` = after − before,
+  `allocation`; a worse warning of another date never becomes the result (BUG-W002 / BUG-W003, both from `before` and
+  `after` taken apart as the worst over first … last + 6). `warnings` = what the shift counts in
+  (`WorkRuleEngine.counts`), `otherWarnings` = the rest of that range, shown apart ("Cảnh báo sẵn có ở các ngày gần
+  đó"). The confirmation (BR-W07) is unchanged. Open product decisions (not changed): start = end read as a 24-hour
+  shift; the break of a new shift taken from the last shift at that place.
 - Phase 1b–3 (16/12/2026). V33 `part_time_work_income`: `work_place_wages`, night break columns and `template_id` on
   `work_shifts`, `work_shift_templates`, `work_pay_records`, `work_member_settings`, `work_alert_marks`,
   `work_min_wages`, `work_income_thresholds`; `work_rule_versions` gains `rate_pct` / `amount_yen` and the rows
