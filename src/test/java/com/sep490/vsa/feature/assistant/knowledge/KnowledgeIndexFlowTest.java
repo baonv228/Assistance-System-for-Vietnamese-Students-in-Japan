@@ -500,7 +500,7 @@ class KnowledgeIndexFlowTest {
         List<Map<String, Object>> tables = checksums();
 
         KnowledgeIndexService readOnly = new KnowledgeIndexService(repository, embeddings, transactions,
-                Clock.systemUTC(), false, false);
+                Clock.systemUTC(), false, false, null);
         try {
             assertThat(readOnly.mode()).isEqualTo(KnowledgeIndexService.MODE_READ_ONLY);
             assertThat(index.mode()).isEqualTo(KnowledgeIndexService.MODE_WRITE);

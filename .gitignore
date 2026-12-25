@@ -14,5 +14,8 @@ docs/testing
 # Uploaded photos and videos (app.media.local-dir)
 uploads/
 
+# Vectors of the assistant's knowledge base made on this machine (app.assistant.knowledge.vector-file)
+.cache/
+
 # Word lists for the keyword collision report (KeywordCollisionReport); third-party licences (Viet74K: GPL), never committed
 tools/dict/

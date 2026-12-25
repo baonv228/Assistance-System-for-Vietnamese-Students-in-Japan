@@ -142,6 +142,11 @@ public class AssistantService {
     static final String NOT_FOUND_TEXT = "Mình chưa tìm thấy thông tin này trong Cẩm nang và Câu hỏi thường gặp của"
             + " Senpai ơi. Bạn có thể đặt câu hỏi cho cộng đồng ở Hỏi-Đáp nhé.";
     static final String BUSY_TEXT = "Trợ lý đang bận, bạn thử lại sau ít phút nhé.";
+    /** The server has just started and its knowledge base is not loaded yet: never "chưa tìm thấy", never counted. */
+    static final String STARTING_TEXT = "Trợ lý đang khởi động nên chưa tra được tài liệu. Bạn thử lại sau ít phút nhé,"
+            + " câu này không tính vào lượt hỏi hôm nay.";
+    static final String EMERGENCY_STARTING_TEXT = "Trợ lý đang khởi động nên chưa tra được tài liệu. Nếu bạn hoặc ai đó"
+            + " đang gặp nguy hiểm, hãy gọi ngay các số khẩn cấp ở trên: 110 (cảnh sát), 119 (cấp cứu, cứu hỏa).";
     static final String ERROR_TEXT = "Trợ lý gặp lỗi khi soạn câu trả lời, bạn thử lại nhé.";
     static final String REFUSED_TEXT = "Trợ lý không trả lời được câu hỏi này. Nếu bạn hoặc ai đó đang gặp nguy hiểm,"
             + " hãy gọi ngay 110 (cảnh sát) hoặc 119 (cấp cứu, cứu hỏa).";
@@ -477,7 +482,8 @@ public class AssistantService {
      * ({@link ContactQuestions}); a question that does not say what it is about asked back ({@link AskedSubject}); the
      * others from the passages ({@link #passagesFor}, the greeting or call in front left out) and, when they are sure, or plausible and
      * the model is on, the model's answer from them. A question that found nothing: asked to say more when it holds no
-     * word of a subject ("đi", "???"), else NOT_FOUND. In a conversation that holds the reading of a letter, the model
+     * word of a subject ("đi", "???"), else BUSY, not counted, while the knowledge base is not loaded yet
+     * ({@link Retriever#STARTING}), else NOT_FOUND. In a conversation that holds the reading of a letter, the model
      * answers from that reading and the passages ({@link #aboutLetter}).
      */
     private Composed compose(String question, History history) {
@@ -517,6 +523,10 @@ public class AssistantService {
         if (!answerable) {
             if (!emergency && !KnowledgeText.hasContent(searched)) {
                 return own(CLARIFY_TEXT, suggestions(question), started);
+            }
+            if (Retriever.STARTING.equals(found.mode())) {
+                return failed("BUSY", emergency ? EMERGENCY_STARTING_TEXT : STARTING_TEXT, emergency, hits, started,
+                        true);
             }
             return new Composed("NOT_FOUND", emergency ? EMERGENCY_NOT_FOUND_TEXT : NOT_FOUND_TEXT, emergency,
                     List.of(), List.of(), hits, null, elapsed(started), null, false);

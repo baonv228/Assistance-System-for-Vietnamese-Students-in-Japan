@@ -56,8 +56,14 @@ import java.util.function.Supplier;
  * MANUAL documents of kb_documents (a GUIDE / FAQ mirror a Moderator set HIDDEN is left out, as in write mode); ids of
  * the kb rows when a row matches (document by source, passage by number and hash), else negative ids of its own;
  * vectors of the current model stored by the writer are reused by content hash, the missing ones embedded in memory
- * (Gemini: at most {@link #READ_ONLY_EMBED_PER_RUN} a run, paced by the client's own request budget). Never an INSERT,
- * UPDATE or DELETE of kb_documents / kb_chunks.
+ * (Gemini: at most {@link #READ_ONLY_EMBED_PER_RUN} a run, paced by the client's own request budget) and kept in a file
+ * of this machine ({@link VectorFile}, {@code app.assistant.knowledge.vector-file}), so a restart embeds only what
+ * changed. Never an INSERT, UPDATE or DELETE of kb_documents / kb_chunks.
+ * <p>
+ * Embedding takes its time (Google's free tier: 90 texts a minute, so two minutes for the 169 passages of 12/2026).
+ * While the index still holds nothing, a run therefore puts its passages in before it embeds them, found by their words
+ * (and by the vectors already known), and swaps in the whole index at its end: until 23/12/2026 every question of
+ * those two minutes heard "chưa tìm thấy thông tin này". Until that first index {@link #starting()} is true.
  * <p>
  * Runs on a thread of its own ("kb-sync"): after the application is ready ({@code app.assistant.knowledge.sync-on-start}),
  * every {@code app.assistant.knowledge.sync-interval-ms} (10 minutes; the scheduled call only hands the run over, and
@@ -84,6 +90,8 @@ public class KnowledgeIndexService implements KnowledgeIndex {
     private final Clock clock;
     private final boolean syncOnStart;
     private final boolean write;
+    /** Read-only mode with an AI model: the vectors made here, kept over a restart. */
+    private final VectorFile vectorFile;
     private final ReentrantLock running = new ReentrantLock();
     /** A run handed to {@link #worker} that has not started yet. */
     private final AtomicBoolean queued = new AtomicBoolean();
@@ -100,11 +108,14 @@ public class KnowledgeIndexService implements KnowledgeIndex {
      * model's. Touched under {@link #running} only.
      */
     private Map<String, float[]> memoryVectors = new HashMap<>();
+    /** {@link #vectorFile} was read (once, by the first run). Touched under {@link #running} only. */
+    private boolean vectorFileRead;
 
     public KnowledgeIndexService(KnowledgeRepository repository, EmbeddingClient embeddings,
                                  PlatformTransactionManager transactions, Clock clock,
                                  @Value("${app.assistant.knowledge.sync-on-start:true}") boolean syncOnStart,
-                                 @Value("${app.assistant.knowledge.write:false}") boolean write) {
+                                 @Value("${app.assistant.knowledge.write:false}") boolean write,
+                                 @Value("${app.assistant.knowledge.vector-file:}") String vectorFile) {
         this.repository = repository;
         this.embeddings = embeddings;
         this.tx = new TransactionTemplate(transactions);
@@ -112,6 +123,7 @@ public class KnowledgeIndexService implements KnowledgeIndex {
         this.clock = clock;
         this.syncOnStart = syncOnStart;
         this.write = write;
+        this.vectorFile = VectorFile.at(write || !embeddings.aiEnabled() ? null : vectorFile);
         this.status = new KnowledgeStatus(0, 0, 0, embeddings.model(), embeddings.aiEnabled(), null, null);
         if (write) {
             log.info("Knowledge base mode {} (app.assistant.knowledge.write=true): this server keeps kb_documents /"
@@ -121,6 +133,9 @@ public class KnowledgeIndexService implements KnowledgeIndex {
             log.info("Knowledge base mode {} (app.assistant.knowledge.write=false): the index is built in memory from"
                     + " the sources and the vectors stored by the writing server; kb_documents / kb_chunks are never"
                     + " written here.", MODE_READ_ONLY);
+            if (this.vectorFile.enabled()) {
+                log.info("Knowledge base: the vectors made here are kept in {}", this.vectorFile);
+            }
         }
     }
 
@@ -173,6 +188,15 @@ public class KnowledgeIndexService implements KnowledgeIndex {
     /** The index in use (never null; empty until the first run). */
     public KnowledgeSearchEngine engine() {
         return engine;
+    }
+
+    /**
+     * True while nothing can be found yet because no run has filled the index since the start: a search that finds
+     * nothing then says nothing about the knowledge base. Still true after a run that failed (the database not
+     * reachable); false once it holds a passage, or a run found none to hold.
+     */
+    public boolean starting() {
+        return engine.size() == 0 && status.lastSyncAt() == null;
     }
 
     @Override
@@ -422,7 +446,8 @@ public class KnowledgeIndexService implements KnowledgeIndex {
      * Indexes the passages (the same content once, lowest document then chunk id first) with their vectors and swaps
      * the new engine in. {@code stored} null in write mode (Gemini: stored vectors from the rows, new ones embedded and
      * stored); in read-only mode with an AI model, the stored vectors by content hash, read only when a passage has no
-     * vector in memory.
+     * vector in memory. Passages an AI model still has to embed are first made searchable as they are when the index in
+     * use holds nothing ({@link #openWith}).
      */
     private Built buildIndex(List<KnowledgeRepository.IndexRow> rows, Counts counts, List<String> errors,
                              Supplier<Map<String, byte[]>> stored) {
@@ -444,14 +469,37 @@ public class KnowledgeIndexService implements KnowledgeIndex {
         } else {
             vectors = memoryVectors(distinct, stored, READ_ONLY_EMBED_PER_RUN, counts, errors);
         }
-        List<Passage> passages = new ArrayList<>(distinct.size());
-        for (KnowledgeRepository.IndexRow row : distinct) {
+        KnowledgeSearchEngine built = engineOf(distinct, vectors);
+        engine = built;
+        return new Built(built, active.size() - distinct.size());
+    }
+
+    private KnowledgeSearchEngine engineOf(List<KnowledgeRepository.IndexRow> rows, Map<Long, float[]> vectors) {
+        List<Passage> passages = new ArrayList<>(rows.size());
+        for (KnowledgeRepository.IndexRow row : rows) {
             passages.add(new Passage(row.chunkId(), row.documentId(), row.sourceType(), row.sourceId(), row.title(),
                     row.heading(), row.content(), row.link(), row.sourceUrl(), vectors.get(row.chunkId())));
         }
-        KnowledgeSearchEngine built = KnowledgeSearchEngine.build(passages, embeddings.model());
-        engine = built;
-        return new Built(built, active.size() - distinct.size());
+        return KnowledgeSearchEngine.build(passages, embeddings.model());
+    }
+
+    /**
+     * Before an AI model is asked for the vectors of {@code waiting} passages: when the index in use holds nothing (the
+     * first run since the start), every passage goes in with the vectors already {@code known}, the others found by
+     * their words. An index in use stays as it is until the run has finished.
+     */
+    private void openWith(List<KnowledgeRepository.IndexRow> rows, Map<Long, float[]> known, int waiting) {
+        if (waiting == 0 || engine.size() > 0 || !embeddings.aiEnabled()) {
+            return;
+        }
+        KnowledgeSearchEngine opened = engineOf(rows, known);
+        KnowledgeStatus old = status;
+        status = new KnowledgeStatus((int) rows.stream().map(KnowledgeRepository.IndexRow::documentId).distinct().count(),
+                opened.size(), opened.vectorCount(), old.embeddingModel(), old.aiEmbeddings(), old.lastSyncAt(),
+                old.lastError());
+        engine = opened;
+        log.info("Knowledge base: {} passages can be searched now ({} with a vector, the others by their words); {} are"
+                + " being embedded with {}", opened.size(), opened.vectorCount(), waiting, embeddings.model());
     }
 
     private SyncReport finish(long started, int documents, Built built, int sizeBefore, Counts counts,
@@ -489,6 +537,7 @@ public class KnowledgeIndexService implements KnowledgeIndex {
                 pending.add(row);
             }
         }
+        openWith(rows, vectors, pending.size());
         for (int from = 0; from < pending.size(); from += KnowledgeSearchEngine.EMBED_BATCH) {
             List<KnowledgeRepository.IndexRow> batch =
                     pending.subList(from, Math.min(pending.size(), from + KnowledgeSearchEngine.EMBED_BATCH));
@@ -525,12 +574,18 @@ public class KnowledgeIndexService implements KnowledgeIndex {
      * Vectors that are never stored (the offline model in both modes; an AI model in read-only mode): from memory by
      * content hash, else from {@code stored} (the writer's vectors of this model, read once and only when needed),
      * else embedded now, at most {@code limit} passages (the rest are found by their words until a later run). What
-     * this run uses is kept in memory for the next.
+     * this run uses is kept in memory for the next; an AI model's also in {@link #vectorFile}, written after every
+     * batch (a restart in the middle, or the end of the day's quota, loses none that was made) and read by the first
+     * run.
      */
     private Map<Long, float[]> memoryVectors(List<KnowledgeRepository.IndexRow> rows,
                                              Supplier<Map<String, byte[]>> stored, int limit, Counts counts,
                                              List<String> errors) {
         int dims = embeddings.dimensions();
+        if (!vectorFileRead) {
+            vectorFileRead = true;
+            memoryVectors.putAll(vectorFile.read(embeddings.model(), dims));
+        }
         Map<String, float[]> kept = new HashMap<>();
         Map<Long, float[]> vectors = new HashMap<>();
         List<KnowledgeRepository.IndexRow> missing = new ArrayList<>();
@@ -558,6 +613,7 @@ public class KnowledgeIndexService implements KnowledgeIndex {
             missing = still;
         }
         int todo = Math.min(missing.size(), limit);
+        openWith(rows, vectors, todo);
         if (todo < missing.size()) {
             log.info("Knowledge base ({} mode): {} passages embedded in memory this run, {} more at the next runs",
                     mode(), todo, missing.size() - todo);
@@ -580,6 +636,7 @@ public class KnowledgeIndexService implements KnowledgeIndex {
                         counts.inMemory++;
                     }
                 }
+                vectorFile.write(embeddings.model(), dims, kept);
             }
         } catch (LlmException e) {
             errors.add("Embedding (" + e.kind() + "): " + describe(e));

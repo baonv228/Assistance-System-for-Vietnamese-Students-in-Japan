@@ -93,6 +93,8 @@ Biến môi trường chỉ có tác dụng với chương trình mở sau đó:
 | Log vẫn có WARN `Trợ lý Senpai has no Gemini key…` | Dòng khóa còn `#` ở đầu, sai tên, sai file (phải là `src/main/resources/application-local.properties`), hoặc app chạy profile khác `local` (file này chỉ được đọc với profile `local`) | Sửa dòng, Stop rồi Run lại |
 | Không còn "chế độ trích dẫn" nhưng vẫn không có nút, hoặc bấm nút thì báo "Chức năng đọc giấy tờ đang tắt." | Admin đặt "Số lần đọc giấy tờ tối đa/ngày" = 0 | `admin@gmail.com` → "Cấu hình & Từ khóa", nhóm "Trợ lý Senpai": đặt lớn hơn 0 (mặc định 5) |
 | Hỏi thì báo "Trợ lý gặp lỗi khi soạn câu trả lời…", log có `Assistant model request failed, check the key…` | Khóa sai hoặc đã bị xóa | Tạo khóa mới, thay vào, chạy lại app |
+| "Trợ lý đang khởi động nên chưa tra được tài liệu…" | App vừa chạy, chưa nạp xong kho tri thức (thường vài giây). Hiện mãi: app không đọc được database, xem log `Knowledge base synchronisation failed` | Hỏi lại sau vài giây; câu này không tính lượt |
+| Vừa chạy lại app, câu trả lời kém hơn mọi khi | Kho đang tìm theo từ khóa trong lúc tạo vector (lần đầu trên máy khoảng 2 phút). Vector được giữ ở `.cache/assistant-vectors.bin` nên các lần sau có ngay | Chờ log `Knowledge base synchronised`; đừng xóa thư mục `.cache/` |
 | "Trợ lý đang bận, bạn thử lại sau ít phút nhé." | Quá 8 yêu cầu một phút, hoặc hết hạn mức miễn phí trong ngày của khóa (log: `paused 120 s`) | Chờ vài phút, hoặc hôm sau |
 
 ### Thông báo đẩy (Web Push): khóa VAPID

@@ -1475,7 +1475,19 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   (READ_ONLY, logged at start) builds the passages in memory from the sources + ACTIVE MANUAL documents, reuses the
   stored vectors of the same hash and model, embeds at most 200 missing ones a run in memory (only with a real key) and
   never writes `kb_*`, so developers pointed at the shared database cannot rewrite the server's passages. A failed
-  embedding run keeps every passage findable by its words and tries again next run. `HybridRetriever` checks every
+  embedding run keeps every passage findable by its words and tries again next run.
+  Start of the server (user report 23/12/2026: "Mất thẻ cư trú thì làm gì?" → NOT_FOUND during the two minutes the 169
+  passages took to embed after a restart; tests `KnowledgeIndexServiceTest`): while the index still holds nothing a run
+  puts its passages in before embedding them (`openWith`: found by their words and by the vectors already known, a
+  few seconds after the start) and swaps in the whole index at its end; an index in use stays until the run is over.
+  A READ_ONLY instance with a real key keeps the vectors it made in `app.assistant.knowledge.vector-file` (env
+  `ASSISTANT_VECTOR_FILE`, default `.cache/assistant-vectors.bin` in the working folder, git-ignored, off in tests;
+  `VectorFile`: model + dimensions + content hash → vector, no text, written after every batch, may be deleted at any
+  time; unreadable or of another model = none, never fails a run), so a restart embeds only what changed. Until the
+  first index (also after a first run that failed) `KnowledgeIndexService.starting()` is true, `RetrievalResult.mode`
+  is `Retriever.STARTING` and a question that finds nothing gets BUSY `STARTING_TEXT` ("Trợ lý đang khởi động…";
+  `EMERGENCY_STARTING_TEXT` with 110 / 119), never NOT_FOUND: not counted, not in the Moderators' gaps.
+  `HybridRetriever` checks every
   candidate's source again (`KnowledgeRepository.stillShown`, one query by primary key, the sync's published rules):
   a guide, FAQ entry or MANUAL document withdrawn since the last run is never cited (and queues a run). `confident` when the best
   cosine reaches `app.assistant.retrieval.min-vector-score` (blank = 0.70 for Gemini, 0.30 for the offline hash
