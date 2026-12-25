@@ -10,9 +10,6 @@ import { esc, ic } from "./ui.js";
 /** The choices of every star filter, most stars first. */
 export const STAR_CHOICES = Object.freeze([5, 4, 3, 2, 1]);
 
-/** The rounding rule in one line, shown under each filter. */
-export const ROUNDING_NOTE = "Điểm trung bình được làm tròn: từ x,5 tính lên, dưới x,5 tính xuống (4,5 là 5 sao, 4,4 là 4 sao).";
-
 /**
  * The whole stars an average counts as (half up on the one-decimal average), or null when there is none or it is not
  * one of 1–5. `average` may be a number or a numeric text.

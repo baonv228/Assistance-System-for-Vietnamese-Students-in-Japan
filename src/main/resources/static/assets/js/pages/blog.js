@@ -4,7 +4,7 @@
 import { apiClient } from "../api/client.js";
 import { mountSiteHeader, showSiteNotice } from "../components/site-header.js";
 import { bindFeedCards, feedCard, feedSkeleton as skeleton } from "../lib/feed-card.js";
-import { countOf, normalStars, ROUNDING_NOTE, STAR_CHOICES, starLabel, starRange } from "../lib/star-filter.js";
+import { countOf, normalStars, STAR_CHOICES, starLabel, starRange } from "../lib/star-filter.js";
 import { avatar, esc, fullDate, ic, loginUrl, placeChip, showPressed, tagChips, timeAgo } from "../lib/ui.js";
 
 // Where links go. Public Profile is still a placeholder; change it when it exists. Places open on openstreetmap.org.
@@ -119,8 +119,7 @@ function renderStars() {
             <span class="note so-count"></span></label>`;
     els.starsList.innerHTML = `<legend class="sr-only">Lọc theo số sao</legend>`
         + option(null, "Tất cả", "Mọi bài viết")
-        + STAR_CHOICES.map((n) => option(n, starLabel(n), `Trung bình ${starRange(n)}`)).join("")
-        + `<p class="note stars-note">${esc(ROUNDING_NOTE)} Chỉ tính bài đã đủ lượt đánh giá để hiện điểm.</p>`;
+        + STAR_CHOICES.map((n) => option(n, starLabel(n), `Trung bình ${starRange(n)}`)).join("");
 }
 
 /** The choice, the counts and the label in place (never redrawn: the radio the keyboard is on keeps the focus). */
