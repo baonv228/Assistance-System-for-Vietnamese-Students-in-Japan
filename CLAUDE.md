@@ -1674,7 +1674,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   `/api/me/work/**` (`PageAccess.MEMBER_API`). Off with `app.work.enabled=false` (members 404 WMSG-00). On a database
   without V32 (the shared one before 16/12/2026, when the page showed "Có lỗi xảy ra" until V32 was applied there) or
   without V33/V34 the API answers 503 WMSG-11 "Sổ làm thêm chưa sẵn sàng vì cơ sở dữ liệu của máy chủ chưa được cập
-  nhật…" (`WorkSqlErrors`: MySQL 1146 on a `work_…` table or 1054 on a V33 column, one WARN naming V32–V34; every work
+  nhật…" (`WorkSqlErrors`: MySQL 1146 on a `work_…` table or 1054 on a V33 or V45 column, one WARN naming V32–V34; every work
   controller has the handler) and "Xóa tài khoản" empties only the work tables that exist
   (`WorkBeforeMigrationFlowTest` at V31, `WorkV32OnlyFlowTest` at V32).
 - Tables `work_places` (17 categories, the last 5 "có thể là cơ sở bị cấm"), `work_shifts` (planned_* / actual_*,

@@ -16,6 +16,7 @@ import com.sep490.vsa.feature.work.WorkPlaceRepository.PlaceRow;
 import com.sep490.vsa.feature.work.WorkDtos.Place;
 import com.sep490.vsa.feature.work.WorkWageRepository.WageFields;
 import com.sep490.vsa.feature.work.income.IncomeNotice;
+import com.sep490.vsa.feature.work.payroll.PlacePayroll;
 import com.sep490.vsa.feature.work.rules.RuleBook;
 import com.sep490.vsa.feature.work.rules.WorkWarning;
 import com.sep490.vsa.feature.work.rules.WorkWarnings;
@@ -64,15 +65,18 @@ public class WorkPlaceService {
     private final WorkShiftRepository shifts;
     private final WorkEvaluator evaluator;
     private final WorkWageService wages;
+    private final WorkPayrollSchema payrollSchema;
     private final Clock clock;
 
     public WorkPlaceService(MemberGuard guard, WorkPlaceRepository places, WorkShiftRepository shifts,
-                            WorkEvaluator evaluator, WorkWageService wages, Clock clock) {
+                            WorkEvaluator evaluator, WorkWageService wages, WorkPayrollSchema payrollSchema,
+                            Clock clock) {
         this.guard = guard;
         this.places = places;
         this.shifts = shifts;
         this.evaluator = evaluator;
         this.wages = wages;
+        this.payrollSchema = payrollSchema;
         this.clock = clock;
     }
 
@@ -153,6 +157,8 @@ public class WorkPlaceService {
     /**
      * The shifts, wages, pay records and templates of the place go with it (FK cascade); with shifts, pay records or
      * templates, only when {@code confirm} is true (WMSG-10), so a member's own payslip figures never go unasked.
+     * The member's other places that were paid on its payslip become paid on their own (after-tax contract §6.2:
+     * {@code paySourcePlaceId} set to null, same transaction; skipped on a database without V45).
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public PlaceDeleted delete(AppUserPrincipal me, long id, boolean confirm) {
@@ -163,8 +169,28 @@ public class WorkPlaceService {
         if ((count > 0 || records[0] > 0 || records[1] > 0) && !confirm) {
             throw WorkException.placeHasShifts(count, records[0], records[1]);
         }
+        if (payrollSchema.ready()) {
+            forgetPaySource(userId, id);
+        }
         places.delete(userId, id);
         return new PlaceDeleted(count);
+    }
+
+    /** Every other place of the member whose payslip source is {@code placeId} gets no source (the rest is kept). */
+    private void forgetPaySource(long userId, long placeId) {
+        Instant now = clock.instant();
+        places.payrollSettings(userId).forEach((otherId, json) -> {
+            PlacePayroll settings = WorkPayrollJson.place(json);
+            if (otherId != placeId && settings.paySourcePlaceId() != null && settings.paySourcePlaceId() == placeId) {
+                places.savePayrollSettings(userId, otherId, WorkPayrollJson.placeJson(withoutSource(settings)), now);
+            }
+        });
+    }
+
+    static PlacePayroll withoutSource(PlacePayroll p) {
+        return new PlacePayroll(null, p.payPeriod(), p.payMonthOffset(), p.withholdingColumn(), p.dependents(),
+                p.workingStudent(), p.residentTax(), p.healthInsurance(), p.pensionInsurance(),
+                p.employmentInsurance(), p.otherDeduction());
     }
 
     // ---------------------------------------------------------------- helpers

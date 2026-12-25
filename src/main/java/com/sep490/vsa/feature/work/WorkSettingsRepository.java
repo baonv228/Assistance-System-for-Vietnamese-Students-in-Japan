@@ -58,6 +58,24 @@ class WorkSettingsRepository {
                 ON DUPLICATE KEY UPDATE alerts_enabled = ?""", userId, enabled, enabled);
     }
 
+    /**
+     * The member's {@code tax_settings} (V45, after-tax contract §4.2); null when there is no row or the member never
+     * saved them. {@code lock}: FOR UPDATE (call with the users row already locked). Only when WorkPayrollSchema is
+     * ready: the other statements of this class never name the column, so they work without V45.
+     */
+    String taxSettings(long userId, boolean lock) {
+        String sql = "SELECT tax_settings FROM work_member_settings WHERE user_id = ?" + (lock ? " FOR UPDATE" : "");
+        return jdbc.query(sql, (rs, i) -> rs.getString(1), userId).stream().filter(java.util.Objects::nonNull)
+                .findFirst().orElse(null);
+    }
+
+    /** Saves the tax settings; a missing row is made with the defaults (reminders on). */
+    void saveTaxSettings(long userId, String json) {
+        jdbc.update("""
+                INSERT INTO work_member_settings (user_id, tax_settings) VALUES (?, ?)
+                ON DUPLICATE KEY UPDATE tax_settings = ?""", userId, json, json);
+    }
+
     /** The day the reminder job last told the member something (the row is made with the defaults when missing). */
     void saveLastAlertOn(long userId, LocalDate day) {
         jdbc.update("""

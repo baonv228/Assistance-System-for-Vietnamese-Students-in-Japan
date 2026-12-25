@@ -12,7 +12,9 @@ import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -137,6 +139,26 @@ class WorkPlaceRepository {
     void setArchived(long userId, long id, Instant archivedAt, Instant now) {
         jdbc.update("UPDATE work_places SET archived_at = ?, updated_at = ? WHERE id = ? AND user_id = ?",
                 archivedAt == null ? null : Timestamp.from(archivedAt), Timestamp.from(now), id, userId);
+    }
+
+    /**
+     * {@code payroll_settings} (V45) of every place of the member, archived ones too, in the order of {@link #list}
+     * (active first, oldest first); a place never saved maps to null. Call only when WorkPayrollSchema is ready.
+     */
+    Map<Long, String> payrollSettings(long userId) {
+        Map<Long, String> out = new LinkedHashMap<>();
+        org.springframework.jdbc.core.RowCallbackHandler row =
+                rs -> out.put(rs.getLong("id"), rs.getString("payroll_settings"));
+        jdbc.query("""
+                SELECT id, payroll_settings FROM work_places WHERE user_id = ?
+                ORDER BY archived_at IS NOT NULL, id""", row, userId);
+        return out;
+    }
+
+    /** Writes the place's {@code payroll_settings} (the caller holds the users row lock). */
+    void savePayrollSettings(long userId, long id, String json, Instant now) {
+        jdbc.update("UPDATE work_places SET payroll_settings = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+                json, Timestamp.from(now), id, userId);
     }
 
     /** Deletes the place; its shifts go with it (fk_ws_place ON DELETE CASCADE). */
