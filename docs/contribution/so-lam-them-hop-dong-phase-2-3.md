@@ -24,7 +24,8 @@ What is built:
 | 3 | Personal calendar (.ics download; the private subscription link was removed 22/12/2026) | §8 |
 | 3 | Regulatory configuration by effective date (Admin page) | §9 |
 
-Not built: income after tax or deductions (never computed), tax owed, 締め日 (payroll closing dates), the 50 % rate
+Not built: income after tax or deductions (never computed here; later added as an estimate by
+`so-lam-them-hop-dong-luong-sau-thue.md`, V45, 22/12/2026), tax owed, 締め日 (payroll closing dates), the 50 % rate
 past 60 overtime hours a month, holiday-work premium (35 %), reminders by e-mail or Web Push, writing to a calendar.
 
 ## 0. Ground rules (every agent)
