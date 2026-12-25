@@ -1665,7 +1665,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   of senpaioi.com on 07/12/2026), `feature/emergency/*Test` (`asvsj_emergency_test_20261207`), Node
   `assistant-view`, `redact`, `emergency-view`, `emergency-sw`.
 
-## Sổ làm thêm (feature/work, V32–V34; Phase 1–3)
+## Sổ làm thêm (feature/work, V32–V34, V45; Phase 1–3, payroll)
 - Design `docs/contribution/so-lam-them-thiet-ke.md` (decisions D-01…D-16, built as recommended there on 16/12/2026,
   not yet approved one by one); binding API contract `docs/contribution/so-lam-them-hop-dong-trien-khai.md` (Phase 1)
   and `so-lam-them-hop-dong-phase-2-3.md` (Phase 1b–3, decisions D-17…D-30, same status). Members
@@ -1791,6 +1791,61 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   "change" only when the day changes; never `<input type="date">`, whose order follows the browser's language
   (mm/dd/yyyy in English; user request 16/12/2026; `date-field.test.mjs`).
   "Xóa tài khoản" empties the 8 work tables (`ProfileService.WORK_TABLES`).
+- "Bảng lương tháng (ước tính)" (22/12/2026, V45; analysis `docs/contribution/so-lam-them-luong-sau-thue-phase-1.md`,
+  binding contract `docs/contribution/so-lam-them-hop-dong-luong-sau-thue.md` with its §11 clarifications; Q-01…Q-16
+  applied as recommended there, Q-12 B, not yet approved one by one): an estimate of each payslip after Japanese tax,
+  never a promise. Spring-free core `feature/work/payroll` (`PayrollCalculator`, `PayrollRun`, `WithholdingTables`,
+  `WithholdingTaxCalculator`, `PayrollTexts` = every text and label), API `WorkPayrollController`:
+  `GET /api/me/work/payroll?year=`, `GET|PUT /places/{id}/payroll`, `GET|PUT /tax-settings`, plus an optional
+  `deductions` object on pay records (a PUT without the key keeps them; `null` or all-null clears them).
+  - Withholding tax = a lookup in the National Tax Agency's monthly table (源泉徴収税額表 月額表), never a percentage
+    of gross and never × 1.021 (the surtax is inside the table): column 甲 by count = dependents + 1 for 勤労学生
+    (count > 7 → "Chưa hỗ trợ"), 乙; below the first row 甲 = 0 and 乙 = floor(base × 3.063 %) (V-01: the official
+    usage example cuts fractions of a yen); base = taxable pay − the three insurances withheld (健康保険, 厚生年金,
+    雇用保険); taxable = gross − min(transport, COMMUTE_NONTAX of the pay month) − other non-taxable pay of the pay
+    records; base ≥ 740,001 yen a month → "Chưa hỗ trợ" (Q-12 B). Monthly pay only (daily/weekly → "Chưa hỗ trợ"),
+    residents only (non-residents → "Chưa hỗ trợ").
+  - Tables: versioned JSON in `src/main/resources/work/tax/` (index.json, `withholding-2026.json` 令和8年分 232 rows,
+    `withholding-2027.json` 令和9年分 229 rows; the tax line is named by the file's `labelVi`: 2026 "Thuế thu nhập và
+    thuế phục hưng", 2027 "Thuế thu nhập, thuế phục hưng và thuế quốc phòng"), loaded once at start with every check of contract §5.3 (a bad file stops the start);
+    a year without a file → "Chưa có bảng thuế…". Built by `tools/tax/build.mjs` (Node, no package; README: sources,
+    SHA-256, adding a year) from the official PDF (document of record) and spreadsheet: every cell must agree with the
+    sheet and one PDF extraction, disputed cells read on the PDF page; checked again on 22/12/2026 by reading both
+    sheets with Excel (every cell equal). A new year = a new file + index entry, never a constant in code.
+  - Payslips: a slip = (pay month, pay source); pay month = work month + the source's `payMonthOffset` (0–2; not
+    declared → 0 with a warning); the table is the pay month's year (December work paid in January uses next year's
+    table); places paid on one payslip point to the main place (`paySourcePlaceId`, no chains) and are added before the
+    lookup, other places never are (one lookup per payslip). A pay record of (month, place) replaces the estimate's
+    gross and transport; its recorded income tax is shown, never used. Deductions: the pay record's amount, else the
+    place's setting (DEDUCTED amount / NOT_APPLICABLE), else for resident tax the member's status, else "Chưa xác
+    định". Status COMPLETE / INCOMPLETE (a setting not declared; the reasons and the form to fill are listed) /
+    UNSUPPORTED / NO_INCOME; the net estimate ("Lương thực nhận dự kiến", the only place "thực nhận" may appear, sent
+    by the server as `labels.netEstimate` with `WorkWarnings.PAYROLL_DISCLAIMER`) only when COMPLETE. 国民健康保険,
+    国民年金 and resident tax paid by the member are listed under "Đóng riêng", never deducted.
+  - Storage (no new table, user's rule): V45 `work_places.payroll_settings`, `work_member_settings.tax_settings`,
+    `work_pay_records.deductions` (JSON, `JSON_VALID` checks), normalised and validated in Java (`WorkPayrollJson`,
+    strict JSON integers, flat dotted `data` keys). Writes lock the users row first (READ COMMITTED); deleting a place
+    clears other places' `paySourcePlaceId` pointing at it. On a database without V45 (`WorkPayrollSchema`, checked
+    once a minute while missing) the three payroll endpoints answer 503 WMSG-11, pay records read `deductions: null`
+    and only a pay record with a non-null deduction answers 503; everything else works as before.
+  - Page: section "Bảng lương tháng (ước tính)" first in "Thu nhập ước tính", right under the year (month picker, one
+    card per slip in the order of the requirement, month total from 2 slips, "Đóng riêng"; "Lưu ý về thuế", `payrollDisclaimer` and
+    `incomeDisclaimer` are sent but no longer drawn, user decision 22/12/2026: only the general `DISCLAIMER` stays, at the
+    end of the dialog); the year's totals
+    before tax ("Cả năm": "Dự kiến cả năm" / "Đã làm" cards) are no longer drawn there (user decision 22/12/2026; the
+    API still sends `totals`), the estimate before tax (months, places, thresholds…) follows; "Thuế và khấu trừ" on each place (and its edit
+    form; plain questions since 22/12/2026, user request: "Bạn nhận lương bao lâu một lần?" with a note that hourly pay
+    received monthly is monthly, "Bạn đã nộp tờ khai… chưa?" = 甲/乙, one question for the five deduction items
+    (`itemsAny`, not stored), only one active place holds the 扶養控除等申告書: elsewhere the question is folded and the
+    place takes 乙, saving 甲 sends `soleKou` which moves the others to 乙 (archived places untouched), a never-saved place opens on "Mỗi tháng một lần", "Còn chưa khai: …" in the footer), "Thông tin thuế chung" in "Cài đặt", the deductions part of the pay-record form (`pages/work-payroll.js`,
+    pure parts `lib/work-payroll.js`). The browser never adds money; every text of the card comes from the API.
+  - Not modelled (limitations): 乙 reduction for 従たる給与についての扶養控除等申告書, 甲 above 7 persons, more than
+    740,000 yen, bonuses (賞与), daily/weekly pay, non-residents, 年末調整 / 確定申告 / next year's resident tax.
+  - Tests: `feature/work/payroll/*Test` (core, official rows only, refusal fixtures `src/test/resources/work/tax-fixtures/`,
+    `WithholdingTableDataTest`: rows a person read on the official PDF pages), `WorkPay*FlowTest` (backend;
+    `WorkPayrollBeforeV45FlowTest` on `asvsj_work_v44_test_20261222`), `feature/work/qa3/*` (independent black-box,
+    `asvsj_work_qa3_20261222`, V44 copy `asvsj_work_qa3_v44_20261222`), Node `work-payroll.test.mjs`,
+    `work-qa3.test.mjs`, `node --test tools/tax/build.test.mjs`.
 
 ## Working notes
 - `spring.flyway.out-of-order=true`: migrations are written on several branches at once (V9 here while the HandBook
@@ -1804,7 +1859,8 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   would mark the FAQ file as applied). The shared database was fixed so on 09/12/2026; V32 (`part_time_work`, Sổ làm
   thêm) was applied there with Flyway on 16/12/2026, and V33 / V34 (Phase 1b–3) the same day, after a trial on a
   fresh dump of it. V35–V44 (database slimming K1–K10, 18/12/2026) were applied there with Flyway on 19/12/2026, after a
-  trial on a fresh dump (senpaioi.com already ran their code), so it is at V44; the next free file is **V45**.
+  trial on a fresh dump (senpaioi.com already ran their code), so it is at V44. V45 (`work_payroll_settings`) was applied there with Flyway on 22/12/2026, after a trial on a
+  fresh dump (checksum -364610137: never edit the file), so it is at V45; the next free file is **V46**.
 - Database slimming K1–K10 (plan `docs/database/rut-gon-50-bang/README.md`; expand → migrate → contract): each block's
   migration only adds tables and columns and copies the data; the code of the block no longer reads the old tables,
   which stay until `docs/database/rut-gon-50-bang/contract/K<k>.sql` is run. A contract file is no Flyway migration and

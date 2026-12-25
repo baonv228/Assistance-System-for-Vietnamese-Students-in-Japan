@@ -3,8 +3,10 @@
 // The calendar parts were removed (user decisions 22/12/2026): the .ics download (its API stays) and "Đăng ký lịch",
 // the private calendar address (its API is gone too).
 // Opened by work.js (link "Cài đặt", #settings) with its shared helpers (`ctx`). Plain text only (textContent).
+// The group "Thông tin thuế chung" (after-tax payslips) is drawn and saved by work-payroll.js.
 import { apiClient } from "../api/client.js";
 import * as V from "../lib/work-view.js";
+import { loadTaxSettings, showTaxGroup } from "./work-payroll.js";
 
 const $ = (selector, root = document) => root.querySelector(selector);
 
@@ -25,13 +27,14 @@ export function initSettings(context) {
     els.alerts.addEventListener("change", saveAlerts);
 }
 
-/** Opens the dialog and reads the member's settings. */
-export async function openSettings(opener) {
+/** Opens the dialog and reads the member's settings; `section` "tax" brings "Thông tin thuế chung" into view. */
+export async function openSettings(opener, { section = "", focus = "" } = {}) {
     if (!ctx) return;
     els.error.hidden = true;
     els.disclaimer.textContent = ctx.overview()?.disclaimer || V.DISCLAIMER;
     ctx.openDialog(els.dlg, opener);
-    await load();
+    await Promise.all([load(), loadTaxSettings()]);
+    if (section === "tax" && els.dlg.open) showTaxGroup(focus);
 }
 
 async function load() {

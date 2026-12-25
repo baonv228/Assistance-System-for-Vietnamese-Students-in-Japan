@@ -369,13 +369,14 @@ endIso)` (as `NightMinutes.span`), `incomeComponents(money)` → `[{key, label, 
   components and gross ("Tổng trước thuế (ước tính)"); a 12-month list or CSS bars (stacked components) with each
   month's actual / forecast and the recorded pay; by place; notices (minimum wage first); thresholds (level badge,
   message, source link, the `basis` text); the pay records section of the year (list with estimate and difference,
-  add/edit/delete form); `incomeDisclaimer` and `disclaimer`. Hours shown with `WorkFormat`-like helpers of
+  add/edit/delete form); `disclaimer` (`incomeDisclaimer` is still sent but no longer drawn since
+  22/12/2026, user decision). Hours shown with `WorkFormat`-like helpers of
   work-view.js.
 - **Templates dialog** (`work-templates.js`): list (weekday chips, time, place colour, active switch), form, "Áp dụng
   ca mẫu" (date range, templates checkboxes, PREVIEW list with statuses and checkboxes for OK items, warnings, the
   WMSG-05 confirm dialog, APPLY) — reuse the copy-week dialog's pieces.
 - **Settings dialog** (`work-settings.js`): "Nhắc trên chuông thông báo" switch (explains what is sent: no hours);
-  the calendar parts, "Tải file lịch (.ics)" and "Đăng ký lịch" (private subscription
+  "Thông tin thuế chung" (V45). The calendar parts, "Tải file lịch (.ics)" and "Đăng ký lịch" (private subscription
   link), were removed from the page (user decisions 22/12/2026); only the download's API (§8) stays.
 - **Home card** (`home.js`): side card "Giờ làm tuần này" for Members: after the Home draws, call
   `GET /api/me/work/summary` (client.js `workSummary()`), show only when `hasPlaces`: this week Monday–Sunday (forecast of 28 h,

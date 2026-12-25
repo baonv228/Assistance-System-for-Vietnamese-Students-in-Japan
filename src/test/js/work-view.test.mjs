@@ -19,9 +19,10 @@ function forbiddenPhrases() {
     return [...block[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
 }
 
-/** Every file of the page (Phase 1 and Phase 1b–3). */
+/** Every file of the page (Phase 1, Phase 1b–3 and the payslips after tax). */
 const WORK_FILES = ["pages/work.html", "assets/js/pages/work.js", "assets/js/pages/work-income.js",
-    "assets/js/pages/work-settings.js", "assets/js/lib/work-view.js", "assets/js/lib/work-money.js", "assets/css/work.css"];
+    "assets/js/pages/work-settings.js", "assets/js/pages/work-payroll.js",
+    "assets/js/lib/work-view.js", "assets/js/lib/work-money.js", "assets/js/lib/work-payroll.js", "assets/css/work.css"];
 /** Contract §0.8: never "exempt from tax", "no tax to pay", nor "take-home pay" as a figure. */
 const MONEY_PHRASES = ["miễn thuế", "không phải nộp thuế", "thực nhận"];
 
@@ -549,7 +550,8 @@ test("the navigation has the Sổ làm thêm row and the client has the work cal
         "workVacations", "workSaveVacation", "workDeleteVacation", "workStatistics", "workDeletePlace",
         "workWages", "workSaveWage", "workDeleteWage", "workIncome", "workPayRecords", "workSavePayRecord",
         "workDeletePayRecord",
-        "workSummary", "workSettings", "workSaveSettings"]) {
+        "workSummary", "workSettings", "workSaveSettings",
+        "workPayroll", "workPlacePayroll", "workSavePlacePayroll", "workTaxSettings", "workSaveTaxSettings"]) {
         assert.match(client, new RegExp(`\\b${name}: \\(`), name);
     }
 });
@@ -747,11 +749,12 @@ test("the bell shows WORK_ALERT with the schedule badge; guide 39 links to /work
  * The new page modules and the Home card put API text into HTML only through esc() (same rule as work-qa's scan of
  * work.js): a bare `${value}` on an HTML line must be a local whose every `const x = …` is esc(…), or reviewed here.
  */
-test("the Phase 1b–3 modules put no API text into HTML without esc()", () => {
+test("the Phase 1b–3 and payslip modules put no API text into HTML without esc()", () => {
     const REVIEWED_NEW = new Set([]);
     const sources = {
         "work-income.js": read(`${STATIC}assets/js/pages/work-income.js`),
         "work-settings.js": read(`${STATIC}assets/js/pages/work-settings.js`),
+        "work-payroll.js": read(`${STATIC}assets/js/pages/work-payroll.js`),
         "home.js (work card)": homeWorkCard()
     };
     const problems = [];

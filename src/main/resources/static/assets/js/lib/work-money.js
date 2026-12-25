@@ -76,7 +76,7 @@ export function nightSpanMinutes(startIso, endIso) {
 }
 
 /**
- * The night-break field of a shift or template form: shown only when the shift meets the night window and has a
+ * The night-break field of a shift form: shown only when the shift meets the night window and has a
  * break; `max` = the most it may hold (the break, and the night minutes of the shift). → { show, span, max }.
  */
 export function nightBreakField(startIso, endIso, breakMinutes) {
@@ -104,10 +104,6 @@ const COMPONENTS = [
 
 /** Label of the sum of the components. */
 export const GROSS_LABEL = "Tổng trước thuế (ước tính)";
-
-/** Shown with every amount when the server sends none (same text as WorkWarnings.INCOME_DISCLAIMER). */
-export const INCOME_DISCLAIMER = "Thu nhập là ước tính trước thuế và các khoản khấu trừ, tính từ giờ làm và mức lương"
-    + " bạn nhập; không phải số tiền nơi làm sẽ trả hay số thuế bạn phải nộp.";
 
 /** Money (an IncomeLine summed) → [{ key, label, yen }] for base, night, overtime, transport (missing parts = 0). */
 export function incomeComponents(money) {

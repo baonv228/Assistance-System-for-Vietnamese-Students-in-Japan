@@ -16,6 +16,7 @@ import { esc, ic, loginUrl, showPressed } from "../lib/ui.js";
 import * as V from "../lib/work-view.js";
 import * as M from "../lib/work-money.js";
 import { initIncome, openIncome } from "./work-income.js";
+import { initPayroll, openPlaceTax } from "./work-payroll.js";
 import { initSettings, openSettings } from "./work-settings.js";
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -617,6 +618,7 @@ function wireDialogs() {
     wireVacations();
     wireStats();
     wireExport();
+    initPayroll(ctx);
     initIncome(ctx);
     initSettings(ctx);
 }
@@ -1363,6 +1365,8 @@ function wirePlaces() {
             case "place-delete": return place && deletePlace(place);
             case "place-wages": return place && openWages(place);
             case "place-wages-form": return state.placeEditing && openWages(state.placeEditing);
+            case "place-payroll": return place && openPlaceTax(place.id, button);
+            case "place-payroll-form": return state.placeEditing && openPlaceTax(state.placeEditing.id, button);
             case "wage-new": return openWageForm(null);
             case "wage-edit": return openWageForm(wageById(button.dataset.wage));
             case "wage-delete": return deleteWage(wageById(button.dataset.wage));
@@ -1447,6 +1451,7 @@ function placeItem(p) {
             <div class="wk-item-acts">
                 <button class="btn sm" type="button" data-act="place-edit" data-id="${id}">${ic("edit")}Sửa<span class="sr-only"> ${name}</span></button>
                 <button class="btn sm" type="button" data-act="place-wages" data-id="${id}">${ic("payments")}Lương<span class="sr-only"> ${name}</span></button>
+                <button class="btn sm" type="button" data-act="place-payroll" data-id="${id}" data-k="place-payroll-${id}">${ic("receipt_long")}Thuế và khấu trừ<span class="sr-only"> ${name}</span></button>
                 <button class="btn sm" type="button" data-act="place-archive" data-id="${id}">${p.archived ? `${ic("unarchive")}Dùng lại` : `${ic("archive")}Lưu trữ`}<span class="sr-only"> ${name}</span></button>
                 <button class="btn sm dan" type="button" data-act="place-delete" data-id="${id}">${ic("delete")}Xóa<span class="sr-only"> ${name}</span></button>
             </div>
@@ -2086,14 +2091,14 @@ function openExport(opener) {
 
 // ---------------------------------------------------------------- shared with the Phase 2/3 dialogs
 
-/** What work-income.js and work-settings.js use of this page (they never import it back). */
+/** What work-income.js, work-payroll.js and work-settings.js use of this page (they never import it back). */
 const ctx = {
     CANCELLED,
     today: () => state.overview?.today ?? V.japanToday(),
     overview: () => state.overview,
     openDialog, ask, withConfirm, showFieldErrors, clearFieldErrors, setFieldError,
     warningCard, levelBadge, noticeCard, sourceLink,
-    signedOut, messageOf, errorText, changed, ensurePlaces, openPlaces
+    signedOut, messageOf, errorText, changed, ensurePlaces, openPlaces, openSettings, openPlaceTax
 };
 
 await start();

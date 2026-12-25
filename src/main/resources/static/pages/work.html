@@ -290,6 +290,7 @@
                 <span class="ic" aria-hidden="true">payments</span>
                 <span id="place-wage-now-text"></span>
                 <button class="btn sm" type="button" data-act="place-wages-form">Mức lương</button>
+                <button class="btn sm" type="button" data-act="place-payroll-form" data-k="place-payroll-form"><span class="ic" aria-hidden="true">receipt_long</span>Thuế và khấu trừ</button>
             </div>
             <div class="wk-dlg-foot">
                 <div class="wk-foot-main">
@@ -408,6 +409,29 @@
     </div>
 </dialog>
 
+<!-- "Thuế và khấu trừ" of a workplace (after-tax payslips): pay month, tax column, deductions paid through the payslip.
+     Script: assets/js/pages/work-payroll.js, texts in assets/js/lib/work-payroll.js -->
+<dialog class="wk-dlg" id="dlg-place-tax" aria-labelledby="ptax-title" aria-describedby="ptax-place">
+    <div class="wk-dlg-in">
+        <div class="wk-dlg-head">
+            <h3 id="ptax-title">Thuế và khấu trừ</h3>
+            <button class="btn sm" type="button" data-close><span class="ic" aria-hidden="true">close</span><span class="sr-only">Đóng</span></button>
+        </div>
+        <p class="wk-ptax-place" id="ptax-place"></p>
+        <form class="wk-ptax-form" id="ptax-form" novalidate>
+            <p class="alert error" id="ptax-error" role="alert" hidden></p>
+            <div class="wk-ptax-body" id="ptax-body"></div>
+            <div class="wk-dlg-foot">
+                <p class="note wk-ptax-missing" id="ptax-missing" hidden></p>
+                <div class="wk-foot-main">
+                    <button class="btn" type="button" data-close>Hủy</button>
+                    <button class="btn pri" type="submit" id="ptax-submit" disabled>Lưu thông tin thuế</button>
+                </div>
+            </div>
+        </form>
+    </div>
+</dialog>
+
 <!-- "Thống kê" (UC-W07) -->
 <dialog class="wk-dlg wk-dlg-wide" id="dlg-stats" aria-labelledby="stats-title">
     <div class="wk-dlg-in">
@@ -477,6 +501,21 @@
             <button class="btn sm" type="button" data-year-step="1" id="income-next"><span class="ic" aria-hidden="true">chevron_right</span><span class="sr-only">Năm sau</span></button>
         </div>
         <p class="sr-only" id="income-status" aria-live="polite"></p>
+        <!-- "Bảng lương tháng (ước tính)": one estimated payslip after tax per pay month and payslip source; first in the
+             dialog, in place of the yearly totals before tax (user decision 22/12/2026).
+             Script: assets/js/pages/work-payroll.js, texts in assets/js/lib/work-payroll.js -->
+        <section class="wk-payroll" id="income-payroll" aria-labelledby="payroll-title" hidden>
+            <h4 class="wk-subhead" id="payroll-title" tabindex="-1">Bảng lương tháng (ước tính)</h4>
+            <p class="note" id="payroll-intro"></p>
+            <div class="wk-year wk-pr-month" id="payroll-picker" role="group" aria-label="Chọn tháng nhận lương" hidden>
+                <button class="btn sm" type="button" data-month-step="-1" id="payroll-prev"><span class="ic" aria-hidden="true">chevron_left</span><span class="sr-only">Tháng trước</span></button>
+                <b id="payroll-month">Tháng</b>
+                <button class="btn sm" type="button" data-month-step="1" id="payroll-next"><span class="ic" aria-hidden="true">chevron_right</span><span class="sr-only">Tháng sau</span></button>
+            </div>
+            <div class="seg wk-pr-months" id="payroll-months" role="group" aria-label="Tháng nhận lương" hidden></div>
+            <p class="sr-only" id="payroll-status" aria-live="polite"></p>
+            <div class="wk-pr-body" id="payroll-body"></div>
+        </section>
         <div class="wk-income" id="income-body"><p class="note">Đang tải…</p></div>
         <section class="wk-pay" id="income-pay" aria-labelledby="pay-title" hidden>
             <h4 class="wk-subhead" id="pay-title">Bảng lương đã nhận</h4>
@@ -521,6 +560,12 @@
                 <p class="wk-ferr" id="err-pay-grossYen" hidden></p>
                 <p class="wk-ferr" id="err-pay-transportYen" hidden></p>
                 <p class="wk-ferr" id="err-pay-netYen" hidden></p>
+                <details class="wk-pr-ded" id="pay-ded">
+                    <summary>Các khoản khấu trừ trên bảng lương (không bắt buộc)</summary>
+                    <p class="note">Ghi theo bảng lương (給与明細); để trống khoản không có. Senpai ơi dùng các số này cho bảng lương tháng ước tính.</p>
+                    <div class="wk-money wk-pr-dedgrid" id="pay-ded-fields"></div>
+                    <p class="wk-ferr" id="err-pay-deductions" role="alert" hidden></p>
+                </details>
                 <div class="field">
                     <label for="pay-note">Ghi chú (không bắt buộc)</label>
                     <textarea class="wk-input" id="pay-note" rows="2" maxlength="200" aria-describedby="err-pay-note"></textarea>
@@ -536,7 +581,7 @@
     </div>
 </dialog>
 
-<!-- "Cài đặt" (Phase 2/3): reminders on the bell.
+<!-- "Cài đặt" (Phase 2/3): reminders on the bell and "Thông tin thuế chung".
      Script: assets/js/pages/work-settings.js -->
 <dialog class="wk-dlg" id="dlg-settings" aria-labelledby="settings-title">
     <div class="wk-dlg-in">
@@ -554,6 +599,19 @@
             <p class="note" id="set-alerts-note">Nhắc mỗi sáng nhiều nhất một lần, chỉ khi có điều mới. Thông báo chỉ báo có điều cần xem
                 trong Sổ làm thêm: không ghi số giờ, số tiền hay tên nơi làm.</p>
             <p class="note" id="set-alerts-status" aria-live="polite"></p>
+        </section>
+        <!-- "Thông tin thuế chung" (after-tax payslips): saved by its own button. Script: assets/js/pages/work-payroll.js -->
+        <section class="wk-set" id="set-tax" aria-labelledby="set-tax-title" tabindex="-1">
+            <h4 class="wk-subhead" id="set-tax-title">Thông tin thuế chung</h4>
+            <p class="note">Dùng cho bảng lương tháng ước tính của mọi nơi làm. Chọn “Chưa biết” khi bạn chưa rõ.</p>
+            <form class="wk-tax-form" id="tax-form" novalidate>
+                <p class="alert error" id="tax-error" role="alert" hidden></p>
+                <div id="tax-body"><p class="note">Đang tải…</p></div>
+                <p class="wk-tax-foot">
+                    <button class="btn pri sm" type="submit" id="tax-submit" disabled>Lưu thông tin thuế</button>
+                    <span class="note" id="tax-status" aria-live="polite"></span>
+                </p>
+            </form>
         </section>
         <p class="note wk-disclaimer" id="settings-disclaimer"></p>
     </div>
