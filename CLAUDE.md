@@ -1752,16 +1752,21 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   items OK / EXISTS / OVERLAP / PLACE_INACTIVE / LIMIT, all or nothing, WMSG-05 / WMSG-08 like "Chép tuần trước",
   shared `WorkBatch`) make PLANNED shifts with `template_id`. LABOR_WEEK (INFO, Monday–Sunday, 40 h, all places) is a
   Labour Standards Act reminder and never asks for confirmation.
+- "Ca mẫu" is no longer on the page (user decision 22/12/2026: link, dialog, `work-templates.js`, client calls removed);
+  `/templates`, its table and data stay. "Kỳ nghỉ dài" (`#vacations`, dialog `#dlg-vacations` in `work.js`) was
+  removed the same day and put back at the user's request: Members declare, change and delete the school's long
+  vacations there (8 h a date instead of 28 h in 7 days).
 - Reminders (`WorkAlertJob`, 9:00 Japan time, `app.work.alerts.enabled`, off in tests, which call `runFor`): at most
   one bell notification WORK_ALERT a member a day (ref WORK → `/work`, badge `schedule`), no hours or money in the
   text: forecast LIMIT_EXCEEDED of TERM_WEEK / VACATION_DAY in the next 14 days (once per window, again only at a
   higher level, `work_alert_marks`) and pending shifts (the oldest ended ≥ 24 h ago, at most weekly). Switch in
   "Cài đặt" (`/settings`, `work_member_settings.alerts_enabled`, on by default).
-- Calendar (`WorkCalendarService`, `IcsWriter` RFC 5545): `.ics` download `/calendar.ics?from=&to=` and a private
-  link `POST|DELETE /calendar-feed` (32 random bytes, only the SHA-256 kept, a new link revokes the old one); public
-  `GET /api/work-calendar/{token}.ics` (−60…+180 days, 30 a minute a link, `no-store`, `noindex`; 404 "Liên kết lịch
-  không còn dùng được." when revoked, the owner is not an ACTIVE Member or the module is off). Events hold place and
-  times, never notes or money.
+- Calendar (`WorkCalendarService`, `IcsWriter` RFC 5545): only the Member's `.ics` download
+  `/calendar.ics?from=&to=`, API only: both calendar parts of "Cài đặt" ("Tải file lịch (.ics)" and "Đăng ký lịch")
+  were removed from the page (user decisions 22/12/2026). The private subscription link is gone on the server too:
+  `/calendar-feed` and every `/api/work-calendar/{token}.ics` made before answer 404, `/settings` has no `calendar`, and
+  the columns `calendar_*` of `work_member_settings` (V33) stay, unread. Events hold place and times, never notes or
+  money.
 - Admin `/admin/work-rules` (`feature/work/admin`, `adminWorkRules.js`, menu "Quy định làm thêm"): rule versions
   (append-only, a new one ends the open one, only the latest deletable), minimum wages, thresholds; activity log
   targets WORK_RULE, WORK_MIN_WAGE, WORK_THRESHOLD; forbidden phrases refused in labels and notes. No member data.
@@ -1769,7 +1774,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   as on /work, pending count, next shift; no money), only
   with a place, hidden on any error. Guide 39 ("Điều kiện làm thêm…") gets "Theo dõi giờ làm" → `/work` for Members.
   Deleting a place with shifts, pay records or templates needs the second "yes" (WMSG-10 with the counts, D-30).
-  Times of day (shift form, "Xác nhận ca", templates) are `<time-field>` (`components/time-field.js`, pure parts
+  Times of day (shift form, "Xác nhận ca") are `<time-field>` (`components/time-field.js`, pure parts
   `lib/time-field.js`, styles `.time-field` / `.tf-*` in site.css), drawn like the day box below (user request
   16/12/2026, the two selects of before looked untidy): a box typed hh:mm in 24 hours (the ":" added while typing,
   "2230" / "7h" / "22:3" tidied on leaving; an hour past 23 is kept as typed, never read as another time) and a clock
@@ -1777,7 +1782,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   closes it; other minutes are typed); used like an input (`value` "HH:mm", `disabled`, `focus()`, "input" / "change"
   only when the time changes, `aria-invalid` passed on), never `<input type="time">`, whose AM/PM follows the
   browser's language (`time-field.test.mjs`).
-  Days (shift, place, wage, vacation, export, template apply, calendar link, and the Admin's work-rules forms) are
+  Days (shift, place, wage, vacation, export, and the Admin's work-rules forms) are
   `<date-field>` (`components/date-field.js`, pure parts `lib/date-field.js`, styles `.date-field` / `.df-*` in
   site.css): a box typed dd/mm/yyyy (the "/" added while typing, "20122026" / "20/12/26" tidied on leaving) and a
   calendar in Vietnamese (weeks from Monday, month and year lists); both panels are one `components/field-panel.js`:

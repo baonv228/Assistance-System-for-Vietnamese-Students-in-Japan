@@ -438,25 +438,11 @@ export const apiClient = {
         ? request(`/me/work/pay-records/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) })
         : post("/me/work/pay-records", body)),
     workDeletePayRecord: (id) => request(`/me/work/pay-records/${encodeURIComponent(id)}`, { method: "DELETE" }),
-    // "Ca mẫu định kỳ" → { templates (newest first), limits: { max, nameMax, applyMaxDays } }
-    workTemplates: () => request("/me/work/templates"),
-    // body { workPlaceId, name, weekdays: [1..7], start: "HH:mm", end, breakMinutes, nightBreakMinutes, active }
-    workSaveTemplate: (id, body) => (id
-        ? request(`/me/work/templates/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) })
-        : post("/me/work/templates", body)),
-    workDeleteTemplate: (id) => request(`/me/work/templates/${encodeURIComponent(id)}`, { method: "DELETE" }),
-    // { from, to, templateIds, mode: "PREVIEW" | "APPLY", previewToken, confirmToken, selected: [key] }; like copy-week
-    // (WMSG-05 to confirm, WMSG-08 when the schedule changed since the preview) → preview | { created, shifts, warnings }
-    workApplyTemplates: (body) => post("/me/work/templates/apply", body),
     // the member Home's card → { hasPlaces, today, status, current, pendingCount, nextShift, disclaimer }
     workSummary: () => request("/me/work/summary"),
-    // → { alertsEnabled, calendar: { enabled, createdAt, lastUsedAt } }; body { alertsEnabled }
+    // → { alertsEnabled }; body { alertsEnabled }
     workSettings: () => request("/me/work/settings"),
     workSaveSettings: (body) => request("/me/work/settings", { method: "PUT", body: JSON.stringify(body) }),
-    // a new private calendar address (the old one stops working) → { url, webcalUrl, createdAt }, shown once
-    workCreateCalendarFeed: () => post("/me/work/calendar-feed"),
-    workDeleteCalendarFeed: () => request("/me/work/calendar-feed", { method: "DELETE" }),
-    // The .ics file is downloaded through a plain link: lib/work-view.js calendarHref builds /api/me/work/calendar.ics?…
 
     // Academic Manager. phrase body: { categoryId, kind: PHRASE|VOCAB, japanese, romaji, meaningVi, topicIds,
     // confirmDuplicate, reportCaseId } → { saved, duplicate, message }; topic body: { name, icon }

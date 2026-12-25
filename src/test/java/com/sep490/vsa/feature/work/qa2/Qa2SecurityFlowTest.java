@@ -16,7 +16,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Access and privacy of the Phase 1b–3 endpoints (contract §0, §6, §8, design §11): guests 401, staff 403 MSG18, a
- * locked member's session ends, CSRF, another member's ids (place, wage, template, pay record, calendar token) find
+ * locked member's session ends, CSRF, another member's ids (place, wage, template, pay record) find
  * nothing and change nothing, owner fields in a body are ignored, "Xóa tài khoản" empties every new member table.
  */
 class Qa2SecurityFlowTest extends Qa2Support {
@@ -62,8 +62,6 @@ class Qa2SecurityFlowTest extends Qa2Support {
                 new Call(HttpMethod.GET, BASE + "/summary", null),
                 new Call(HttpMethod.GET, BASE + "/settings", null),
                 new Call(HttpMethod.PUT, BASE + "/settings", "{\"alertsEnabled\":false}"),
-                new Call(HttpMethod.POST, BASE + "/calendar-feed", "{}"),
-                new Call(HttpMethod.DELETE, BASE + "/calendar-feed", null),
                 new Call(HttpMethod.GET, BASE + "/calendar.ics", null));
     }
 
@@ -233,7 +231,7 @@ class Qa2SecurityFlowTest extends Qa2Support {
     }
 
     @Test
-    void deletingTheAccountEmptiesEveryWorkTableAndEndsTheFeed() throws Exception {
+    void deletingTheAccountEmptiesEveryWorkTable() throws Exception {
         long leaving = member();
         long staying = member();
         fixtures(leaving, "A");
@@ -241,8 +239,6 @@ class Qa2SecurityFlowTest extends Qa2Support {
         ok(putAs(leaving, BASE + "/settings", "{\"alertsEnabled\":false}"), 200);
         ok(postAs(leaving, BASE + "/vacations", "{\"name\":\"Nghỉ đông\",\"startDate\":\"2027-02-01\","
                 + "\"endDate\":\"2027-02-10\"}"), 201);
-        String url = ok(postAs(leaving, BASE + "/calendar-feed", "{}"), 201).path("url").asText();
-        String file = url.substring(url.lastIndexOf('/') + 1);
         jdbc.update("INSERT INTO work_alert_marks (user_id, kind, period_start, severity, notified_at)"
                 + " VALUES (?, 'PENDING', '2026-12-10', 'INFO', NOW())", leaving);
         List<Map<String, Object>> others = rows(staying);
@@ -255,7 +251,6 @@ class Qa2SecurityFlowTest extends Qa2Support {
             assertThat(count(table, leaving)).as(table).isZero();
         }
         assertThat(rows(staying)).isEqualTo(others);
-        assertThat(status(send(HttpMethod.GET, "/api/work-calendar/" + file, null, null, false))).isEqualTo(404);
     }
 
     @Test

@@ -1,5 +1,5 @@
 // "Sổ làm thêm" page: lib/work-view.js (wording parity with the server's WorkFormat, dates, request bodies, models of
-// each block, templates, calendar links, the Home card) and the BR-W15 wording rule over every file of the page (the
+// each block, the Home card) and the BR-W15 wording rule over every file of the page (the
 // phrases are read from WorkWarnings.FORBIDDEN_PHRASES, so the page and the server keep one list; the money parts add
 // the tax and take-home words of contract §0.8). The money helpers are tested in work-money.test.mjs.
 import { test } from "node:test";
@@ -21,8 +21,7 @@ function forbiddenPhrases() {
 
 /** Every file of the page (Phase 1 and Phase 1b–3). */
 const WORK_FILES = ["pages/work.html", "assets/js/pages/work.js", "assets/js/pages/work-income.js",
-    "assets/js/pages/work-templates.js", "assets/js/pages/work-settings.js", "assets/js/lib/work-view.js",
-    "assets/js/lib/work-money.js", "assets/css/work.css"];
+    "assets/js/pages/work-settings.js", "assets/js/lib/work-view.js", "assets/js/lib/work-money.js", "assets/css/work.css"];
 /** Contract §0.8: never "exempt from tax", "no tax to pay", nor "take-home pay" as a figure. */
 const MONEY_PHRASES = ["miễn thuế", "không phải nộp thuế", "thực nhận"];
 
@@ -547,10 +546,10 @@ test("the navigation has the Sổ làm thêm row and the client has the work cal
     assert.match(header, /\["work", "Sổ làm thêm", "schedule", "\/work", false, 0\]/);
     const client = read(`${STATIC}assets/js/api/client.js`);
     for (const name of ["workOverview", "workPlaces", "workSaveShift", "workConfirmShift", "workCheckShift", "workCopyWeek",
-        "workVacations", "workDeleteVacation", "workStatistics", "workDeletePlace",
+        "workVacations", "workSaveVacation", "workDeleteVacation", "workStatistics", "workDeletePlace",
         "workWages", "workSaveWage", "workDeleteWage", "workIncome", "workPayRecords", "workSavePayRecord",
-        "workDeletePayRecord", "workTemplates", "workSaveTemplate", "workDeleteTemplate", "workApplyTemplates",
-        "workSummary", "workSettings", "workSaveSettings", "workCreateCalendarFeed", "workDeleteCalendarFeed"]) {
+        "workDeletePayRecord",
+        "workSummary", "workSettings", "workSaveSettings"]) {
         assert.match(client, new RegExp(`\\b${name}: \\(`), name);
     }
 });
@@ -651,7 +650,7 @@ test("\"Xem cảnh báo\" leads to the first card of the coming dates' level", (
         "LIMIT_EXCEEDED", "2026-12-16"), 0);
 });
 
-// ---------------------------------------------------------------- Phase 1b–3: night break, templates, calendar, Home
+// ---------------------------------------------------------------- Phase 1b–3: night break, Home
 
 test("the night break of a shift: optional minutes, the counted side", () => {
     assert.equal(V.parseOptionalMinutes(""), null);
@@ -674,114 +673,18 @@ test("the night break of a shift: optional minutes, the counted side", () => {
     assert.equal(view.fromTemplate, true);
 });
 
-test("weekdays of a template", () => {
-    assert.deepEqual(V.normalizeWeekdays([5, 1, 3, 3, 9, 0, "2", null]), [1, 2, 3, 5]);
-    assert.deepEqual(V.normalizeWeekdays(undefined), []);
-    assert.equal(V.weekdaysText([1, 3, 5]), "T2, T4, T6");
-    assert.equal(V.weekdaysText([1, 2, 3, 4, 5]), "T2–T6");
-    assert.equal(V.weekdaysText([1, 2]), "T2, T3");
-    assert.equal(V.weekdaysText([6, 7]), "T7, CN");
-    assert.equal(V.weekdaysText([1, 2, 3, 5, 6, 7]), "T2–T4, T6–CN");
-    assert.equal(V.weekdaysText([7, 6, 5, 4, 3, 2, 1]), "Mỗi ngày");
-    assert.equal(V.weekdaysText([]), "");
-    assert.deepEqual(V.WEEKDAY_OPTIONS.map((d) => d.value), [1, 2, 3, 4, 5, 6, 7]);
-    assert.equal(V.WEEKDAY_OPTIONS[6].label, "CN");
-});
-
-test("a template: list view, problems and body", () => {
-    const view = V.templateView({ id: 3, name: "", placeName: "Lawson", colorIndex: 2, weekdays: [1, 3, 5], start: "22:00",
-        end: "05:00", crossesMidnight: true, breakMinutes: 60, minutes: 360, active: false, placeArchived: true });
-    assert.equal(view.title, "Lawson");
-    assert.equal(view.weekdays, "T2, T4, T6");
-    assert.equal(view.time, "22:00–05:00");
-    assert.equal(view.nextDay, true);
-    assert.equal(view.minutes, "6 giờ");
-    assert.equal(view.breakText, "nghỉ 1 giờ");
-    assert.equal(view.active, false);
-    assert.equal(view.color, "wk-c2");
-    const good = { placeId: "2", name: " Ca tối ", weekdays: [5, 1], startTime: "18:00", endTime: "22:00", breakMinutes: "0",
-        nightBreakMinutes: "", active: true };
-    assert.deepEqual(V.templateProblems(good), []);
-    assert.deepEqual(V.templateBody(good), { workPlaceId: 2, name: "Ca tối", weekdays: [1, 5], start: "18:00", end: "22:00",
-        breakMinutes: 0, nightBreakMinutes: null, active: true });
-    assert.equal(V.templateBody({ ...good, name: "", nightBreakMinutes: "30", active: false }).name, null);
-    assert.equal(V.templateBody({ ...good, nightBreakMinutes: "30" }).nightBreakMinutes, 30);
-    const bad = V.templateProblems({ placeId: "", name: "x".repeat(61), weekdays: [], startTime: "25:00", endTime: "", breakMinutes: "-1" });
-    assert.deepEqual(bad.map(([f]) => f), ["workPlaceId", "name", "weekdays", "start", "end", "breakMinutes"]);
-    assert.deepEqual(V.templateProblems({ ...good, breakMinutes: "240" }).map(([f]) => f), ["breakMinutes"]);
-    // the night-window check of a template runs on a sample date, the end on the next day when it crosses midnight
-    assert.deepEqual(V.templateSampleSpan("22:00", "05:00"), { start: "2001-01-01T22:00", end: "2001-01-02T05:00" });
-    assert.deepEqual(V.templateSampleSpan("09:00", "17:00"), { start: "2001-01-01T09:00", end: "2001-01-01T17:00" });
-});
-
-test("templateItems: the key is the checkbox value, the statuses say why an item cannot be made", () => {
-    const preview = {
-        items: [
-            { key: "4:2026-12-21", templateId: 4, templateName: "Ca tối", workPlaceId: 2, placeName: "Lawson", colorIndex: 1,
-                date: "2026-12-21", start: "22:00", end: "05:00", minutes: 420, status: "OK" },
-            { key: "4:2026-12-23", templateId: 4, templateName: "Ca tối", placeName: "Lawson", date: "2026-12-23",
-                start: "22:00", end: "05:00", minutes: 420, status: "EXISTS", conflictShiftId: 77 },
-            { key: "5:2026-12-23", templateId: 5, templateName: "", placeName: "Yamato", date: "2026-12-23",
-                start: "23:00", end: "04:00", minutes: 300, status: "OVERLAP", conflictKey: "4:2026-12-23" },
-            { key: "5:2026-12-24", templateId: 5, placeName: "Yamato", date: "2026-12-24", start: "09:00", end: "12:00",
-                minutes: 180, status: "SOMETHING_NEW" }
-        ],
-        warnings: [{ shiftId: -1, severity: "WARNING", code: "TERM_WEEK", message: "Sắp đạt giới hạn." }]
-    };
-    const items = V.templateItems(preview);
-    assert.deepEqual(items.map((i) => i.id), ["4:2026-12-21", "4:2026-12-23", "5:2026-12-23", "5:2026-12-24"]);
-    assert.deepEqual(items.map((i) => i.ok), [true, false, false, false]);
-    assert.equal(items[0].reason, "");
-    assert.equal(items[0].name, "Ca tối");
-    assert.equal(items[0].day, "T2 21/12");
-    assert.equal(items[0].time, "22:00–05:00");
-    assert.equal(items[0].nextDay, true);
-    assert.equal(items[0].warnings.length, 1);
-    assert.equal(items[1].reason, V.TEMPLATE_REASONS.EXISTS);
-    assert.equal(items[2].reason, "Trùng giờ với một ca khác trong danh sách này");
-    assert.equal(items[3].reason, "Không tạo được");
-    assert.deepEqual(V.itemTimes({ date: "2026-12-31", start: "22:00", end: "05:00" }),
-        { start: "2026-12-31T22:00", end: "2027-01-01T05:00" });
-    assert.deepEqual(V.itemTimes({ start: "2026-12-31T22:00", end: "2027-01-01T05:00" }),
-        { start: "2026-12-31T22:00", end: "2027-01-01T05:00" });
-    // copy week keeps its own ids and reasons
-    assert.equal(V.copyItems({ items: [{ sourceShiftId: 9, start: "2026-12-21T18:00", end: "2026-12-21T22:00", status: "OK" }] })[0].id, 9);
-});
-
-test("ranges of Áp dụng ca mẫu and of the calendar file", () => {
-    assert.deepEqual(V.applyDefaultRange("2026-12-16"), { from: "2026-12-21", to: "2026-12-27" });
-    assert.deepEqual(V.applyDefaultRange("2026-12-21"), { from: "2026-12-28", to: "2027-01-03" });
-    assert.equal(V.applyRangeProblem("2026-12-01", "2027-01-31"), null);              // 62 dates
-    assert.match(V.applyRangeProblem("2026-12-01", "2027-02-01"), /62/);              // 63
-    assert.ok(V.applyRangeProblem("2026-12-10", "2026-12-09"));
-    assert.ok(V.applyRangeProblem("", "2026-12-09"));
-    assert.equal(V.rangeProblem("2026-12-01", "2026-12-01", 1), null);
-    assert.deepEqual(V.calendarDefaultRange("2026-12-16"), { from: "2026-11-16", to: "2027-03-16" });
-    assert.equal(V.calendarRangeProblem("2026-01-01", "2027-02-04"), null);           // 400 dates
-    assert.match(V.calendarRangeProblem("2026-01-01", "2027-02-05"), /400/);
-    const href = V.calendarHref({ from: "2026-11-16", to: "2027-03-16" });
-    assert.equal(href, "/api/me/work/calendar.ics?from=2026-11-16&to=2027-03-16");
-    const sneaky = new URL(V.calendarHref({ from: "2026-12-01&x=1", to: "2026-12-02" }), "https://senpaioi.com");
-    assert.equal(sneaky.searchParams.get("from"), "2026-12-01&x=1");
-    assert.equal(sneaky.searchParams.get("x"), null);
-});
-
-test("calendar subscription links: webcal and Google Calendar's add-by-URL page", () => {
-    const feed = { url: "https://senpaioi.com/api/work/calendar/abcDEF123.ics", webcalUrl: "webcal://senpaioi.com/api/work/calendar/abcDEF123.ics" };
-    assert.equal(V.webcalUrlOf(feed), feed.webcalUrl);
-    assert.equal(V.webcalUrlOf({ url: feed.url }), "webcal://senpaioi.com/api/work/calendar/abcDEF123.ics");
-    assert.equal(V.webcalUrlOf({ url: "javascript:alert(1)", webcalUrl: "javascript:x" }), null);
-    assert.equal(V.webcalUrlOf({ webcalUrl: "webcal://x.test/a\" onclick=\"x" }), null);
-    assert.equal(V.googleCalendarUrl(feed.webcalUrl),
-        "https://calendar.google.com/calendar/r?cid=webcal%3A%2F%2Fsenpaioi.com%2Fapi%2Fwork%2Fcalendar%2FabcDEF123.ics");
-    assert.equal(V.googleCalendarUrl("https://x.test/a.ics"), null);
-    assert.equal(V.googleCalendarUrl(null), null);
-    assert.equal(V.stampDate("2026-12-16T10:00:00Z"), "16/12/2026");
-    assert.equal(V.stampDate("2026-12-16T20:00:00Z"), "17/12/2026");               // read in Japan time
-    assert.equal(V.stampDate("2026-12-16T23:30:00"), "16/12/2026");
-    assert.equal(V.stampDate("2026-12-16"), "16/12/2026");
-    assert.equal(V.stampDate(null), "");
-    assert.equal(V.stampDate("bad"), "");
+test("the page has \"Kỳ nghỉ dài\" but no \"Ca mẫu\" (user decisions 22/12/2026)", () => {
+    const page = read(`${STATIC}pages/work.html`);
+    const script = read(`${STATIC}assets/js/pages/work.js`);
+    for (const gone of ["#templates", "dlg-templates", "Ca mẫu"]) {
+        assert.ok(!page.includes(gone), `work.html still has ${gone}`);
+    }
+    assert.doesNotMatch(script, /#templates|work-templates|openTemplates/);
+    assert.deepEqual([...page.matchAll(/<a class="link" href="(#[a-z]+)" data-act/g)].map((m) => m[1]),
+        ["#places", "#vacations", "#stats", "#income", "#settings"]);
+    assert.match(page, /<dialog class="wk-dlg" id="dlg-vacations"/);
+    assert.match(script, /"#vacations": openVacations/);
+    assert.match(script, /d\.vacationText/);
 });
 
 test("workCardModel: the Home's card only with a workplace", () => {
@@ -848,7 +751,6 @@ test("the Phase 1b–3 modules put no API text into HTML without esc()", () => {
     const REVIEWED_NEW = new Set([]);
     const sources = {
         "work-income.js": read(`${STATIC}assets/js/pages/work-income.js`),
-        "work-templates.js": read(`${STATIC}assets/js/pages/work-templates.js`),
         "work-settings.js": read(`${STATIC}assets/js/pages/work-settings.js`),
         "home.js (work card)": homeWorkCard()
     };

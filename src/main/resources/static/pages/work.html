@@ -60,7 +60,6 @@
                 <a class="link" href="#vacations" data-act="vacations" data-k="vacations"><span class="ic" aria-hidden="true">beach_access</span>Kỳ nghỉ dài</a>
                 <a class="link" href="#stats" data-act="stats" data-k="stats"><span class="ic" aria-hidden="true">bar_chart</span>Thống kê</a>
                 <a class="link" href="#income" data-act="income" data-k="income"><span class="ic" aria-hidden="true">payments</span>Thu nhập</a>
-                <a class="link" href="#templates" data-act="templates" data-k="templates"><span class="ic" aria-hidden="true">event_repeat</span>Ca mẫu</a>
                 <a class="link" href="#settings" data-act="settings" data-k="settings"><span class="ic" aria-hidden="true">settings</span>Cài đặt</a>
             </div>
         </nav>
@@ -537,106 +536,7 @@
     </div>
 </dialog>
 
-<!-- "Ca mẫu định kỳ" (Phase 1b): templates by weekday, then "Áp dụng ca mẫu" (preview, choose, apply) like "Chép tuần
-     trước". Script: assets/js/pages/work-templates.js -->
-<dialog class="wk-dlg" id="dlg-templates" aria-labelledby="tpl-title">
-    <div class="wk-dlg-in">
-        <div class="wk-dlg-head">
-            <h3 id="tpl-title">Ca mẫu</h3>
-            <button class="btn sm" type="button" data-close><span class="ic" aria-hidden="true">close</span><span class="sr-only">Đóng</span></button>
-        </div>
-        <div id="tpl-list-view">
-            <p class="note">Ca lặp lại theo thứ trong tuần (ví dụ T2, T4, T6 18:00–22:00). Ca mẫu chỉ là khuôn: bấm “Áp dụng ca mẫu” để tạo ca đã lên lịch cho các ngày bạn chọn.</p>
-            <p class="note" id="tpl-summary" aria-live="polite">Đang tải…</p>
-            <p class="wk-tpl-buttons">
-                <button class="btn pri sm" type="button" data-act="tpl-apply"><span class="ic" aria-hidden="true">event_available</span>Áp dụng ca mẫu</button>
-                <button class="btn sm" type="button" data-act="tpl-new"><span class="ic" aria-hidden="true">add</span>Thêm ca mẫu</button>
-            </p>
-            <ul class="wk-list" id="tpl-list"></ul>
-        </div>
-        <form id="tpl-form" novalidate hidden>
-            <p class="alert error" id="tpl-error" role="alert" hidden></p>
-            <div class="field">
-                <label for="tpl-place">Nơi làm</label>
-                <select class="select" id="tpl-place" aria-describedby="err-tpl-workPlaceId"></select>
-                <p class="wk-ferr" id="err-tpl-workPlaceId" hidden></p>
-            </div>
-            <div class="field">
-                <label for="tpl-name">Tên ca mẫu (không bắt buộc)</label>
-                <input class="wk-input" id="tpl-name" type="text" maxlength="60" autocomplete="off" placeholder="Ví dụ: Ca tối"
-                       aria-describedby="err-tpl-name">
-                <p class="wk-ferr" id="err-tpl-name" hidden></p>
-            </div>
-            <fieldset class="field">
-                <legend class="field-title">Các thứ trong tuần</legend>
-                <div class="wk-weekdays" id="tpl-weekdays"></div>
-                <p class="wk-ferr" id="err-tpl-weekdays" hidden></p>
-            </fieldset>
-            <div class="wk-times">
-                <div class="field">
-                    <label for="tpl-start">Giờ vào</label>
-                    <time-field id="tpl-start" input-class="wk-input" required aria-describedby="err-tpl-start"></time-field>
-                </div>
-                <div class="field">
-                    <label for="tpl-end">Giờ ra <span class="badge lan" id="tpl-nextday" hidden>+1 ngày</span></label>
-                    <time-field id="tpl-end" input-class="wk-input" required aria-describedby="err-tpl-end"></time-field>
-                </div>
-            </div>
-            <p class="wk-ferr" id="err-tpl-start" hidden></p>
-            <p class="wk-ferr" id="err-tpl-end" hidden></p>
-            <div class="field">
-                <label for="tpl-break">Nghỉ giữa ca</label>
-                <span class="wk-inline"><input class="wk-input wk-num" id="tpl-break" type="number" inputmode="numeric" min="0" max="1439" step="1" value="0"
-                       aria-describedby="err-tpl-breakMinutes"> phút</span>
-                <p class="wk-ferr" id="err-tpl-breakMinutes" hidden></p>
-            </div>
-            <div class="field wk-nightbreak" id="tpl-nightbreak-box" hidden>
-                <label for="tpl-nightbreak">Phút nghỉ trong khung 22:00–5:00</label>
-                <span class="wk-inline"><input class="wk-input wk-num" id="tpl-nightbreak" type="number" inputmode="numeric" min="0" step="1"
-                       placeholder="chưa rõ" aria-describedby="tpl-nightbreak-note err-tpl-nightBreakMinutes"> phút</span>
-                <p class="note" id="tpl-nightbreak-note">Để trống: sổ coi giờ nghỉ nằm ngoài khung đêm, phụ cấp đêm chỉ là ước tính.</p>
-                <p class="wk-ferr" id="err-tpl-nightBreakMinutes" hidden></p>
-            </div>
-            <label class="wk-check"><input type="checkbox" id="tpl-active" checked> Đang dùng (được chọn sẵn khi áp dụng)</label>
-            <div class="wk-dlg-foot">
-                <div class="wk-foot-main">
-                    <button class="btn" type="button" data-act="tpl-back">Quay lại</button>
-                    <button class="btn pri" type="submit" id="tpl-submit">Lưu ca mẫu</button>
-                </div>
-            </div>
-        </form>
-        <form id="apply-form" novalidate hidden>
-            <p class="note">Tạo ca đã lên lịch từ ca mẫu cho các ngày trong khoảng. Ngày đã có ca giống hệt, ca trùng giờ hay nơi làm đã nghỉ sẽ được bỏ qua.</p>
-            <div class="wk-times">
-                <div class="field">
-                    <label for="apply-from">Từ ngày</label>
-                    <date-field id="apply-from" input-class="wk-input" required aria-describedby="err-apply-from"></date-field>
-                </div>
-                <div class="field">
-                    <label for="apply-to">Đến ngày</label>
-                    <date-field id="apply-to" input-class="wk-input" required aria-describedby="err-apply-to"></date-field>
-                </div>
-            </div>
-            <p class="wk-ferr" id="err-apply-from" hidden></p>
-            <p class="wk-ferr" id="err-apply-to" hidden></p>
-            <fieldset class="field">
-                <legend class="field-title">Ca mẫu dùng</legend>
-                <ul class="wk-copy-list" id="apply-templates"></ul>
-            </fieldset>
-            <p class="alert error" id="apply-error" role="alert" hidden></p>
-            <div id="apply-body" class="wk-apply-body" aria-live="polite"></div>
-            <p class="wk-ferr" id="err-apply-selected" hidden></p>
-            <div class="wk-dlg-foot">
-                <div class="wk-foot-main">
-                    <button class="btn" type="button" data-act="tpl-back">Quay lại</button>
-                    <button class="btn pri" type="submit" id="apply-submit" hidden>Tạo ca</button>
-                </div>
-            </div>
-        </form>
-    </div>
-</dialog>
-
-<!-- "Cài đặt" (Phase 2/3): reminders on the bell, the calendar file and the private calendar address.
+<!-- "Cài đặt" (Phase 2/3): reminders on the bell.
      Script: assets/js/pages/work-settings.js -->
 <dialog class="wk-dlg" id="dlg-settings" aria-labelledby="settings-title">
     <div class="wk-dlg-in">
@@ -654,46 +554,6 @@
             <p class="note" id="set-alerts-note">Nhắc mỗi sáng nhiều nhất một lần, chỉ khi có điều mới. Thông báo chỉ báo có điều cần xem
                 trong Sổ làm thêm: không ghi số giờ, số tiền hay tên nơi làm.</p>
             <p class="note" id="set-alerts-status" aria-live="polite"></p>
-        </section>
-        <section class="wk-set" aria-labelledby="set-ics-title">
-            <h4 class="wk-subhead" id="set-ics-title">Tải file lịch (.ics)</h4>
-            <p class="note">Các ca trong khoảng ngày, mở bằng Google Calendar, Lịch của iPhone hay Outlook. File không tự cập nhật khi bạn sửa ca.</p>
-            <div class="wk-times">
-                <div class="field">
-                    <label for="ics-from">Từ ngày</label>
-                    <date-field id="ics-from" input-class="wk-input" aria-describedby="ics-problem"></date-field>
-                </div>
-                <div class="field">
-                    <label for="ics-to">Đến ngày</label>
-                    <date-field id="ics-to" input-class="wk-input" aria-describedby="ics-problem"></date-field>
-                </div>
-            </div>
-            <p class="wk-ferr" id="ics-problem" role="alert" hidden></p>
-            <p><a class="btn sm" id="ics-link" href="#" download><span class="ic" aria-hidden="true">download</span>Tải file lịch (.ics)</a></p>
-        </section>
-        <section class="wk-set" aria-labelledby="set-feed-title">
-            <h4 class="wk-subhead" id="set-feed-title">Đăng ký lịch</h4>
-            <p class="note">Ứng dụng lịch tự cập nhật các ca qua một đường dẫn riêng của bạn.</p>
-            <div class="wk-danger" role="note">
-                <span class="ic" aria-hidden="true">visibility</span>
-                <div><b>Ai có đường dẫn này cũng xem được giờ làm và tên nơi làm của bạn.</b> Đừng gửi cho người khác. Nếu lỡ chia sẻ,
-                    hãy tạo đường dẫn mới hoặc tắt đường dẫn.</div>
-            </div>
-            <p id="feed-state" aria-live="polite">Đang tải…</p>
-            <div class="wk-feed-out" id="feed-out" hidden>
-                <label for="feed-url"><b>Đường dẫn đăng ký</b> <span class="note">(chỉ hiện một lần, hãy sao chép ngay)</span></label>
-                <input class="wk-input" id="feed-url" type="text" readonly>
-                <div class="wk-feed-acts">
-                    <button class="btn sm pri" type="button" id="feed-copy"><span class="ic" aria-hidden="true">content_copy</span>Sao chép</button>
-                    <a class="btn sm" id="feed-webcal" href="#"><span class="ic" aria-hidden="true">calendar_month</span>Mở bằng ứng dụng lịch</a>
-                    <a class="btn sm" id="feed-google" href="#" target="_blank" rel="noopener noreferrer"><span class="ic" aria-hidden="true">open_in_new</span>Thêm vào Google Calendar<span class="sr-only">, mở trong thẻ mới</span></a>
-                </div>
-                <p class="note" id="feed-copied" aria-live="polite"></p>
-            </div>
-            <p class="wk-feed-acts">
-                <button class="btn sm" type="button" id="feed-create" disabled><span class="ic" aria-hidden="true">link</span><span>Tạo đường dẫn đăng ký lịch</span></button>
-                <button class="btn sm dan" type="button" id="feed-delete" hidden><span class="ic" aria-hidden="true">link_off</span>Tắt đường dẫn</button>
-            </p>
         </section>
         <p class="note wk-disclaimer" id="settings-disclaimer"></p>
     </div>

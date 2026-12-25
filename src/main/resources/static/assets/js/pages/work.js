@@ -3,7 +3,8 @@
 // rules used. Dialogs: shift form (add, edit, confirm with other times, "Kiểm tra nhận thêm ca" with the live result of
 // POST /shifts/check), the 409 WMSG-05 confirmation, "Chép tuần trước", workplaces (with their wage versions), long
 // vacations, statistics, CSV. Phase 2/3 dialogs in their own modules, given the shared helpers below (`ctx`):
-// "Thu nhập" (work-income.js), "Ca mẫu" (work-templates.js), "Cài đặt" (work-settings.js).
+// "Thu nhập" (work-income.js), "Cài đặt" (work-settings.js). "Ca mẫu" was removed from the page (user decision
+// 22/12/2026).
 // Pure parts (wording of minutes and dates, models of each block, request bodies): lib/work-view.js; money and the
 // night window: lib/work-money.js (the browser never computes money, it only words the server's amounts).
 // Nothing of the sheet goes into the page address (only the export link carries its date range and options).
@@ -15,7 +16,6 @@ import { esc, ic, loginUrl, showPressed } from "../lib/ui.js";
 import * as V from "../lib/work-view.js";
 import * as M from "../lib/work-money.js";
 import { initIncome, openIncome } from "./work-income.js";
-import { initTemplates, openTemplates } from "./work-templates.js";
 import { initSettings, openSettings } from "./work-settings.js";
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -140,7 +140,7 @@ const CANCELLED = Symbol("cancelled");
 const PREVIEW_DELAY_MS = 400;
 const HASH_DIALOGS = {
     "#places": openPlaces, "#vacations": openVacations, "#stats": openStats, "#export": openExport,
-    "#income": openIncome, "#templates": openTemplates, "#settings": openSettings
+    "#income": openIncome, "#settings": openSettings
 };
 
 const state = {
@@ -396,7 +396,7 @@ function shiftButton(s) {
 
 /**
  * A warning as a card; `compact` = inside a dialog (no numbers line when it repeats the message). `items` = the preview
- * items a warning may name (shiftId −k), `itemLabel` how such an item is called ("Ca chép sang", "Ca từ ca mẫu").
+ * items a warning may name (shiftId −k), `itemLabel` how such an item is called (default "Ca chép sang").
  */
 function warningCard(w, compact = false, { items = null, itemLabel = undefined, id = "", hidden = false } = {}) {
     const m = V.warningModel(w, { items, itemLabel });
@@ -589,9 +589,6 @@ function onClick(event) {
         case "income":
             event.preventDefault();
             return openIncome(target);
-        case "templates":
-            event.preventDefault();
-            return openTemplates(target);
         case "settings":
             event.preventDefault();
             return openSettings(target);
@@ -621,7 +618,6 @@ function wireDialogs() {
     wireStats();
     wireExport();
     initIncome(ctx);
-    initTemplates(ctx);
     initSettings(ctx);
 }
 
@@ -1242,8 +1238,7 @@ function renderCopy(preview, notice) {
 }
 
 /**
- * The checkbox list of a preview with its warnings, shared by "Chép tuần trước" and "Áp dụng ca mẫu": `items` from
- * V.copyItems / V.templateItems (OK ones checked, the others disabled with their reason, warnings under the item they
+ * The checkbox list of the "Chép tuần trước" preview with its warnings: `items` from V.copyItems (OK ones checked, the others disabled with their reason, warnings under the item they
  * name), then the warnings of the whole preview and the note that saving will ask first (needsConfirmation).
  */
 function previewListHtml(preview, items, { legend, after, confirm, itemLabel = undefined }) {
@@ -1257,7 +1252,6 @@ function previewListHtml(preview, items, { legend, after, confirm, itemLabel = u
                         <input type="checkbox" value="${esc(item.id)}" ${item.ok ? "checked" : "disabled"}>
                         <span class="wk-dot" aria-hidden="true"></span>
                         <span class="wk-copy-txt"><b>${esc(item.day)}</b> ${esc(item.time)}${item.nextDay ? " (+1 ngày)" : ""} · ${esc(item.placeName)} · ${esc(item.minutes)}
-                            ${item.name ? `<span class="note">${ic("event_repeat")}${esc(item.name)}</span>` : ""}
                             ${item.reason ? `<span class="wk-reason">${ic("block")}${esc(item.reason)}</span>` : ""}
                             ${item.warnings.map((w) => `<span class="wk-item-warn tone-${esc(w.level.tone)}">${ic(w.level.icon)}<span>${esc(w.message)}</span></span>`).join("")}</span>
                     </label>
@@ -1274,7 +1268,7 @@ function selectedValues(root) {
 }
 
 /**
- * APPLY of a preview (copy week, templates): asks on 409 WMSG-05 like every write; on 409 WMSG-08 (the schedule changed
+ * APPLY of the "Chép tuần trước" preview: asks on 409 WMSG-05 like every write; on 409 WMSG-08 (the schedule changed
  * since the preview) `reload(message)` draws the new preview and the answer is null. → the answer, CANCELLED or null.
  */
 async function applyPreview(send, { items, itemLabel = undefined, reload }) {
@@ -2092,15 +2086,14 @@ function openExport(opener) {
 
 // ---------------------------------------------------------------- shared with the Phase 2/3 dialogs
 
-/** What work-income.js, work-templates.js and work-settings.js use of this page (they never import it back). */
+/** What work-income.js and work-settings.js use of this page (they never import it back). */
 const ctx = {
     CANCELLED,
     today: () => state.overview?.today ?? V.japanToday(),
     overview: () => state.overview,
     openDialog, ask, withConfirm, showFieldErrors, clearFieldErrors, setFieldError,
     warningCard, levelBadge, noticeCard, sourceLink,
-    signedOut, messageOf, errorText, changed, ensurePlaces, openPlaces,
-    previewListHtml, selectedValues, applyPreview
+    signedOut, messageOf, errorText, changed, ensurePlaces, openPlaces
 };
 
 await start();

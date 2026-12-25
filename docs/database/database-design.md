@@ -993,8 +993,8 @@ Luật đổi thì thêm dòng mới bằng migration mới, không sửa dòng 
 | user_id | BIGINT | PK, FK → users (cascade) | Không có dòng = mặc định |
 | alerts_enabled | BOOLEAN | NN, mặc định TRUE | Lời nhắc 9:00 |
 | last_alert_on | DATE | | Ngày Nhật đã nhắc (tối đa một lần một ngày) |
-| calendar_token_hash | CHAR(64) | UQ | SHA-256 của liên kết lịch riêng; không lưu liên kết |
-| calendar_created_at, calendar_used_at | DATETIME | | |
+| calendar_token_hash | CHAR(64) | UQ | Không còn dùng từ 22/12/2026 (đã bỏ đường dẫn đăng ký lịch); trước đây là SHA-256 của liên kết |
+| calendar_created_at, calendar_used_at | DATETIME | | Không còn dùng từ 22/12/2026 |
 | updated_at | DATETIME | NN | |
 
 ### `work_alert_marks` – Đã nhắc gì (V33)
