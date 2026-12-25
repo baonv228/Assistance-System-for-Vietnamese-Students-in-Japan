@@ -1798,8 +1798,8 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   checksum 283579940), then migrate; V26 creates its tables only `IF NOT EXISTS`. Never use Flyway `repair` for it (it
   would mark the FAQ file as applied). The shared database was fixed so on 09/12/2026; V32 (`part_time_work`, Sổ làm
   thêm) was applied there with Flyway on 16/12/2026, and V33 / V34 (Phase 1b–3) the same day, after a trial on a
-  fresh dump of it, so it is at V34. V35–V44 (database slimming K1–K10, 18/12/2026) are on branch `ductq`, not yet applied
-  there; the next free file is **V45**.
+  fresh dump of it. V35–V44 (database slimming K1–K10, 18/12/2026) were applied there with Flyway on 19/12/2026, after a
+  trial on a fresh dump (senpaioi.com already ran their code), so it is at V44; the next free file is **V45**.
 - Database slimming K1–K10 (plan `docs/database/rut-gon-50-bang/README.md`; expand → migrate → contract): each block's
   migration only adds tables and columns and copies the data; the code of the block no longer reads the old tables,
   which stay until `docs/database/rut-gon-50-bang/contract/K<k>.sql` is run. A contract file is no Flyway migration and
