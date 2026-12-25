@@ -1,0 +1,36 @@
+{
+  "_note": "TEST FIXTURE: minimal-valid.json with one rule of contract §5.3 broken: payments-to-not-date",
+  "format": 1,
+  "taxYear": 2026,
+  "version": "fixture-minimal",
+  "titleJa": "令和8年分 源泉徴収税額表 月額表",
+  "labelVi": "Thuế thu nhập và thuế phục hưng",
+  "surtax": [
+    "RECONSTRUCTION"
+  ],
+  "paymentsFrom": "2026-01-01",
+  "paymentsTo": "31/12/2026",
+  "sourceUrl": "https://www.nta.go.jp/publication/pamph/gensen/zeigakuhyo2026/data/01-07.pdf",
+  "sheetUrl": "https://www.nta.go.jp/publication/pamph/gensen/zeigakuhyo2026/data/01-07.xls",
+  "legalBasis": "fixture legal basis",
+  "verifiedOn": "2026-12-22",
+  "belowFirstRow": {
+    "kou": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "otsuPer100000": 3063,
+    "otsuRounding": "FLOOR"
+  },
+  "rows": [
+    [105000,107000,170,0,0,0,0,0,0,0,3800],
+    [107000,740000,170,0,0,0,0,0,0,0,3800],
+    [740000,740001,71680,65210,58750,52290,45810,39350,32890,26410,259200]
+  ]
+}

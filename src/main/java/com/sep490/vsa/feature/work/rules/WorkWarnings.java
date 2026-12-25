@@ -24,6 +24,23 @@ public final class WorkWarnings {
             + " làm và mức lương bạn nhập; không phải số tiền nơi làm sẽ trả hay số thuế bạn phải nộp.";
 
     /**
+     * The estimated payslips (GET /payroll): the requirement's own sentence (Q-02 A). It holds "thực nhận", allowed only
+     * in {@link #PAYROLL_ALLOWED_PHRASES}.
+     */
+    public static final String PAYROLL_DISCLAIMER = "Lương thực nhận được hệ thống ước tính dựa trên thông tin công"
+            + " việc và bảng thuế chính thức của Nhật Bản. Số tiền thực tế có thể thay đổi tùy theo bảng lương của"
+            + " doanh nghiệp và kết quả quyết toán thuế.";
+
+    /** Label of {@code netEstimateYen} on a payslip card (Q-02 A); always next to the gross and the word "ước tính". */
+    public static final String NET_ESTIMATE_LABEL = "Lương thực nhận dự kiến";
+
+    /**
+     * The only texts that may hold "thực nhận" (contract §7.5): a wording check removes them first, then looks for
+     * {@link #FORBIDDEN_PHRASES} and the money phrases "miễn thuế", "không phải nộp thuế", "thực nhận"…
+     */
+    public static final List<String> PAYROLL_ALLOWED_PHRASES = List.of(PAYROLL_DISCLAIMER, NET_ESTIMATE_LABEL);
+
+    /**
      * Phrases no message of the module may contain (it must never claim the member is within the law). Tests scan the
      * Java messages and lib/work-view.js for them, case-insensitive.
      */

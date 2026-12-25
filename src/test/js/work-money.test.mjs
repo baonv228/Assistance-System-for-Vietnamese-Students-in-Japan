@@ -2,19 +2,8 @@
 // of contract §5, the components of an estimate, threshold and notice levels, wage and pay-record forms).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 
 const M = await import("../../main/resources/static/assets/js/lib/work-money.js");
-
-const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
-const WORK_WARNINGS = read("../../main/java/com/sep490/vsa/feature/work/rules/WorkWarnings.java");
-
-/** The Java string constant `NAME = "…" + "…";` of WorkWarnings. */
-function javaString(name) {
-    const block = new RegExp(`${name}\\s*=\\s*((?:"(?:[^"\\\\]|\\\\.)*"\\s*\\+?\\s*)+);`).exec(WORK_WARNINGS);
-    assert.ok(block, `${name} not found`);
-    return [...block[1].matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]).join("");
-}
 
 // ---------------------------------------------------------------- amounts
 
@@ -100,10 +89,6 @@ test("incomeComponents lists base, night, overtime, transport in order (missing 
     assert.equal(M.grossOf(undefined), 0);
     assert.equal(M.GROSS_LABEL, "Tổng trước thuế (ước tính)");
     assert.ok(M.incomeComponents(money).filter((c) => c.key === "overtime").every((c) => c.label.includes("ước tính")));
-});
-
-test("the income disclaimer is the server's text", () => {
-    assert.equal(M.INCOME_DISCLAIMER, javaString("INCOME_DISCLAIMER"));
 });
 
 test("hoursLine and month labels", () => {

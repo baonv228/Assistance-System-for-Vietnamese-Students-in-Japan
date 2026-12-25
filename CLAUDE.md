@@ -1475,7 +1475,19 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   (READ_ONLY, logged at start) builds the passages in memory from the sources + ACTIVE MANUAL documents, reuses the
   stored vectors of the same hash and model, embeds at most 200 missing ones a run in memory (only with a real key) and
   never writes `kb_*`, so developers pointed at the shared database cannot rewrite the server's passages. A failed
-  embedding run keeps every passage findable by its words and tries again next run. `HybridRetriever` checks every
+  embedding run keeps every passage findable by its words and tries again next run.
+  Start of the server (user report 23/12/2026: "Mất thẻ cư trú thì làm gì?" → NOT_FOUND during the two minutes the 169
+  passages took to embed after a restart; tests `KnowledgeIndexServiceTest`): while the index still holds nothing a run
+  puts its passages in before embedding them (`openWith`: found by their words and by the vectors already known, a
+  few seconds after the start) and swaps in the whole index at its end; an index in use stays until the run is over.
+  A READ_ONLY instance with a real key keeps the vectors it made in `app.assistant.knowledge.vector-file` (env
+  `ASSISTANT_VECTOR_FILE`, default `.cache/assistant-vectors.bin` in the working folder, git-ignored, off in tests;
+  `VectorFile`: model + dimensions + content hash → vector, no text, written after every batch, may be deleted at any
+  time; unreadable or of another model = none, never fails a run), so a restart embeds only what changed. Until the
+  first index (also after a first run that failed) `KnowledgeIndexService.starting()` is true, `RetrievalResult.mode`
+  is `Retriever.STARTING` and a question that finds nothing gets BUSY `STARTING_TEXT` ("Trợ lý đang khởi động…";
+  `EMERGENCY_STARTING_TEXT` with 110 / 119), never NOT_FOUND: not counted, not in the Moderators' gaps.
+  `HybridRetriever` checks every
   candidate's source again (`KnowledgeRepository.stillShown`, one query by primary key, the sync's published rules):
   a guide, FAQ entry or MANUAL document withdrawn since the last run is never cited (and queues a run). `confident` when the best
   cosine reaches `app.assistant.retrieval.min-vector-score` (blank = 0.70 for Gemini, 0.30 for the offline hash
@@ -1518,7 +1530,9 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   with the previous question first, kept when confident unless the question alone keeps to a subject of its own (≥ 3
   of its 5 passages from one document, none from the joined search's best one: "Còn gia hạn visa thì sao?" after a
   question about rubbish), else the question alone; any other question alone first, a short one (≤ 4 syllables) joined
-  only when alone is not confident. The question alone is searched without its opening words when typed with accents
+  only when alone is not confident; a question naming no subject of its own ("Cần mang theo những giấy tờ nào?", "Còn
+  phí thì sao?") only joined, never alone, and "Vậy ở Tokyo thì sao?" as the previous question with its one place
+  replaced (`JapanPlaces`). The question alone is searched without its opening words when typed with accents
   ("Còn gia hạn visa…" → "gia hạn visa…"). Offline: follow-ups hit@1 5/9 → 6/9, other groups unchanged
   (`FollowUpSearchTest`, `EvalSupportTest`). A short question is kept joined only when the joined passages hold a
   word of its own subject (`FollowUpSearch.Found.holdsAsked`: "đau" after a question on visa is searched alone).
@@ -1567,6 +1581,27 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   `preview(question, previousQuestion)` run the same pipeline without saving or counting (the Moderators' "Thử hỏi",
   the evaluation). `ai/LlmRequestException` (an `LlmException` with `sent` / `truncated`) tells the service whether a
   request went out.
+- Reading the question (`AssistantService.compose`, 23/12/2026, retest report D01–D06; tests `AssistantRetestFlowTest`
+  (its 12 failed cases), `QuestionReadingTest`, `AssistantLimitsTest`, `ContactQuestionsTest`, `AnswerConditionsTest`).
+  In this order, before the search:
+  - `ChatShorthand` writes abbreviations out ("visa e sắp hết hạn r, h lm j?"; the "h" of "8h" stays); the model
+    gets both texts (READ AS).
+  - `ContactQuestions`: how to reach the Vietnamese embassy / consulates or a help line in Vietnamese is answered from
+    the active rows of `emergency_contacts` (`EmergencyService`), no model call, source CONTACT "Danh bạ Khẩn cấp" →
+    `/emergency` (null ids); asked together with something else, the rows are one more passage for the model.
+  - `AssistantLimits`: asked to file, book or do something for the member, or to guarantee a result, it says it cannot
+    and what the member can do (with the Immigration line's number from the same list), no model call.
+  - `AskedSubject.missing` without an earlier question ("Cái thẻ của em bị vấn đề rồi"): asked back which card or which
+    matter, with example questions (ANSWERED without sources).
+  - `QuestionParts` (≤ 3, each naming a subject): searched whole and part by part (≤ 9 passages), the model answers
+    each one apart; two things compared ("bỏ cùng một loại rác được không?") are searched apart but are one question.
+  After the model: `AnswerConditions` adds the permit 資格外活動許可 to an answer giving the 28 hours without it, when a
+  passage states it; a list written on one line gets its lines back. Rules 14–19 of `CHAT_RULES`: limits with their
+  conditions, yes/no first, rules that differ by city, parts apart, papers never mixed; NOTE names a place no passage
+  is about. `QueryAliases`: an expiring visa / residence card is searched as "gia hạn thời gian lưu trú". A question
+  waits for the model at most 24 s in all (`AssistantPrompts.CHAT_WITHIN`): a slow model hands over to the next one,
+  then the top 2 passages are quoted (BUSY); letters have no such limit. Checked with real Gemini on the live content
+  that day, but without its embeddings (free quota used up), so by words only.
 - Letters (`POST /api/me/assistant/documents`, multipart `photos` 1–3 JPG/PNG ≤ 15 MB + optional part `request`
   `{conversationId}`): `assistant_documents_per_day` (5; 0 = off → 403 "Chức năng đọc giấy tờ đang tắt."), no key → 400
   "…cần kết nối AI…", both before counting. Photos go through `MediaService.prepareImage` and **are never stored** (no
@@ -1599,8 +1634,8 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   itself, `gemini-3.5-flash` took 225 s on 15/12/2026): a model overloaded (HTTP 500/502/503/504, "high demand"; c=26
   on 15/12/2026 got "Trợ lý đang bận" twice from it) or out of its quota (429, counted per model) hands the request to
   the next model not resting at once, and rests itself (20 s `OVERLOAD_PAUSE` / 2 min) while the others answer; with no
-  other model, an overloaded one is asked once more after 1.5 s. Every request sent is counted. A 400 or a network
-  failure is never handed on.
+  other model, an overloaded one is asked once more after 1.5 s. Every request sent is counted. A 400 is never handed
+  on; a timeout or network failure only for a question (its 24 s limit).
 - Other Member APIs (`AssistantController`, `/api/me/assistant`): `GET /overview` (aiEnabled, documentsEnabled, limits
   and what is left today, keepDays, suggestions, newest 20 conversations), `GET /conversations?page=` (20, pages 0–199),
   `GET|DELETE /conversations/{id}` (own only, else 404 "Không tìm thấy cuộc trò chuyện."), `POST
@@ -1665,7 +1700,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   of senpaioi.com on 07/12/2026), `feature/emergency/*Test` (`asvsj_emergency_test_20261207`), Node
   `assistant-view`, `redact`, `emergency-view`, `emergency-sw`.
 
-## Sổ làm thêm (feature/work, V32–V34; Phase 1–3)
+## Sổ làm thêm (feature/work, V32–V34, V45; Phase 1–3, payroll)
 - Design `docs/contribution/so-lam-them-thiet-ke.md` (decisions D-01…D-16, built as recommended there on 16/12/2026,
   not yet approved one by one); binding API contract `docs/contribution/so-lam-them-hop-dong-trien-khai.md` (Phase 1)
   and `so-lam-them-hop-dong-phase-2-3.md` (Phase 1b–3, decisions D-17…D-30, same status). Members
@@ -1674,7 +1709,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   `/api/me/work/**` (`PageAccess.MEMBER_API`). Off with `app.work.enabled=false` (members 404 WMSG-00). On a database
   without V32 (the shared one before 16/12/2026, when the page showed "Có lỗi xảy ra" until V32 was applied there) or
   without V33/V34 the API answers 503 WMSG-11 "Sổ làm thêm chưa sẵn sàng vì cơ sở dữ liệu của máy chủ chưa được cập
-  nhật…" (`WorkSqlErrors`: MySQL 1146 on a `work_…` table or 1054 on a V33 column, one WARN naming V32–V34; every work
+  nhật…" (`WorkSqlErrors`: MySQL 1146 on a `work_…` table or 1054 on a V33 or V45 column, one WARN naming V32–V34; every work
   controller has the handler) and "Xóa tài khoản" empties only the work tables that exist
   (`WorkBeforeMigrationFlowTest` at V31, `WorkV32OnlyFlowTest` at V32).
 - Tables `work_places` (17 categories, the last 5 "có thể là cơ sở bị cấm"), `work_shifts` (planned_* / actual_*,
@@ -1752,16 +1787,21 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   items OK / EXISTS / OVERLAP / PLACE_INACTIVE / LIMIT, all or nothing, WMSG-05 / WMSG-08 like "Chép tuần trước",
   shared `WorkBatch`) make PLANNED shifts with `template_id`. LABOR_WEEK (INFO, Monday–Sunday, 40 h, all places) is a
   Labour Standards Act reminder and never asks for confirmation.
+- "Ca mẫu" is no longer on the page (user decision 22/12/2026: link, dialog, `work-templates.js`, client calls removed);
+  `/templates`, its table and data stay. "Kỳ nghỉ dài" (`#vacations`, dialog `#dlg-vacations` in `work.js`) was
+  removed the same day and put back at the user's request: Members declare, change and delete the school's long
+  vacations there (8 h a date instead of 28 h in 7 days).
 - Reminders (`WorkAlertJob`, 9:00 Japan time, `app.work.alerts.enabled`, off in tests, which call `runFor`): at most
   one bell notification WORK_ALERT a member a day (ref WORK → `/work`, badge `schedule`), no hours or money in the
   text: forecast LIMIT_EXCEEDED of TERM_WEEK / VACATION_DAY in the next 14 days (once per window, again only at a
   higher level, `work_alert_marks`) and pending shifts (the oldest ended ≥ 24 h ago, at most weekly). Switch in
   "Cài đặt" (`/settings`, `work_member_settings.alerts_enabled`, on by default).
-- Calendar (`WorkCalendarService`, `IcsWriter` RFC 5545): `.ics` download `/calendar.ics?from=&to=` and a private
-  link `POST|DELETE /calendar-feed` (32 random bytes, only the SHA-256 kept, a new link revokes the old one); public
-  `GET /api/work-calendar/{token}.ics` (−60…+180 days, 30 a minute a link, `no-store`, `noindex`; 404 "Liên kết lịch
-  không còn dùng được." when revoked, the owner is not an ACTIVE Member or the module is off). Events hold place and
-  times, never notes or money.
+- Calendar (`WorkCalendarService`, `IcsWriter` RFC 5545): only the Member's `.ics` download
+  `/calendar.ics?from=&to=`, API only: both calendar parts of "Cài đặt" ("Tải file lịch (.ics)" and "Đăng ký lịch")
+  were removed from the page (user decisions 22/12/2026). The private subscription link is gone on the server too:
+  `/calendar-feed` and every `/api/work-calendar/{token}.ics` made before answer 404, `/settings` has no `calendar`, and
+  the columns `calendar_*` of `work_member_settings` (V33) stay, unread. Events hold place and times, never notes or
+  money.
 - Admin `/admin/work-rules` (`feature/work/admin`, `adminWorkRules.js`, menu "Quy định làm thêm"): rule versions
   (append-only, a new one ends the open one, only the latest deletable), minimum wages, thresholds; activity log
   targets WORK_RULE, WORK_MIN_WAGE, WORK_THRESHOLD; forbidden phrases refused in labels and notes. No member data.
@@ -1769,7 +1809,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   as on /work, pending count, next shift; no money), only
   with a place, hidden on any error. Guide 39 ("Điều kiện làm thêm…") gets "Theo dõi giờ làm" → `/work` for Members.
   Deleting a place with shifts, pay records or templates needs the second "yes" (WMSG-10 with the counts, D-30).
-  Times of day (shift form, "Xác nhận ca", templates) are `<time-field>` (`components/time-field.js`, pure parts
+  Times of day (shift form, "Xác nhận ca") are `<time-field>` (`components/time-field.js`, pure parts
   `lib/time-field.js`, styles `.time-field` / `.tf-*` in site.css), drawn like the day box below (user request
   16/12/2026, the two selects of before looked untidy): a box typed hh:mm in 24 hours (the ":" added while typing,
   "2230" / "7h" / "22:3" tidied on leaving; an hour past 23 is kept as typed, never read as another time) and a clock
@@ -1777,7 +1817,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   closes it; other minutes are typed); used like an input (`value` "HH:mm", `disabled`, `focus()`, "input" / "change"
   only when the time changes, `aria-invalid` passed on), never `<input type="time">`, whose AM/PM follows the
   browser's language (`time-field.test.mjs`).
-  Days (shift, place, wage, vacation, export, template apply, calendar link, and the Admin's work-rules forms) are
+  Days (shift, place, wage, vacation, export, and the Admin's work-rules forms) are
   `<date-field>` (`components/date-field.js`, pure parts `lib/date-field.js`, styles `.date-field` / `.df-*` in
   site.css): a box typed dd/mm/yyyy (the "/" added while typing, "20122026" / "20/12/26" tidied on leaving) and a
   calendar in Vietnamese (weeks from Monday, month and year lists); both panels are one `components/field-panel.js`:
@@ -1786,6 +1826,61 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   "change" only when the day changes; never `<input type="date">`, whose order follows the browser's language
   (mm/dd/yyyy in English; user request 16/12/2026; `date-field.test.mjs`).
   "Xóa tài khoản" empties the 8 work tables (`ProfileService.WORK_TABLES`).
+- "Bảng lương tháng (ước tính)" (22/12/2026, V45; analysis `docs/contribution/so-lam-them-luong-sau-thue-phase-1.md`,
+  binding contract `docs/contribution/so-lam-them-hop-dong-luong-sau-thue.md` with its §11 clarifications; Q-01…Q-16
+  applied as recommended there, Q-12 B, not yet approved one by one): an estimate of each payslip after Japanese tax,
+  never a promise. Spring-free core `feature/work/payroll` (`PayrollCalculator`, `PayrollRun`, `WithholdingTables`,
+  `WithholdingTaxCalculator`, `PayrollTexts` = every text and label), API `WorkPayrollController`:
+  `GET /api/me/work/payroll?year=`, `GET|PUT /places/{id}/payroll`, `GET|PUT /tax-settings`, plus an optional
+  `deductions` object on pay records (a PUT without the key keeps them; `null` or all-null clears them).
+  - Withholding tax = a lookup in the National Tax Agency's monthly table (源泉徴収税額表 月額表), never a percentage
+    of gross and never × 1.021 (the surtax is inside the table): column 甲 by count = dependents + 1 for 勤労学生
+    (count > 7 → "Chưa hỗ trợ"), 乙; below the first row 甲 = 0 and 乙 = floor(base × 3.063 %) (V-01: the official
+    usage example cuts fractions of a yen); base = taxable pay − the three insurances withheld (健康保険, 厚生年金,
+    雇用保険); taxable = gross − min(transport, COMMUTE_NONTAX of the pay month) − other non-taxable pay of the pay
+    records; base ≥ 740,001 yen a month → "Chưa hỗ trợ" (Q-12 B). Monthly pay only (daily/weekly → "Chưa hỗ trợ"),
+    residents only (non-residents → "Chưa hỗ trợ").
+  - Tables: versioned JSON in `src/main/resources/work/tax/` (index.json, `withholding-2026.json` 令和8年分 232 rows,
+    `withholding-2027.json` 令和9年分 229 rows; the tax line is named by the file's `labelVi`: 2026 "Thuế thu nhập và
+    thuế phục hưng", 2027 "Thuế thu nhập, thuế phục hưng và thuế quốc phòng"), loaded once at start with every check of contract §5.3 (a bad file stops the start);
+    a year without a file → "Chưa có bảng thuế…". Built by `tools/tax/build.mjs` (Node, no package; README: sources,
+    SHA-256, adding a year) from the official PDF (document of record) and spreadsheet: every cell must agree with the
+    sheet and one PDF extraction, disputed cells read on the PDF page; checked again on 22/12/2026 by reading both
+    sheets with Excel (every cell equal). A new year = a new file + index entry, never a constant in code.
+  - Payslips: a slip = (pay month, pay source); pay month = work month + the source's `payMonthOffset` (0–2; not
+    declared → 0 with a warning); the table is the pay month's year (December work paid in January uses next year's
+    table); places paid on one payslip point to the main place (`paySourcePlaceId`, no chains) and are added before the
+    lookup, other places never are (one lookup per payslip). A pay record of (month, place) replaces the estimate's
+    gross and transport; its recorded income tax is shown, never used. Deductions: the pay record's amount, else the
+    place's setting (DEDUCTED amount / NOT_APPLICABLE), else for resident tax the member's status, else "Chưa xác
+    định". Status COMPLETE / INCOMPLETE (a setting not declared; the reasons and the form to fill are listed) /
+    UNSUPPORTED / NO_INCOME; the net estimate ("Lương thực nhận dự kiến", the only place "thực nhận" may appear, sent
+    by the server as `labels.netEstimate` with `WorkWarnings.PAYROLL_DISCLAIMER`) only when COMPLETE. 国民健康保険,
+    国民年金 and resident tax paid by the member are listed under "Đóng riêng", never deducted.
+  - Storage (no new table, user's rule): V45 `work_places.payroll_settings`, `work_member_settings.tax_settings`,
+    `work_pay_records.deductions` (JSON, `JSON_VALID` checks), normalised and validated in Java (`WorkPayrollJson`,
+    strict JSON integers, flat dotted `data` keys). Writes lock the users row first (READ COMMITTED); deleting a place
+    clears other places' `paySourcePlaceId` pointing at it. On a database without V45 (`WorkPayrollSchema`, checked
+    once a minute while missing) the three payroll endpoints answer 503 WMSG-11, pay records read `deductions: null`
+    and only a pay record with a non-null deduction answers 503; everything else works as before.
+  - Page: section "Bảng lương tháng (ước tính)" first in "Thu nhập ước tính", right under the year (month picker, one
+    card per slip in the order of the requirement, month total from 2 slips, "Đóng riêng"; "Lưu ý về thuế", `payrollDisclaimer` and
+    `incomeDisclaimer` are sent but no longer drawn, user decision 22/12/2026: only the general `DISCLAIMER` stays, at the
+    end of the dialog); the year's totals
+    before tax ("Cả năm": "Dự kiến cả năm" / "Đã làm" cards) are no longer drawn there (user decision 22/12/2026; the
+    API still sends `totals`), the estimate before tax (months, places, thresholds…) follows; "Thuế và khấu trừ" on each place (and its edit
+    form; plain questions since 22/12/2026, user request: "Bạn nhận lương bao lâu một lần?" with a note that hourly pay
+    received monthly is monthly, "Bạn đã nộp tờ khai… chưa?" = 甲/乙, one question for the five deduction items
+    (`itemsAny`, not stored), only one active place holds the 扶養控除等申告書: elsewhere the question is folded and the
+    place takes 乙, saving 甲 sends `soleKou` which moves the others to 乙 (archived places untouched), a never-saved place opens on "Mỗi tháng một lần", "Còn chưa khai: …" in the footer), "Thông tin thuế chung" in "Cài đặt", the deductions part of the pay-record form (`pages/work-payroll.js`,
+    pure parts `lib/work-payroll.js`). The browser never adds money; every text of the card comes from the API.
+  - Not modelled (limitations): 乙 reduction for 従たる給与についての扶養控除等申告書, 甲 above 7 persons, more than
+    740,000 yen, bonuses (賞与), daily/weekly pay, non-residents, 年末調整 / 確定申告 / next year's resident tax.
+  - Tests: `feature/work/payroll/*Test` (core, official rows only, refusal fixtures `src/test/resources/work/tax-fixtures/`,
+    `WithholdingTableDataTest`: rows a person read on the official PDF pages), `WorkPay*FlowTest` (backend;
+    `WorkPayrollBeforeV45FlowTest` on `asvsj_work_v44_test_20261222`), `feature/work/qa3/*` (independent black-box,
+    `asvsj_work_qa3_20261222`, V44 copy `asvsj_work_qa3_v44_20261222`), Node `work-payroll.test.mjs`,
+    `work-qa3.test.mjs`, `node --test tools/tax/build.test.mjs`.
 
 ## Working notes
 - `spring.flyway.out-of-order=true`: migrations are written on several branches at once (V9 here while the HandBook
@@ -1798,8 +1893,9 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   checksum 283579940), then migrate; V26 creates its tables only `IF NOT EXISTS`. Never use Flyway `repair` for it (it
   would mark the FAQ file as applied). The shared database was fixed so on 09/12/2026; V32 (`part_time_work`, Sổ làm
   thêm) was applied there with Flyway on 16/12/2026, and V33 / V34 (Phase 1b–3) the same day, after a trial on a
-  fresh dump of it, so it is at V34. V35–V44 (database slimming K1–K10, 18/12/2026) are on branch `ductq`, not yet applied
-  there; the next free file is **V45**.
+  fresh dump of it. V35–V44 (database slimming K1–K10, 18/12/2026) were applied there with Flyway on 19/12/2026, after a
+  trial on a fresh dump (senpaioi.com already ran their code), so it is at V44. V45 (`work_payroll_settings`) was applied there with Flyway on 22/12/2026, after a trial on a
+  fresh dump (checksum -364610137: never edit the file), so it is at V45; the next free file is **V46**.
 - Database slimming K1–K10 (plan `docs/database/rut-gon-50-bang/README.md`; expand → migrate → contract): each block's
   migration only adds tables and columns and copies the data; the code of the block no longer reads the old tables,
   which stay until `docs/database/rut-gon-50-bang/contract/K<k>.sql` is run. A contract file is no Flyway migration and

@@ -69,6 +69,34 @@ the stored vectors of the same content hash and model and writes nothing (develo
 database). Runs go to a dedicated `kb-sync` thread. The retriever checks each candidate's source again at question
 time, so content withdrawn since the last run is never cited.
 
+Added on 23/12/2026 (questions asked in the first two minutes after a restart heard "chưa tìm thấy thông tin này"
+although the FAQ held the answer: the index stayed empty until all 169 passages were embedded, 90 texts a minute):
+- While the index holds nothing, a run puts its passages in **before** it embeds them: found by their words (and by the
+  vectors already known) a few seconds after the start; the whole index replaces them when the run ends.
+- An instance that never writes `kb_*` keeps the vectors it made in a file of its own
+  (`app.assistant.knowledge.vector-file`, default `.cache/assistant-vectors.bin`), keyed by model and content hash: a
+  restart embeds only the passages that changed instead of using up the day's free quota.
+- Until the first index, a question that finds nothing is answered BUSY "Trợ lý đang khởi động nên chưa tra được tài
+  liệu. Bạn thử lại sau ít phút nhé, câu này không tính vào lượt hỏi hôm nay." (110 / 119 in it for an emergency):
+  given back, and never in the Moderators' list of gaps.
+
+Added after the retest (23/12/2026, defects D01–D06): before the search the question is read
+(`AssistantService.compose`), and some of it is answered without the model:
+
+| Step | Class | What it does |
+|---|---|---|
+| Abbreviations | `ChatShorthand` | "visa e sắp hết hạn r, h lm j?" → "visa em sắp hết hạn rồi, giờ làm gì?"; the model gets both (READ AS) |
+| Contacts | `ContactQuestions` | embassy, consulates and help lines in Vietnamese from `emergency_contacts`; source type CONTACT, link `/emergency`, `documentId` and `chunkId` null |
+| Limits | `AssistantLimits` | filing or booking for the member, guaranteeing a result: says it cannot, and what to do instead |
+| No subject | `AskedSubject` | "Cái thẻ của em bị vấn đề rồi" as a first question: asks back which card or matter |
+| Follow-ups | `FollowUpSearch`, `JapanPlaces` | a question without a subject is searched only with the one before it; "Vậy ở Tokyo thì sao?" swaps the place |
+| Several things | `QuestionParts` | each part searched too (≤ 3 parts, ≤ 9 passages), each answered apart; compared things stay one question |
+| Expiring visa | `knowledge/QueryAliases` | searched as "gia hạn thời gian lưu trú", the guides' words |
+
+After the model `AnswerConditions` adds the work permit to an answer that gives the 28 hours without it, when a passage
+states it. A question waits at most 24 s for the model (`AssistantPrompts.CHAT_WITHIN`), shared by the models: a slow one
+hands over to the next, and when none answers the best passages are quoted.
+
 ## 4. Code map and owners
 
 Package `com.sep490.vsa.feature.assistant` (+ `feature.emergency`). **Only the owner edits a file.** Interfaces marked
@@ -103,6 +131,7 @@ app.assistant.gemini.embedding-dimensions=768
 app.assistant.gemini.requests-per-minute=8          (generateContent, chat + documents, whole server)
 app.assistant.gemini.embed-requests-per-minute=20   (embedContent / batchEmbedContents)
 app.assistant.gemini.embed-texts-per-minute=90      (each text of a batch counts, as in Google's free tier; passages at most 80 %)
+app.assistant.knowledge.vector-file=${ASSISTANT_VECTOR_FILE:.cache/assistant-vectors.bin}   (READ_ONLY instances; blank = memory only)
 ```
 
 `api_usage.service` names (since V40 server rows of `usage_counters`, `counter` = the same name): `GEMINI_ASSISTANT_CHAT`, `GEMINI_ASSISTANT_DOCUMENT`, `GEMINI_EMBED` (count every HTTP

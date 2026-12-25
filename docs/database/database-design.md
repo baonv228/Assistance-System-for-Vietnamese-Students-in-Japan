@@ -29,7 +29,7 @@
 | 12. Thông báo và hệ thống | `notifications`, `system_settings`, `activity_logs`, `usage_counters` (V40) |
 | 13. Tin nhắn (V14, V15, V44) | `chat_conversations`, `chat_messages`, `chat_keys`, `chat_files`, `push_subscriptions` |
 | 14. Trợ lý Senpai và Khẩn cấp (V30, V29) | `kb_documents`, `kb_chunks`, `assistant_conversations`, `assistant_messages`, `emergency_contacts` |
-| 15. Sổ làm thêm (V32–V34) | `work_places`, `work_shifts`, `work_vacations`, `work_rule_versions`, `work_place_wages`, `work_shift_templates`, `work_pay_records`, `work_member_settings`, `work_alert_marks`, `work_min_wages`, `work_income_thresholds` (V33) |
+| 15. Sổ làm thêm (V32–V34, V45) | `work_places`, `work_shifts`, `work_vacations`, `work_rule_versions`, `work_place_wages`, `work_shift_templates`, `work_pay_records`, `work_member_settings`, `work_alert_marks`, `work_min_wages`, `work_income_thresholds` (V33); V45 thêm 3 cột JSON, không thêm bảng |
 | 16. Danh mục, liên kết và tương tác (V41, V42) | `catalog_items`, `content_links`, `interactions` |
 
 Các bảng FAQ (`faq_entries`, `faq_sources`) và các bảng chi tiết của Cẩm nang chưa có mục riêng ở tài liệu này; cột K4 và K7 thêm cho chúng ghi ở mục 17. Bảng cũ đã được thay (còn trong database tới bước thu gọn): mục 17.
@@ -874,7 +874,7 @@ Thay bằng bộ đếm `ASSISTANT_QUESTIONS` (≤ `assistant_questions_per_day`
 
 ---
 
-## 15. Sổ làm thêm (V32–V34)
+## 15. Sổ làm thêm (V32–V34, V45)
 
 Thành viên tự ghi nơi làm thêm, ca làm và kỳ nghỉ dài của trường; trang `/work` cộng giờ mọi nơi làm và nhắc trước khi
 vượt giới hạn của Cục Quản lý Xuất nhập cảnh (28 giờ trong mọi 7 ngày liên tiếp khi đang học, 8 giờ một ngày trong kỳ
@@ -884,6 +884,13 @@ nghỉ dài theo 学則). Thiết kế: `docs/contribution/so-lam-them-thiet-ke.
 nhân viên, nhật ký hay thông báo nào đọc giờ làm, tiền hay ghi chú trong đó (lời nhắc WORK_ALERT không ghi giờ hay tiền).
 "Xóa tài khoản" xóa 8 bảng của thành viên. `work_rule_versions`, `work_min_wages`, `work_income_thresholds` là số liệu
 chung do Admin quản lý ở `/admin/work-rules`.
+
+V45 (`work_payroll_settings`, 22/12/2026, "Bảng lương tháng (ước tính)", hợp đồng
+`docs/contribution/so-lam-them-hop-dong-luong-sau-thue.md` §4) chỉ thêm ba cột JSON, không thêm bảng (người dùng chưa
+cho phép tạo bảng mới): mỗi giá trị thuộc đúng một dòng có sẵn, ứng dụng đọc và ghi cả cột, không lọc theo trường bên
+trong. CHECK chỉ giữ JSON hợp lệ; mọi quy tắc chi tiết (tên giá trị, khoảng số, nơi trả lương chung) kiểm ở Java
+(`WorkPayrollJson`). Bảng thuế khấu trừ tại nguồn không nằm trong cơ sở dữ liệu: là tệp JSON có phiên bản trong
+`src/main/resources/work/tax/`. Máy chủ chưa có V45 vẫn chạy: chỉ phần bảng lương trả 503 WMSG-11.
 
 ### `work_places` – Nơi làm thêm
 | Cột | Kiểu | Ràng buộc | Mô tả |
@@ -896,6 +903,7 @@ chung do Admin quản lý ở `/admin/work-rules`.
 | color_index | TINYINT | NN, CHECK 0–7 | Màu trên lịch |
 | started_on, ended_on | DATE | CHECK ended ≥ started | Không bắt buộc |
 | archived_at | DATETIME | | Đã nghỉ làm ở đây: ẩn khỏi ca mới, ca cũ giữ nguyên |
+| payroll_settings | JSON | CHECK `ck_wp_payroll_json` (JSON hợp lệ) | V45. Cách nơi này trả lương và khấu trừ: `paySourcePlaceId` (trả chung một bảng lương với nơi làm khác, không nối chuỗi), `payPeriod` (MONTHLY / OTHER), `payMonthOffset` (0–2), `withholdingColumn` (KOU 甲 / OTSU 乙), `dependents` (0–7), `workingStudent`, và `residentTax`, `healthInsurance`, `pensionInsurance`, `employmentInsurance`, `otherDeduction` = `{mode: DEDUCTED / NOT_APPLICABLE, monthlyYen}` (`monthlyYen` chỉ giữ khi DEDUCTED); khóa vắng hoặc NULL = chưa khai. Xóa nơi làm thì xóa `paySourcePlaceId` của nơi khác trỏ tới nó |
 | created_at, updated_at | DATETIME | NN | |
 
 ### `work_shifts` – Ca làm
@@ -984,6 +992,7 @@ Luật đổi thì thêm dòng mới bằng migration mới, không sửa dòng 
 | work_month | DATE | NN, CHECK ngày 1 | Tháng làm |
 | gross_yen | INT | NN, CHECK 0–10.000.000 | Tổng trước khấu trừ ghi trên bảng lương |
 | transport_yen, net_yen | INT | | Tiền đi lại; "Sau khấu trừ (差引支給額)" do thành viên tự nhập, hệ thống không tự tính |
+| deductions | JSON | CHECK `ck_wpr_deductions_json` (JSON hợp lệ) | V45. Các khoản khấu trừ chép từ bảng lương thật (`incomeTaxYen`, `residentTaxYen`, `healthInsuranceYen`, `pensionYen`, `employmentInsuranceYen`, `otherYen`, `nontaxableOtherYen`; mỗi khoản số nguyên yên hoặc null, tất cả null thì lưu NULL). Thay số ước tính của tháng đó; thuế thu nhập ghi trên bảng lương chỉ hiển thị, không dùng để tính. NULL = chưa nhập |
 | note | VARCHAR(200) | | |
 | created_at, updated_at | DATETIME | NN | |
 
@@ -993,8 +1002,9 @@ Luật đổi thì thêm dòng mới bằng migration mới, không sửa dòng 
 | user_id | BIGINT | PK, FK → users (cascade) | Không có dòng = mặc định |
 | alerts_enabled | BOOLEAN | NN, mặc định TRUE | Lời nhắc 9:00 |
 | last_alert_on | DATE | | Ngày Nhật đã nhắc (tối đa một lần một ngày) |
-| calendar_token_hash | CHAR(64) | UQ | SHA-256 của liên kết lịch riêng; không lưu liên kết |
-| calendar_created_at, calendar_used_at | DATETIME | | |
+| calendar_token_hash | CHAR(64) | UQ | Không còn dùng từ 22/12/2026 (đã bỏ đường dẫn đăng ký lịch); trước đây là SHA-256 của liên kết |
+| calendar_created_at, calendar_used_at | DATETIME | | Không còn dùng từ 22/12/2026 |
+| tax_settings | JSON | CHECK `ck_wms_tax_json` (JSON hợp lệ) | V45. Thông tin thuế chung: `residency` (RESIDENT / NON_RESIDENT), `residentTax`, `nationalHealthInsurance`, `nationalPension` = `{status, …Yen}` (các khoản đóng riêng, liệt kê ở "Đóng riêng", không trừ vào lương). NULL = chưa lưu |
 | updated_at | DATETIME | NN | |
 
 ### `work_alert_marks` – Đã nhắc gì (V33)

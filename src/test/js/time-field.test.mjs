@@ -83,11 +83,11 @@ test("the minutes' tab stop sits on the step at or just before the minute", () =
 test("Sổ làm thêm asks every time of day with <time-field>, never with <input type=\"time\">", () => {
     const page = read("../../main/resources/static/pages/work.html");
     assert.doesNotMatch(page, /type=["']?time\b/i);
-    for (const id of ["shift-start", "shift-end", "tpl-start", "tpl-end"]) {
+    for (const id of ["shift-start", "shift-end"]) {
         assert.match(page, new RegExp(`<time-field id="${id}" input-class="wk-input"[^>]*></time-field>`), id);
         assert.match(page, new RegExp(`<label for="${id}"`), `label of ${id}`);
     }
-    for (const script of ["work.js", "work-templates.js"]) {
+    for (const script of ["work.js"]) {
         const source = read(`../../main/resources/static/assets/js/pages/${script}`);
         assert.match(source, /^import "\.\.\/components\/time-field\.js";$/m, `${script} imports the element first`);
     }

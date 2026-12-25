@@ -391,6 +391,17 @@ test("an answer citing the letter: its source without a link, the machine-transl
     assert.match(both, /thủ tục có thể khác tùy địa phương/);
 });
 
+test("a number of the Khẩn cấp list as source: the list's page and the official page it was read on", () => {
+    const embassy = { n: 1, title: "Đại sứ quán Việt Nam tại Nhật Bản (Tokyo)", heading: null, sourceType: "CONTACT",
+        link: "/emergency", sourceUrl: "https://vnembassy-jp.org/vi" };
+    const html = messageHtml(answer({ text: "Số liên hệ:\n- Đại sứ quán: 03-3466-3311. [1]", citations: [embassy] }));
+    assert.match(html, /<a class="as-src-title" href="\/emergency">Đại sứ quán Việt Nam tại Nhật Bản \(Tokyo\)<\/a>/);
+    assert.match(html, /contact_phone<\/span>Danh bạ Khẩn cấp/);
+    assert.match(html, /href="https:\/\/vnembassy-jp\.org\/vi" target="_blank"/);
+    assert.match(html, /03-3466-3311/);
+    assert.match(html, /data-feedback/);
+});
+
 test("NOT_FOUND after a letter offers neither the community nor the FAQ", () => {
     const html = messageHtml(answer({ answerType: "NOT_FOUND", text: "Ảnh giấy tờ không được lưu lại…", citations: [] }),
         { question: "Đầy đủ ra", afterLetter: true });

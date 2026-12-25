@@ -21,6 +21,11 @@ public final class WorkSqlErrors {
     /** Columns V33 added to tables of V32. */
     static final List<String> V33_COLUMNS = List.of("rate_pct", "amount_yen", "planned_night_break_minutes",
             "actual_night_break_minutes", "template_id");
+    /**
+     * Columns V45 added (after-tax contract §6.6). WorkPayrollSchema keeps every statement away from them while they
+     * are missing; these names are only the safety net for one dropped after the check.
+     */
+    static final List<String> V45_COLUMNS = List.of("payroll_settings", "tax_settings", "deductions");
 
     private static final Pattern MISSING_TABLE = Pattern.compile("Table '(?:[^.']+\\.)?(work_[a-z_]+)' doesn't exist");
     private static final Pattern UNKNOWN = Pattern.compile("Unknown column '(?:[^']*\\.)?([a-z_]+)'");
@@ -47,7 +52,8 @@ public final class WorkSqlErrors {
             }
             if (sql.getErrorCode() == UNKNOWN_COLUMN) {
                 Matcher name = UNKNOWN.matcher(sql.getMessage());
-                if (name.find() && V33_COLUMNS.contains(name.group(1).toLowerCase(Locale.ROOT))) {
+                String column = name.find() ? name.group(1).toLowerCase(Locale.ROOT) : null;
+                if (column != null && (V33_COLUMNS.contains(column) || V45_COLUMNS.contains(column))) {
                     return name.group(1);
                 }
             }

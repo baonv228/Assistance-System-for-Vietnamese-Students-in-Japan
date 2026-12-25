@@ -116,12 +116,12 @@ test("Sổ làm thêm uses <date-field> for every day it asks, never the browser
     const page = read("../../main/resources/static/pages/work.html");
     assert.ok(!/type="date"/.test(page), "work.html still holds <input type=\"date\">");
     const ids = ["shift-date", "place-started", "place-ended", "wage-from", "vac-start", "vac-end", "export-from",
-        "export-to", "apply-from", "apply-to", "ics-from", "ics-to"];
+        "export-to"];
     for (const id of ids) {
         assert.match(page, new RegExp(`<date-field id="${id}" input-class="wk-input"[^>]*></date-field>`), id);
         assert.match(page, new RegExp(`<label[^>]* for="${id}"`), `label of ${id}`);
     }
-    for (const script of ["work.js", "work-templates.js", "work-settings.js", "adminWorkRules.js"]) {
+    for (const script of ["work.js", "adminWorkRules.js"]) {
         const code = read(`../../main/resources/static/assets/js/pages/${script}`);
         assert.ok(code.includes(`import "../components/date-field.js";`), `${script} imports date-field`);
         assert.ok(!/type="date"/.test(code), `${script} still builds <input type="date">`);

@@ -39,6 +39,9 @@ import com.sep490.vsa.feature.assistant.knowledge.KnowledgeText;
 import com.sep490.vsa.feature.assistant.knowledge.Retriever;
 import com.sep490.vsa.feature.assistant.knowledge.Retriever.RetrievalResult;
 import com.sep490.vsa.feature.assistant.knowledge.Retriever.RetrievedChunk;
+import com.sep490.vsa.feature.emergency.EmergencyDtos.Contact;
+import com.sep490.vsa.feature.emergency.EmergencyDtos.PublicList;
+import com.sep490.vsa.feature.emergency.EmergencyService;
 import com.sep490.vsa.feature.media.InvalidMediaException;
 import com.sep490.vsa.feature.media.MediaService;
 import com.sep490.vsa.feature.media.MediaService.Prepared;
@@ -106,6 +109,9 @@ public class AssistantService {
     static final int PAGE_MAX = 199;
     /** Passages asked of the retriever for a question, and for the sources of a letter. */
     static final int TOP_K = 5;
+    /** A question about several things ({@link QuestionParts}): passages added for each, and given in all. */
+    static final int PART_PASSAGES = 3;
+    static final int PARTS_TOP_K = 9;
     static final int RELATED_K = 3;
     /** Earlier question/answer pairs sent to the model (context only, their markers removed). */
     static final int HISTORY_PAIRS = 2;
@@ -136,6 +142,11 @@ public class AssistantService {
     static final String NOT_FOUND_TEXT = "Mình chưa tìm thấy thông tin này trong Cẩm nang và Câu hỏi thường gặp của"
             + " Senpai ơi. Bạn có thể đặt câu hỏi cho cộng đồng ở Hỏi-Đáp nhé.";
     static final String BUSY_TEXT = "Trợ lý đang bận, bạn thử lại sau ít phút nhé.";
+    /** The server has just started and its knowledge base is not loaded yet: never "chưa tìm thấy", never counted. */
+    static final String STARTING_TEXT = "Trợ lý đang khởi động nên chưa tra được tài liệu. Bạn thử lại sau ít phút nhé,"
+            + " câu này không tính vào lượt hỏi hôm nay.";
+    static final String EMERGENCY_STARTING_TEXT = "Trợ lý đang khởi động nên chưa tra được tài liệu. Nếu bạn hoặc ai đó"
+            + " đang gặp nguy hiểm, hãy gọi ngay các số khẩn cấp ở trên: 110 (cảnh sát), 119 (cấp cứu, cứu hỏa).";
     static final String ERROR_TEXT = "Trợ lý gặp lỗi khi soạn câu trả lời, bạn thử lại nhé.";
     static final String REFUSED_TEXT = "Trợ lý không trả lời được câu hỏi này. Nếu bạn hoặc ai đó đang gặp nguy hiểm,"
             + " hãy gọi ngay 110 (cảnh sát) hoặc 119 (cấp cứu, cứu hỏa).";
@@ -146,6 +157,18 @@ public class AssistantService {
     /** A question without a word of a subject ("đi", "người", "???") that found nothing: asked to say more. */
     static final String CLARIFY_TEXT = "Câu này hơi ngắn nên mình chưa rõ bạn muốn hỏi gì. Bạn viết cụ thể hơn giúp"
             + " mình nhé, ví dụ “đổ rác ngày nào”, “gia hạn visa cần gì” hay “mất thẻ cư trú thì làm sao”.";
+    /** A question that names only an aspect ({@link AskedSubject}) with nothing asked before it: asked back. */
+    static final String WHICH_CARD_TEXT = "Bạn đang nói tới thẻ nào (thẻ cư trú, thẻ bảo hiểm, thẻ ngân hàng…) và thẻ"
+            + " bị sao: mất, sắp hết hạn, hỏng hay sai thông tin? Bạn viết rõ hơn một chút để mình tìm đúng hướng dẫn"
+            + " nhé.";
+    static final List<String> WHICH_CARD_QUESTIONS = List.of("Mất thẻ cư trú thì làm gì?",
+            "Thẻ cư trú sắp hết hạn thì cần làm gì?", "Mở tài khoản ngân hàng cần giấy tờ gì?");
+    static final String WHICH_MATTER_TEXT = "Bạn đang hỏi về việc gì? Ví dụ: gia hạn visa, xin cấp lại thẻ cư trú, đăng"
+            + " ký địa chỉ hay mở tài khoản ngân hàng. Bạn viết rõ hơn một chút để mình tìm đúng hướng dẫn nhé.";
+    static final List<String> WHICH_MATTER_QUESTIONS = List.of("Gia hạn visa cần chuẩn bị gì?",
+            "Mất thẻ cư trú thì làm gì?", "Mở tài khoản ngân hàng cần giấy tờ gì?");
+    /** The name of the immigration information line in the "Khẩn cấp" list ({@link AssistantLimits}). */
+    private static final String IMMIGRATION_LINE = "Xuất nhập cảnh";
     /** NOT_FOUND of a message about an emergency: the emergency card with 110 / 119 is shown above it. */
     static final String EMERGENCY_NOT_FOUND_TEXT = "Mình chưa tìm thấy hướng dẫn cho đúng trường hợp này trong Cẩm"
             + " nang. Nếu bạn hoặc ai đó đang gặp nguy hiểm, hãy gọi ngay các số khẩn cấp ở trên: 110 (cảnh sát), 119"
@@ -197,6 +220,8 @@ public class AssistantService {
     private static final Pattern REPEATED_MARKER = Pattern.compile("(\\[\\d+])(?:\\1)+");
     private static final Pattern ANY_MARKER = Pattern.compile("\\s*[\\[［]\\s*\\d{1,3}(?:\\s*[,;，、]\\s*\\d{1,3})*\\s*[\\]］]");
     private static final Pattern BULLET = Pattern.compile("(?m)^[ \\t]*[*•+·][ \\t]+");
+    /** A list the model wrote on one line ("… các bước sau: - Kiểm tra … [1]. - Hỏi …"). */
+    private static final Pattern INLINE_BULLET = Pattern.compile("(?<=[.:;\\]])[ \\t]+- (?=\\p{Lu})");
     private static final Pattern HEADING = Pattern.compile("(?m)^[ \\t]*#{1,6}[ \\t]+");
     private static final Pattern EMPHASIS = Pattern.compile("\\*\\*|__");
     private static final Pattern BLANK_LINES = Pattern.compile("\\n{3,}");
@@ -211,6 +236,7 @@ public class AssistantService {
     private final MemberGuard guard;
     private final SystemSettings settings;
     private final MediaService media;
+    private final EmergencyService emergencyContacts;
     private final ObjectMapper json;
     private final Clock clock;
     private final TransactionTemplate tx;
@@ -220,14 +246,15 @@ public class AssistantService {
     private final JsonNode documentSchema;
 
     public AssistantService(AssistantRepository repository, AssistantLlm llm, Retriever retriever, MemberGuard guard,
-                            SystemSettings settings, MediaService media, ObjectMapper json, Clock clock,
-                            PlatformTransactionManager transactionManager) {
+                            SystemSettings settings, MediaService media, EmergencyService emergencyContacts,
+                            ObjectMapper json, Clock clock, PlatformTransactionManager transactionManager) {
         this.repository = repository;
         this.llm = llm;
         this.retriever = retriever;
         this.guard = guard;
         this.settings = settings;
         this.media = media;
+        this.emergencyContacts = emergencyContacts;
         this.json = json;
         this.clock = clock;
         this.tx = new TransactionTemplate(transactionManager);
@@ -450,10 +477,13 @@ public class AssistantService {
     }
 
     /**
-     * The answer to a question: small talk answered by the assistant itself ({@link SmallTalk}); otherwise the
-     * passages ({@link #passagesFor}, the greeting or call in front left out) and, when they are sure, or plausible and
+     * The answer to a question: small talk answered by the assistant itself ({@link SmallTalk}), as are questions
+     * about what it can do ({@link AssistantLimits}); a question for a phone number from the "Khẩn cấp" list
+     * ({@link ContactQuestions}); a question that does not say what it is about asked back ({@link AskedSubject}); the
+     * others from the passages ({@link #passagesFor}, the greeting or call in front left out) and, when they are sure, or plausible and
      * the model is on, the model's answer from them. A question that found nothing: asked to say more when it holds no
-     * word of a subject ("đi", "???"), else NOT_FOUND. In a conversation that holds the reading of a letter, the model
+     * word of a subject ("đi", "???"), else BUSY, not counted, while the knowledge base is not loaded yet
+     * ({@link Retriever#STARTING}), else NOT_FOUND. In a conversation that holds the reading of a letter, the model
      * answers from that reading and the passages ({@link #aboutLetter}).
      */
     private Composed compose(String question, History history) {
@@ -464,17 +494,39 @@ public class AssistantService {
             return own(SmallTalk.reply(talk, llm.aiEnabled() && documentsPerDay() > 0),
                     SmallTalk.offersQuestions(talk) ? suggestions(question) : List.of(), started);
         }
-        String searched = SmallTalk.withoutCourtesy(question);
-        RetrievalResult found = passagesFor(searched, history.previousQuestion());
+        // Read with its abbreviations written out; the model gets the question as typed and this reading
+        String asked = SmallTalk.withoutCourtesy(question);
+        String searched = ChatShorthand.expand(asked);
+        ContactQuestions.Asked contact = contact(searched, history.previousQuestion());
+        if (contact != null && contact.only()) {
+            return contacts(contact, emergency, List.of(), started, false);
+        }
+        AssistantLimits.Kind limit = emergency ? null : AssistantLimits.detect(searched);
+        if (limit != null) {
+            return limits(limit, searched, started);
+        }
+        if (!emergency && history.previousQuestion() == null && AskedSubject.missing(searched)) {
+            return askBack(searched, started);
+        }
+        List<String> parts = QuestionParts.of(searched);
+        FollowUpSearch.Choice<RetrievalResult> choice = passagesFor(searched, history.previousQuestion(), parts);
+        RetrievalResult found = choice.result();
         List<RetrievedChunk> passages = found.chunks() == null ? List.of() : found.chunks();
         List<RetrievalHit> hits = hits(passages);
         if (history.letter() != null && llm.aiEnabled()) {
-            return aboutLetter(question, history, found, emergency, hits, started);
+            return aboutLetter(question, history, found, contact, emergency, hits, started);
         }
         boolean answerable = sure(found) || llm.aiEnabled() && plausible(found);
+        if (contact != null && (!answerable || !llm.aiEnabled())) {
+            return contacts(contact, emergency, hits, started, false);
+        }
         if (!answerable) {
             if (!emergency && !KnowledgeText.hasContent(searched)) {
                 return own(CLARIFY_TEXT, suggestions(question), started);
+            }
+            if (Retriever.STARTING.equals(found.mode())) {
+                return failed("BUSY", emergency ? EMERGENCY_STARTING_TEXT : STARTING_TEXT, emergency, hits, started,
+                        true);
             }
             return new Composed("NOT_FOUND", emergency ? EMERGENCY_NOT_FOUND_TEXT : NOT_FOUND_TEXT, emergency,
                     List.of(), List.of(), hits, null, elapsed(started), null, false);
@@ -487,11 +539,21 @@ public class AssistantService {
             turns.add(Turn.user(Part.text(pair[0])));
             turns.add(Turn.model(pair[1]));
         }
-        turns.add(Turn.user(Part.text(AssistantPrompts.chatTurn(passages, question))));
+        // The numbers of the "Khẩn cấp" list are one more passage of a question that also asks how to reach someone
+        List<RetrievedChunk> given = new ArrayList<>(passages);
+        if (contact != null) {
+            given.add(ContactQuestions.passage(contact));
+        }
+        // "Vậy ở Tokyo thì sao?" is read as the previous question in Tokyo, the text that was searched
+        String read = choice.joined() && AskedSubject.onlyPlace(searched) && !choice.query().contains("\n")
+                ? choice.query() : searched.equals(asked) ? null : searched;
+        turns.add(Turn.user(Part.text(AssistantPrompts.chatTurn(given, question, read,
+                QuestionParts.compared(searched) ? List.of() : parts))));
         LlmAnswer reply;
         try {
             reply = llm.generate(new LlmRequest(AssistantPrompts.CHAT_USAGE, AssistantPrompts.CHAT_RULES, turns,
-                    chatSchema, AssistantPrompts.CHAT_TEMPERATURE, AssistantPrompts.CHAT_MAX_TOKENS));
+                    chatSchema, AssistantPrompts.CHAT_TEMPERATURE, AssistantPrompts.CHAT_MAX_TOKENS,
+                    AssistantPrompts.CHAT_WITHIN));
         } catch (LlmException e) {
             boolean notSent = !LlmRequestException.wasSent(e);
             // Passages the search is sure of are quoted rather than nothing; close ones never without the model
@@ -500,8 +562,9 @@ public class AssistantService {
                 case DISABLED -> quotable ? quoted(QUOTED_INTRO, List.of(), passages, emergency, hits, started, false)
                         : new Composed("NOT_FOUND", emergency ? EMERGENCY_NOT_FOUND_TEXT : NOT_FOUND_TEXT, emergency,
                                 List.of(), List.of(), hits, null, elapsed(started), null, false);
-                case BUSY -> quotable
-                        ? quoted(BUSY_QUOTED_INTRO, List.of(question), passages, emergency, hits, started, notSent)
+                case BUSY -> contact != null ? contacts(contact, emergency, hits, started, notSent)
+                        : quotable ? quoted(BUSY_QUOTED_INTRO, List.of(question), passages, emergency, hits, started,
+                                notSent)
                         : failed("BUSY", BUSY_TEXT, emergency, hits, started, notSent);
                 case BLOCKED -> failed("REFUSED", REFUSED_TEXT, emergency, hits, started, false);
                 case ERROR -> failed("ERROR", ERROR_TEXT, emergency, hits, started, notSent);
@@ -519,7 +582,8 @@ public class AssistantService {
         }
         emergency = emergency || node.path("emergency").asBoolean(false);
         String answer = node.path("answer").isTextual() ? node.path("answer").asText() : "";
-        Cited cited = node.path("found").asBoolean(false) ? cite(answer, passages) : Cited.NONE;
+        Cited cited = node.path("found").asBoolean(false)
+                ? cite(AnswerConditions.complete(answer, given), given) : Cited.NONE;
         if (cited.citations().isEmpty()) {
             return new Composed("NOT_FOUND", emergency ? EMERGENCY_NOT_FOUND_TEXT : NOT_FOUND_TEXT, emergency,
                     List.of(), List.of(), hits, model, elapsed(started), null, false);
@@ -537,13 +601,17 @@ public class AssistantService {
      * found: {@link #LETTER_NOT_FOUND_TEXT}. Such answers never reach the Moderators' list of gaps
      * ({@code ModeratorKnowledgeRepository}: no answer of a conversation after a reading).
      */
-    private Composed aboutLetter(String question, History history, RetrievalResult found, boolean emergency,
-                                 List<RetrievalHit> hits, long started) {
+    private Composed aboutLetter(String question, History history, RetrievalResult found,
+                                 ContactQuestions.Asked contact, boolean emergency, List<RetrievalHit> hits,
+                                 long started) {
         List<RetrievedChunk> knowledge = found.chunks() == null ? List.of() : found.chunks();
         List<RetrievedChunk> passages = new ArrayList<>();
         passages.add(AssistantPrompts.letterPassage(history.letter()));
         if (sure(found) || plausible(found)) {
             passages.addAll(knowledge);
+        }
+        if (contact != null) {
+            passages.add(ContactQuestions.passage(contact));
         }
         List<Turn> turns = new ArrayList<>();
         for (String[] pair : history.pairs()) {
@@ -600,11 +668,42 @@ public class AssistantService {
      * close on its own: its passages come near only by meaning, and a vague request comes near the introduction of any
      * guide (c=177, 17/12/2026: "Đầy đủ ra" was answered from the bank and utilities guides). Joined with the previous
      * question it is searched as before; alone and with nothing before it, the member is asked to say more.
+     * <p>
+     * A question of its own about several things ({@code parts}) is searched whole and once for each of them
+     * ({@link #withParts}).
      */
-    private RetrievalResult passagesFor(String question, String previousQuestion) {
+    private FollowUpSearch.Choice<RetrievalResult> passagesFor(String question, String previousQuestion,
+                                                               List<String> parts) {
         List<KnowledgeText.Term> asked = KnowledgeText.terms(question);
-        String previous = previousQuestion == null ? null : SmallTalk.withoutCourtesy(previousQuestion);
-        return FollowUpSearch.search(question, previous, this::search, r -> found(r, asked)).result();
+        String previous = previousQuestion == null ? null
+                : ChatShorthand.expand(SmallTalk.withoutCourtesy(previousQuestion));
+        FollowUpSearch.Choice<RetrievalResult> choice = FollowUpSearch.search(question, previous, this::search,
+                r -> found(r, asked));
+        return choice.joined() || parts.isEmpty() ? choice
+                : new FollowUpSearch.Choice<>(choice.query(), withParts(choice.result(), parts), false);
+    }
+
+    /**
+     * The passages of the whole question and of each of its parts, at most {@value #PARTS_TOP_K}: first the best one of
+     * the whole question, then the best one of each part (so two of them quoted are about two things), then the others
+     * of the whole question, then up to {@value #PART_PASSAGES} of each part. Sure when one of these searches is: the
+     * model says which part it found nothing about. A part that finds nothing sure or close adds nothing.
+     */
+    private RetrievalResult withParts(RetrievalResult whole, List<String> parts) {
+        List<RetrievalResult> found = parts.stream().map(this::search).filter(r -> sure(r) || plausible(r)).toList();
+        if (found.isEmpty()) {
+            return whole;
+        }
+        Map<Long, RetrievedChunk> merged = new LinkedHashMap<>();
+        List<RetrievedChunk> together = sure(whole) || plausible(whole) ? whole.chunks() : List.of();
+        together.stream().limit(1).forEach(chunk -> merged.putIfAbsent(chunk.chunkId(), chunk));
+        found.forEach(r -> merged.putIfAbsent(r.chunks().get(0).chunkId(), r.chunks().get(0)));
+        together.forEach(chunk -> merged.putIfAbsent(chunk.chunkId(), chunk));
+        found.forEach(r -> r.chunks().stream().limit(PART_PASSAGES)
+                .forEach(chunk -> merged.putIfAbsent(chunk.chunkId(), chunk)));
+        boolean sure = sure(whole) || found.stream().anyMatch(AssistantService::sure);
+        return new RetrievalResult(merged.values().stream().limit(PARTS_TOP_K).toList(), sure, true, whole.mode(),
+                whole.latencyMs() + found.stream().mapToLong(RetrievalResult::latencyMs).sum());
     }
 
     /** One search of the question's passages; a text without a word of a subject is never sure or close. */
@@ -670,6 +769,55 @@ public class AssistantService {
     private Composed own(String text, List<String> followUps, long started) {
         return new Composed("ANSWERED", text, false, List.of(), followUps, List.of(), OWN_MODEL, elapsed(started),
                 null, false);
+    }
+
+    /** A question that names only an aspect, asked back: which card, or which matter ({@link AskedSubject}). */
+    private Composed askBack(String question, long started) {
+        return AskedSubject.card(question) ? own(WHICH_CARD_TEXT, WHICH_CARD_QUESTIONS, started)
+                : own(WHICH_MATTER_TEXT, WHICH_MATTER_QUESTIONS, started);
+    }
+
+    /**
+     * What the question asks of the "Khẩn cấp" list, or null. "Còn ở Osaka?" after a question for the embassy's
+     * number asks for the number there.
+     */
+    private ContactQuestions.Asked contact(String question, String previousQuestion) {
+        if (ContactQuestions.mayAsk(question)) {
+            return ContactQuestions.ask(question, contactList());
+        }
+        if (previousQuestion != null && AskedSubject.onlyPlace(question)
+                && ContactQuestions.mayAsk(previousQuestion)) {
+            return ContactQuestions.ask(FollowUpSearch.joined(previousQuestion, question), contactList());
+        }
+        return null;
+    }
+
+    /** The "Khẩn cấp" list as everyone sees it; empty when it cannot be read (the question is then searched). */
+    private PublicList contactList() {
+        try {
+            return emergencyContacts.publicList();
+        } catch (RuntimeException e) {
+            log.warn("Trợ lý Senpai: the emergency contacts could not be read: {}", e.toString());
+            return new PublicList(List.of(), null);
+        }
+    }
+
+    /** The numbers asked for, copied from the "Khẩn cấp" list with their official pages; no model. */
+    private Composed contacts(ContactQuestions.Asked asked, boolean emergency, List<RetrievalHit> hits, long started,
+                              boolean refund) {
+        List<String> next = ContactQuestions.EMBASSY.equals(asked.group())
+                ? List.of("Mất hộ chiếu Việt Nam thì phải làm gì?") : List.of();
+        return new Composed("ANSWERED", ContactQuestions.text(asked), emergency, ContactQuestions.citations(asked),
+                next, hits, OWN_MODEL, elapsed(started), null, refund);
+    }
+
+    /** What the assistant does not do or promise, with the immigration information line when the list has it. */
+    private Composed limits(AssistantLimits.Kind kind, String question, long started) {
+        Contact line = ContactQuestions.vietnameseLine(contactList(), IMMIGRATION_LINE);
+        String text = AssistantLimits.text(kind, llm.aiEnabled() && documentsPerDay() > 0, line);
+        List<StoredCitation> citations = line == null ? List.of() : List.of(ContactQuestions.citation(1, line));
+        return new Composed("ANSWERED", text, false, citations, AssistantLimits.followUps(question), List.of(),
+                OWN_MODEL, elapsed(started), null, false);
     }
 
     /**
@@ -739,6 +887,7 @@ public class AssistantService {
         text = EMPHASIS.matcher(text).replaceAll("");
         text = HEADING.matcher(text).replaceAll("");
         text = BULLET.matcher(text).replaceAll("- ");
+        text = INLINE_BULLET.matcher(text).replaceAll("\n- ");
         text = cutText(text.strip(), max);
 
         Map<String, Integer> numberOfKey = new LinkedHashMap<>();
@@ -1312,10 +1461,11 @@ public class AssistantService {
         return passage.documentId() + "|" + (passage.heading() == null ? "" : passage.heading().strip());
     }
 
-    /** A source; the reading of a letter has no passage or document of the knowledge base (ids null). */
+    /** A source; the reading of a letter and the "Khẩn cấp" list are no passages of the knowledge base (ids null). */
     private static StoredCitation citation(int n, RetrievedChunk passage) {
-        boolean letter = AssistantPrompts.LETTER_SOURCE.equals(passage.sourceType());
-        return new StoredCitation(n, letter ? null : passage.chunkId(), letter ? null : passage.documentId(),
+        boolean outside = AssistantPrompts.LETTER_SOURCE.equals(passage.sourceType())
+                || ContactQuestions.SOURCE.equals(passage.sourceType());
+        return new StoredCitation(n, outside ? null : passage.chunkId(), outside ? null : passage.documentId(),
                 passage.sourceType(), passage.title(), passage.heading(), passage.link(), passage.sourceUrl());
     }
 

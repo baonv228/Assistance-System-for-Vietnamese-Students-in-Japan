@@ -1,9 +1,7 @@
 package com.sep490.vsa.feature.work.qa2;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import com.sep490.vsa.feature.work.rules.WorkWarnings;
 import org.junit.jupiter.api.Test;
-import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.ResultActions;
@@ -12,19 +10,15 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * "Lịch cá nhân" (contract §8 calendar, D-25): the .ics download, the private feed link and its public endpoint. The
- * file is checked as RFC 5545 text (CRLF, folding at 75 octets, escaping), never holding a note or a wage.
+ * "Lịch cá nhân" (contract §8 calendar, D-25): the .ics download, checked as RFC 5545 text (CRLF, folding at 75 octets,
+ * escaping), never holding a note or a wage. The private feed link was removed (user decision 22/12/2026,
+ * WorkCalendarFlowTest).
  */
 class Qa2CalendarFlowTest extends Qa2Support {
-
-    private static final String GONE = "Liên kết lịch không còn dùng được.";
-    private static final Pattern FEED = Pattern.compile("/api/work-calendar/([A-Za-z0-9_-]{43})\\.ics$");
 
     private static String text(ResultActions result) throws Exception {
         return result.andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
@@ -87,34 +81,6 @@ class Qa2CalendarFlowTest extends Qa2Support {
             }
         }
         throw new AssertionError("no event for shift " + shiftId + " in " + events);
-    }
-
-    private String token(JsonNode created) {
-        Matcher m = FEED.matcher(created.path("url").asText());
-        assertThat(m.find()).as("feed url " + created).isTrue();
-        return m.group(1);
-    }
-
-    private ResultActions publicGet(String file) throws Exception {
-        return send(HttpMethod.GET, "/api/work-calendar/" + file, null, null, false);
-    }
-
-    private void assertGone(ResultActions result) throws Exception {
-        assertThat(status(result)).isEqualTo(404);
-        assertThat(response(result).getContentType()).startsWith("text/plain");
-        assertThat(text(result)).contains(GONE);
-    }
-
-    // ---------------------------------------------------------------- settings
-
-    @Test
-    void settingsStartOnAndWithoutALink() throws Exception {
-        long me = member();
-        JsonNode settings = ok(getAs(me, BASE + "/settings"), 200);
-        assertThat(settings.path("alertsEnabled").asBoolean()).isTrue();
-        assertThat(settings.at("/calendar/enabled").asBoolean(true)).isFalse();
-        assertThat(settings.at("/calendar/createdAt").isNull()).isTrue();
-        assertThat(settings.at("/calendar/lastUsedAt").isNull()).isTrue();
     }
 
     // ---------------------------------------------------------------- download
@@ -197,129 +163,16 @@ class Qa2CalendarFlowTest extends Qa2Support {
         assertThat(status(getAs(me, BASE + "/calendar.ics?from=2026-01-01&to=2027-02-04"))).as("400 dates").isEqualTo(200);
     }
 
-    // ---------------------------------------------------------------- feed link
-
     @Test
-    void theFeedLinkWorksUntilItIsReplacedOrTurnedOff() throws Exception {
-        long me = member();
-        long p = place(me, "Lawson", null, null, null, null);
-        long shift = planned(me, p, LocalDateTime.of(2026, 12, 22, 9, 0), LocalDateTime.of(2026, 12, 22, 12, 0), 15);
-
-        JsonNode created = ok(postAs(me, BASE + "/calendar-feed", "{}"), 201);
-        String token = token(created);
-        assertThat(created.path("webcalUrl").asText()).startsWith("webcal://").endsWith("/api/work-calendar/" + token
-                + ".ics");
-        assertThat(created.path("createdAt").asText()).isNotBlank();
-        String stored = jdbc.queryForObject("SELECT calendar_token_hash FROM work_member_settings WHERE user_id = ?",
-                String.class, me);
-        assertThat(stored).isEqualTo(WorkWarnings.sha256(token)).doesNotContain(token);
-
-        JsonNode settings = ok(getAs(me, BASE + "/settings"), 200).path("calendar");
-        assertThat(settings.path("enabled").asBoolean()).isTrue();
-        assertThat(settings.path("createdAt").asText()).isNotBlank();
-        assertThat(settings.has("url")).as("the url is shown only once").isFalse();
-        assertThat(ok(getAs(me, BASE + "/settings"), 200).toString()).doesNotContain(token);
-
-        ResultActions feed = publicGet(token + ".ics");
-        assertThat(status(feed)).as(text(feed)).isEqualTo(200);
-        MockHttpServletResponse response = response(feed);
-        assertThat(response.getContentType()).startsWithIgnoringCase("text/calendar");
-        assertThat(response.getHeader("Cache-Control")).contains("no-store").contains("private");
-        assertThat(response.getHeader("X-Robots-Tag")).isEqualTo("noindex, nofollow");
-        assertThat(response.getHeader("Referrer-Policy")).isEqualTo("no-referrer");
-        List<List<String>> events = events(lines(text(feed)));
-        assertThat(events).hasSize(1);
-        assertThat(prop(events.get(0), "UID")).isEqualTo("work-shift-" + shift + "@senpaioi");
-        assertThat(ok(getAs(me, BASE + "/settings"), 200).at("/calendar/lastUsedAt").asText()).isNotBlank();
-
-        // a new link: the old one stops at once
-        String second = token(ok(postAs(me, BASE + "/calendar-feed", "{}"), 201));
-        assertThat(second).isNotEqualTo(token);
-        assertGone(publicGet(token + ".ics"));
-        assertThat(status(publicGet(second + ".ics"))).isEqualTo(200);
-
-        assertThat(ok(deleteAs(me, BASE + "/calendar-feed"), 200).path("enabled").asBoolean(true)).isFalse();
-        assertGone(publicGet(second + ".ics"));
-        assertThat(ok(getAs(me, BASE + "/settings"), 200).at("/calendar/enabled").asBoolean(true)).isFalse();
-    }
-
-    @Test
-    void theFeedCoversSixtyDaysBackAndHundredEightyOn() throws Exception {
-        long me = member();
-        long p = place(me, "Lawson", null, null, null, null);
-        long tooOld = insertShift(me, p, LocalDateTime.of(2026, 10, 16, 9, 0), LocalDateTime.of(2026, 10, 16, 10, 0),
-                "COMPLETED");                                                      // today − 61
-        long oldest = insertShift(me, p, LocalDateTime.of(2026, 10, 17, 9, 0), LocalDateTime.of(2026, 10, 17, 10, 0),
-                "COMPLETED");                                                      // today − 60
-        long last = planned(me, p, LocalDateTime.of(2027, 6, 14, 9, 0), LocalDateTime.of(2027, 6, 14, 10, 0), 0); // +180
-        long tooLate = planned(me, p, LocalDateTime.of(2027, 6, 15, 9, 0), LocalDateTime.of(2027, 6, 15, 10, 0), 0);
-        String token = token(ok(postAs(me, BASE + "/calendar-feed", "{}"), 201));
-        List<String> uids = new ArrayList<>();
-        events(lines(text(publicGet(token + ".ics")))).forEach(e -> uids.add(prop(e, "UID")));
-        assertThat(uids).contains("work-shift-" + oldest + "@senpaioi", "work-shift-" + last + "@senpaioi")
-                .doesNotContain("work-shift-" + tooOld + "@senpaioi", "work-shift-" + tooLate + "@senpaioi");
-    }
-
-    @Test
-    void malformedOrUnknownTokensAreNotFound() throws Exception {
-        String unknown = "A".repeat(43);
-        for (String file : new String[]{unknown + ".ics", "abc.ics", "A".repeat(44) + ".ics", "A".repeat(42) + ".ics",
-                "A".repeat(42) + "=.ics", unknown, unknown + ".txt", "%2E%2E.ics"}) {
-            ResultActions result = publicGet(file);
-            assertThat(status(result)).as(file).isIn(400, 404);
-            if (status(result) == 404 && file.endsWith(".ics") && file.length() == 47) {
-                assertThat(text(result)).as(file).contains(GONE);
-            }
-        }
-        assertGone(publicGet(unknown + ".ics"));
-    }
-
-    @Test
-    void aLockedDeletedOrStaffOwnerLosesTheFeed() throws Exception {
-        long locked = member();
-        long staff = member();
-        long deleted = member();
-        List<String> tokens = new ArrayList<>();
-        for (long who : new long[]{locked, staff, deleted}) {
-            long p = place(who, "Lawson", null, null, null, null);
-            planned(who, p, LocalDateTime.of(2026, 12, 22, 9, 0), LocalDateTime.of(2026, 12, 22, 12, 0), 0);
-            String token = token(ok(postAs(who, BASE + "/calendar-feed", "{}"), 201));
-            assertThat(status(publicGet(token + ".ics"))).isEqualTo(200);
-            tokens.add(token);
-        }
-        jdbc.update("UPDATE users SET status = 'LOCKED' WHERE id = ?", locked);
-        jdbc.update("UPDATE users SET role = 'MODERATOR' WHERE id = ?", staff);
-        ok(deleteAs(deleted, "/api/me"), 200);
-        for (String token : tokens) {
-            assertGone(publicGet(token + ".ics"));
-        }
-        assertThat(count("work_member_settings", deleted)).isZero();
-    }
-
-    @Test
-    void aTokenIsReadAtMostThirtyTimesAMinute() throws Exception {
-        long me = member();
-        place(me, "Lawson", null, null, null, null);
-        String token = token(ok(postAs(me, BASE + "/calendar-feed", "{}"), 201));
-        for (int i = 0; i < 30; i++) {
-            assertThat(status(publicGet(token + ".ics"))).as("request " + (i + 1)).isEqualTo(200);
-        }
-        assertThat(status(publicGet(token + ".ics"))).isEqualTo(429);
-    }
-
-    @Test
-    void aFeedShowsOnlyItsOwnersShifts() throws Exception {
+    void aDownloadShowsOnlyItsOwnersShifts() throws Exception {
         long me = member();
         long other = member();
         long mine = planned(me, place(me, "Của tôi", null, null, null, null), LocalDateTime.of(2026, 12, 22, 9, 0),
                 LocalDateTime.of(2026, 12, 22, 12, 0), 0);
         long theirs = planned(other, place(other, "Của người khác", null, null, null, null),
                 LocalDateTime.of(2026, 12, 22, 9, 0), LocalDateTime.of(2026, 12, 22, 12, 0), 0);
-        String token = token(ok(postAs(me, BASE + "/calendar-feed", "{}"), 201));
-        String ics = text(publicGet(token + ".ics"));
+        String ics = text(getAs(me, BASE + "/calendar.ics"));
         assertThat(ics).contains("work-shift-" + mine + "@senpaioi").doesNotContain("work-shift-" + theirs + "@")
                 .doesNotContain("Của người khác");
-        String download = text(getAs(me, BASE + "/calendar.ics"));
-        assertThat(download).doesNotContain("work-shift-" + theirs + "@");
     }
 }

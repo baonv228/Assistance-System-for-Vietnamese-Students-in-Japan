@@ -22,6 +22,13 @@ import java.util.regex.Pattern;
  *       least {@value #ONE_SUBJECT} of its {@code topK} passages come from one document, and none of them from the
  *       joined search's best document ("Còn gia hạn visa thì sao?" after "Cách phân loại rác ở Nhật?" stays on the
  *       visa guide). When the joined search is not sure, the question alone.</li>
+ *   <li>A question that does not say what it is about ({@link Kind#OPEN}, {@link AskedSubject}: "Cần mang theo những
+ *       giấy tờ nào?", "Nộp sớm nhất là khi nào?") or names only a place ("Ở Tokyo thì sao?") is about the previous
+ *       one: only the joined search is made, sure or not. Alone, such a question comes near any guide that lists
+ *       papers (retest TC030: after a lost residence card, the papers to prepare before leaving for Japan).</li>
+ *   <li>A question whose only subject is a place, after one naming another place, is that question at the new place:
+ *       "Vậy ở Tokyo thì sao?" after "Cách phân loại rác tại Osaka" searches "Cách phân loại rác tại Tokyo"
+ *       (retest TC031), not both cities at once.</li>
  *   <li>Any other question is searched alone first, as before: only a short one (at most {@value #SHORT_WORDS} words,
  *       {@link Kind#SHORT}) that finds nothing sure is searched again together with the previous question, kept when
  *       that is sure and its passages hold one of the short question's own words of a subject ({@link Found#holdsAsked}:
@@ -69,6 +76,8 @@ public final class FollowUpSearch {
         NONE,
         /** Only short ({@value #SHORT_WORDS} words or fewer). */
         SHORT,
+        /** Names no subject of its own, or only a place: about what was asked before. */
+        OPEN,
         /** Refers back by its words: an opener or a referring word (see the class comment). */
         WORDED
     }
@@ -119,16 +128,35 @@ public final class FollowUpSearch {
                 return Kind.WORDED;
             }
         }
+        if (open(text)) {
+            return Kind.OPEN;
+        }
         return words(text) <= SHORT_WORDS ? Kind.SHORT : Kind.NONE;
     }
 
-    /** True when the question may lean on the one before it ({@link Kind#SHORT} or {@link Kind#WORDED}). */
+    /** True for a question that names only an aspect or only a place ({@link AskedSubject}). */
+    private static boolean open(String question) {
+        return AskedSubject.missing(question) || AskedSubject.onlyPlace(question);
+    }
+
+    /** True when the question may lean on the one before it (any kind but {@link Kind#NONE}). */
     public static boolean looksLikeFollowUp(String question) {
         return kind(question) != Kind.NONE;
     }
 
-    /** The joined search's text: the previous question and this one on two lines. */
+    /**
+     * The joined search's text: the previous question and this one on two lines; the previous question alone at the new
+     * place when this one only names another place.
+     */
     public static String joined(String previousQuestion, String question) {
+        if (AskedSubject.onlyPlace(question)) {
+            Set<String> places = JapanPlaces.in(question);
+            String moved = places.size() == 1
+                    ? JapanPlaces.withPlace(previousQuestion, places.iterator().next()) : null;
+            if (moved != null) {
+                return moved;
+            }
+        }
         return previousQuestion + JOINER + question;
     }
 
@@ -157,20 +185,22 @@ public final class FollowUpSearch {
      * Runs the rule (see the class comment) with {@code search}, which is called once or twice and never with the same
      * text twice.
      *
-     * @param question         the question as stored
+     * @param question         the question as stored; its abbreviations are written out ({@link ChatShorthand})
      * @param previousQuestion the question asked before it in the conversation, null or blank for none
      * @param search           runs one search
      * @param read             how the rule reads a result
      */
     public static <R> Choice<R> search(String question, String previousQuestion, Function<String, R> search,
                                        Function<R, Found> read) {
+        question = ChatShorthand.expand(question);
+        previousQuestion = ChatShorthand.expand(previousQuestion);
         String alone = withoutOpener(question);
         if (previousQuestion == null || previousQuestion.isBlank()) {
             return new Choice<>(alone, search.apply(alone), false);
         }
         String joined = joined(previousQuestion, question);
         Kind kind = kind(question);
-        if (kind == Kind.WORDED) {
+        if (kind == Kind.WORDED && !open(question)) {
             R together = search.apply(joined);
             Found found = read.apply(together);
             R own = search.apply(alone);
@@ -178,6 +208,10 @@ public final class FollowUpSearch {
                 return new Choice<>(alone, own, false);
             }
             return new Choice<>(joined, together, true);
+        }
+        if (kind == Kind.WORDED || kind == Kind.OPEN) {
+            // Nothing of its own to search for ("Vậy cần mang theo giấy tờ gì?"): whatever it finds alone is a guess
+            return new Choice<>(joined, search.apply(joined), true);
         }
         R own = search.apply(alone);
         if (kind == Kind.NONE || read.apply(own).sure()) {

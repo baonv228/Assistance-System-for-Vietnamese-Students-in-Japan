@@ -433,30 +433,30 @@ export const apiClient = {
     // differenceYen }], limits }
     workPayRecords: (year) => request(`/me/work/pay-records?${toQuery({ year })}`),
     // body { workPlaceId, month: "yyyy-MM", grossYen, transportYen, netYen, note } → { record (, changed) }; a second
-    // record of a month and place answers 409 { code: "WMSG-16", recordId }
+    // record of a month and place answers 409 { code: "WMSG-16", recordId }. Optional `deductions` (payslip deductions):
+    // no key keeps the stored ones, null clears them
     workSavePayRecord: (id, body) => (id
         ? request(`/me/work/pay-records/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) })
         : post("/me/work/pay-records", body)),
     workDeletePayRecord: (id) => request(`/me/work/pay-records/${encodeURIComponent(id)}`, { method: "DELETE" }),
-    // "Ca mẫu định kỳ" → { templates (newest first), limits: { max, nameMax, applyMaxDays } }
-    workTemplates: () => request("/me/work/templates"),
-    // body { workPlaceId, name, weekdays: [1..7], start: "HH:mm", end, breakMinutes, nightBreakMinutes, active }
-    workSaveTemplate: (id, body) => (id
-        ? request(`/me/work/templates/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) })
-        : post("/me/work/templates", body)),
-    workDeleteTemplate: (id) => request(`/me/work/templates/${encodeURIComponent(id)}`, { method: "DELETE" }),
-    // { from, to, templateIds, mode: "PREVIEW" | "APPLY", previewToken, confirmToken, selected: [key] }; like copy-week
-    // (WMSG-05 to confirm, WMSG-08 when the schedule changed since the preview) → preview | { created, shifts, warnings }
-    workApplyTemplates: (body) => post("/me/work/templates/apply", body),
+    // Estimated payslips after tax (contract docs/contribution/so-lam-them-hop-dong-luong-sau-thue.md §6): → { year,
+    // today, months[12] { payMonth, taxYear, dataset, slips, summary }, separatelyPaid, notes, memberSettingsSaved,
+    // labels, disclaimer, payrollDisclaimer }; 503 WMSG-11 on a database without V45
+    workPayroll: (year) => request(`/me/work/payroll?${toQuery({ year })}`),
+    // "Thuế và khấu trừ" of a workplace → { placeId, placeName, archived, settings, sharedBy, sourceOptions, otherKouSources,
+    // activeKouSources }; the PUT body's soleKou: true moves the other active places from 甲 to 乙
+    workPlacePayroll: (id) => request(`/me/work/places/${encodeURIComponent(id)}/payroll`),
+    // body = the whole settings object (items always { mode, monthlyYen }) → the same shape + changed
+    workSavePlacePayroll: (id, body) =>
+        request(`/me/work/places/${encodeURIComponent(id)}/payroll`, { method: "PUT", body: JSON.stringify(body) }),
+    // "Thông tin thuế chung" → { settings: { residency, residentTax, nationalHealthInsurance, nationalPension }, saved }
+    workTaxSettings: () => request("/me/work/tax-settings"),
+    workSaveTaxSettings: (body) => request("/me/work/tax-settings", { method: "PUT", body: JSON.stringify(body) }),
     // the member Home's card → { hasPlaces, today, status, current, pendingCount, nextShift, disclaimer }
     workSummary: () => request("/me/work/summary"),
-    // → { alertsEnabled, calendar: { enabled, createdAt, lastUsedAt } }; body { alertsEnabled }
+    // → { alertsEnabled }; body { alertsEnabled }
     workSettings: () => request("/me/work/settings"),
     workSaveSettings: (body) => request("/me/work/settings", { method: "PUT", body: JSON.stringify(body) }),
-    // a new private calendar address (the old one stops working) → { url, webcalUrl, createdAt }, shown once
-    workCreateCalendarFeed: () => post("/me/work/calendar-feed"),
-    workDeleteCalendarFeed: () => request("/me/work/calendar-feed", { method: "DELETE" }),
-    // The .ics file is downloaded through a plain link: lib/work-view.js calendarHref builds /api/me/work/calendar.ics?…
 
     // Academic Manager. phrase body: { categoryId, kind: PHRASE|VOCAB, japanese, romaji, meaningVi, topicIds,
     // confirmDuplicate, reportCaseId } → { saved, duplicate, message }; topic body: { name, icon }

@@ -11,7 +11,7 @@ import { existsSync, readFileSync } from "node:fs";
 
 const STATIC = new URL("../../main/resources/static/assets/js/", import.meta.url);
 const MONEY_URL = new URL("lib/work-money.js", STATIC);
-const NEW_MODULES = ["pages/work-income.js", "pages/work-templates.js", "pages/work-settings.js"];
+const NEW_MODULES = ["pages/work-income.js", "pages/work-settings.js"];
 
 let M = null;
 let importError = null;
