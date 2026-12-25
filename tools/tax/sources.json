@@ -1,0 +1,73 @@
+{
+  "comment": "One entry per tax year: the official 国税庁 files the table is built from (see README.md) and the fixed values of its JSON file (contract §5.1, §11.17). contractValues = the expected values of contract §9 [base, column, yen]: the build refuses a table that disagrees with one.",
+  "years": [
+    {
+      "taxYear": 2026,
+      "version": "2026.1",
+      "titleJa": "令和8年分 源泉徴収税額表 月額表",
+      "labelVi": "Thuế thu nhập và thuế phục hưng",
+      "surtax": ["RECONSTRUCTION"],
+      "pageUrl": "https://www.nta.go.jp/publication/pamph/gensen/zeigakuhyo2026/01.htm",
+      "sourceUrl": "https://www.nta.go.jp/publication/pamph/gensen/zeigakuhyo2026/data/01-07.pdf",
+      "sheetUrl": "https://www.nta.go.jp/publication/pamph/gensen/zeigakuhyo2026/data/01-07.xls",
+      "legalBasis": "平成24年3月31日財務省告示第115号別表第一（令和7年4月30日財務省告示第122号改正）",
+      "otsuPer100000": 3063,
+      "pdfFile": "2026-01-07.pdf",
+      "sheetFile": "2026-01-07.xls",
+      "contractValues": [
+        [105000, "甲0", 170],
+        [105000, "乙", 3800],
+        [150000, "甲0", 2420],
+        [150000, "甲1", 810],
+        [150000, "甲2", 0],
+        [150000, "乙", 8300],
+        [151000, "甲0", 2520],
+        [151000, "甲1", 910],
+        [151000, "乙", 8600],
+        [200000, "甲0", 4340],
+        [200000, "甲1", 2730],
+        [200000, "甲2", 1100],
+        [200000, "乙", 19700],
+        [300000, "甲0", 7930],
+        [300000, "甲1", 6320],
+        [300000, "甲2", 4700],
+        [300000, "乙", 53600],
+        [740000, "甲0", 71680],
+        [740000, "甲1", 65210],
+        [740000, "甲2", 58750],
+        [740000, "乙", 259200]
+      ]
+    },
+    {
+      "taxYear": 2027,
+      "version": "2027.1",
+      "titleJa": "令和9年分 源泉徴収税額表 月額表",
+      "labelVi": "Thuế thu nhập, thuế phục hưng và thuế quốc phòng",
+      "surtax": ["RECONSTRUCTION", "DEFENSE"],
+      "pageUrl": "https://www.nta.go.jp/publication/pamph/gensen/zeigakuhyo2027/01.htm",
+      "sourceUrl": "https://www.nta.go.jp/publication/pamph/gensen/zeigakuhyo2027/data/01-07.pdf",
+      "sheetUrl": "https://www.nta.go.jp/publication/pamph/gensen/zeigakuhyo2027/data/01-07.xlsx",
+      "legalBasis": "令和8年4月30日財務省告示第127号別表第一",
+      "otsuPer100000": 3063,
+      "pdfFile": "2027-01-07.pdf",
+      "sheetFile": "2027-01-07.xlsx",
+      "contractValues": [
+        [111000, "甲0", 140],
+        [111000, "甲1", 0],
+        [111000, "乙", 4000],
+        [150000, "甲0", 2080],
+        [150000, "甲1", 470],
+        [150000, "乙", 8100],
+        [200000, "甲0", 4170],
+        [200000, "甲1", 2550],
+        [200000, "乙", 19200],
+        [300000, "甲0", 7760],
+        [300000, "甲1", 6150],
+        [300000, "乙", 53200],
+        [740000, "甲0", 71000],
+        [740000, "甲1", 64540],
+        [740000, "乙", 259000]
+      ]
+    }
+  ]
+}
