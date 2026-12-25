@@ -1,5 +1,8 @@
 package com.sep490.vsa.feature.assistant.knowledge;
 
+import com.sep490.vsa.common.text.VietnameseText;
+
+import java.text.Normalizer;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Predicate;
@@ -70,6 +73,16 @@ final class QueryAliases {
             "ゴミ", "rác",
             "ごみ", "rác");
 
+    /**
+     * A visa, status or residence card that expires, in either order (folded): the guides call what to do then "gia hạn
+     * thời gian lưu trú", so "visa em sắp hết hạn, làm gì?" found nothing sure (retest TC020). Not a bank card or a
+     * passport.
+     */
+    private static final Pattern STAY_EXPIRES = Pattern.compile("(?<![\\p{L}\\p{N}])(?:(?:visa|thi thuc|tu cach luu tru|"
+            + "thoi han luu tru|the cu tru|zairyuu? (?:card|kado))(?: [^.?!,;]{0,24})? (?:het|qua|toi|den|dao) han"
+            + "|(?:het|qua|toi|den|dao) han (?:cua )?(?:visa|thi thuc|the cu tru|luu tru|tu cach))(?![\\p{L}\\p{N}])");
+    private static final String STAY_RENEWAL = "gia hạn thời gian lưu trú";
+
     private static final Map<String, Pattern> PATTERNS = patterns(ALIASES);
     private static final Map<String, Pattern> EXPANSION_PATTERNS = patterns(EXPANSIONS);
 
@@ -78,8 +91,8 @@ final class QueryAliases {
 
     /**
      * The question with each alias the knowledge base does not hold ({@code known} false for its text) replaced by
-     * the knowledge base's word, and each word of {@link #EXPANSIONS} preceded by its subject; the question itself
-     * when nothing changed.
+     * the knowledge base's word, each word of {@link #EXPANSIONS} preceded by its subject, and an expiring visa or
+     * residence card replaced by the renewal the guides write about; the question itself when nothing changed.
      */
     static String rewrite(String query, Predicate<String> known) {
         if (query == null || query.isBlank()) {
@@ -96,7 +109,22 @@ final class QueryAliases {
             String subject = Matcher.quoteReplacement(EXPANSIONS.get(expansion.getKey()));
             text = expansion.getValue().matcher(text).replaceAll(subject + " $0");
         }
-        return text;
+        return renewal(text);
+    }
+
+    /**
+     * "visa em sắp hết hạn rồi" → "gia hạn thời gian lưu trú rồi": in place of the member's words, which no guide holds
+     * and which kept the search from being sure; in front of them when the folded text does not line up with it.
+     */
+    private static String renewal(String query) {
+        String text = Normalizer.normalize(query, Normalizer.Form.NFC);
+        String folded = VietnameseText.fold(text);
+        Matcher expires = STAY_EXPIRES.matcher(folded);
+        if (folded.contains("gia han") || !expires.find()) {
+            return query;
+        }
+        return folded.length() != text.length() ? STAY_RENEWAL + " " + query
+                : text.substring(0, expires.start()) + STAY_RENEWAL + text.substring(expires.end());
     }
 
     private static Map<String, String> aliases(String... pairs) {

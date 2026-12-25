@@ -49,6 +49,14 @@ class AssistantCiteTest {
     }
 
     @Test
+    void aListWrittenOnOneLineGetsItsLinesBack() {
+        Cited cited = AssistantService.cite("Bạn cần làm: - Kiểm tra ngày hết hạn [1]. - Hỏi trường về giấy tờ [2]."
+                + " Giờ làm: 8:30 - 17:15.", PASSAGES);
+        assertThat(cited.text()).isEqualTo("Bạn cần làm:\n- Kiểm tra ngày hết hạn [1].\n- Hỏi trường về giấy tờ [2]."
+                + " Giờ làm: 8:30 - 17:15.");
+    }
+
+    @Test
     void passagesOfOneDocumentAndHeadingShareANumber() {
         List<RetrievedChunk> passages = List.of(passage(21, 5, "Rác", "Phân loại"), passage(22, 5, "Rác", "Phân loại"),
                 passage(23, 6, "Rác lớn", "Đăng ký"));

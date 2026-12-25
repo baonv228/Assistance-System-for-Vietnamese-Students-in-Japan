@@ -325,12 +325,13 @@ class AssistantFlowTest extends AssistantTestSupport {
         verify(retriever, never()).retrieve(
                 org.mockito.ArgumentMatchers.endsWith("\nDu học sinh được làm thêm bao nhiêu giờ?"), anyInt());
 
-        // A follow-up that is not sure alone nor joined: NOT_FOUND, the model not asked, both searches made
+        // A follow-up naming no subject of its own, not sure together with the question before it: NOT_FOUND, the model
+        // not asked, and never searched alone
         org.mockito.Mockito.clearInvocations(llm);
         JsonNode lost = askOk(member, conversation, "Còn phí thì sao?");
         assertThat(lost.at("/answer/answerType").asText()).isEqualTo("NOT_FOUND");
         verify(retriever).retrieve("Du học sinh được làm thêm bao nhiêu giờ?\nCòn phí thì sao?", 5);
-        verify(retriever).retrieve("phí thì sao?", 5);
+        verify(retriever, never()).retrieve("phí thì sao?", 5);
         verify(llm, never()).generate(any());
     }
 
@@ -360,7 +361,7 @@ class AssistantFlowTest extends AssistantTestSupport {
         assertThat(ids(json.readTree((String) answerRow(fee.at("/answer/id").asLong()).get("retrieval")), "chunkId"))
                 .containsExactly(502L, 501L);
         verify(retriever).retrieve("Mất thẻ cư trú thì làm gì?\nThế có mất phí không?", 5);
-        verify(retriever).retrieve("có mất phí không?", 5);
+        verify(retriever, never()).retrieve("có mất phí không?", 5);
 
         // "Còn gia hạn visa thì sao?" after the garbage question: joined, the garbage guide is sure; alone, three of
         // the passages are of the visa guide and none of the garbage one, so the visa guide answers

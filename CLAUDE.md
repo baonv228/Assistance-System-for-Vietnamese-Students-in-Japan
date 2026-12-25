@@ -1518,7 +1518,9 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   with the previous question first, kept when confident unless the question alone keeps to a subject of its own (≥ 3
   of its 5 passages from one document, none from the joined search's best one: "Còn gia hạn visa thì sao?" after a
   question about rubbish), else the question alone; any other question alone first, a short one (≤ 4 syllables) joined
-  only when alone is not confident. The question alone is searched without its opening words when typed with accents
+  only when alone is not confident; a question naming no subject of its own ("Cần mang theo những giấy tờ nào?", "Còn
+  phí thì sao?") only joined, never alone, and "Vậy ở Tokyo thì sao?" as the previous question with its one place
+  replaced (`JapanPlaces`). The question alone is searched without its opening words when typed with accents
   ("Còn gia hạn visa…" → "gia hạn visa…"). Offline: follow-ups hit@1 5/9 → 6/9, other groups unchanged
   (`FollowUpSearchTest`, `EvalSupportTest`). A short question is kept joined only when the joined passages hold a
   word of its own subject (`FollowUpSearch.Found.holdsAsked`: "đau" after a question on visa is searched alone).
@@ -1567,6 +1569,27 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   `preview(question, previousQuestion)` run the same pipeline without saving or counting (the Moderators' "Thử hỏi",
   the evaluation). `ai/LlmRequestException` (an `LlmException` with `sent` / `truncated`) tells the service whether a
   request went out.
+- Reading the question (`AssistantService.compose`, 23/12/2026, retest report D01–D06; tests `AssistantRetestFlowTest`
+  (its 12 failed cases), `QuestionReadingTest`, `AssistantLimitsTest`, `ContactQuestionsTest`, `AnswerConditionsTest`).
+  In this order, before the search:
+  - `ChatShorthand` writes abbreviations out ("visa e sắp hết hạn r, h lm j?"; the "h" of "8h" stays); the model
+    gets both texts (READ AS).
+  - `ContactQuestions`: how to reach the Vietnamese embassy / consulates or a help line in Vietnamese is answered from
+    the active rows of `emergency_contacts` (`EmergencyService`), no model call, source CONTACT "Danh bạ Khẩn cấp" →
+    `/emergency` (null ids); asked together with something else, the rows are one more passage for the model.
+  - `AssistantLimits`: asked to file, book or do something for the member, or to guarantee a result, it says it cannot
+    and what the member can do (with the Immigration line's number from the same list), no model call.
+  - `AskedSubject.missing` without an earlier question ("Cái thẻ của em bị vấn đề rồi"): asked back which card or which
+    matter, with example questions (ANSWERED without sources).
+  - `QuestionParts` (≤ 3, each naming a subject): searched whole and part by part (≤ 9 passages), the model answers
+    each one apart; two things compared ("bỏ cùng một loại rác được không?") are searched apart but are one question.
+  After the model: `AnswerConditions` adds the permit 資格外活動許可 to an answer giving the 28 hours without it, when a
+  passage states it; a list written on one line gets its lines back. Rules 14–19 of `CHAT_RULES`: limits with their
+  conditions, yes/no first, rules that differ by city, parts apart, papers never mixed; NOTE names a place no passage
+  is about. `QueryAliases`: an expiring visa / residence card is searched as "gia hạn thời gian lưu trú". A question
+  waits for the model at most 24 s in all (`AssistantPrompts.CHAT_WITHIN`): a slow model hands over to the next one,
+  then the top 2 passages are quoted (BUSY); letters have no such limit. Checked with real Gemini on the live content
+  that day, but without its embeddings (free quota used up), so by words only.
 - Letters (`POST /api/me/assistant/documents`, multipart `photos` 1–3 JPG/PNG ≤ 15 MB + optional part `request`
   `{conversationId}`): `assistant_documents_per_day` (5; 0 = off → 403 "Chức năng đọc giấy tờ đang tắt."), no key → 400
   "…cần kết nối AI…", both before counting. Photos go through `MediaService.prepareImage` and **are never stored** (no
@@ -1599,8 +1622,8 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   itself, `gemini-3.5-flash` took 225 s on 15/12/2026): a model overloaded (HTTP 500/502/503/504, "high demand"; c=26
   on 15/12/2026 got "Trợ lý đang bận" twice from it) or out of its quota (429, counted per model) hands the request to
   the next model not resting at once, and rests itself (20 s `OVERLOAD_PAUSE` / 2 min) while the others answer; with no
-  other model, an overloaded one is asked once more after 1.5 s. Every request sent is counted. A 400 or a network
-  failure is never handed on.
+  other model, an overloaded one is asked once more after 1.5 s. Every request sent is counted. A 400 is never handed
+  on; a timeout or network failure only for a question (its 24 s limit).
 - Other Member APIs (`AssistantController`, `/api/me/assistant`): `GET /overview` (aiEnabled, documentsEnabled, limits
   and what is left today, keepDays, suggestions, newest 20 conversations), `GET /conversations?page=` (20, pages 0–199),
   `GET|DELETE /conversations/{id}` (own only, else 404 "Không tìm thấy cuộc trò chuyện."), `POST
