@@ -107,20 +107,28 @@ public final class AdminDtos {
     ) {}
 
     /**
-     * Thông tin một từ khóa cấm trong danh mục kiểm duyệt tự động
+     * Thông tin một từ khóa cấm trong danh mục kiểm duyệt tự động.
+     *
+     * @param level     mức xử lý: BLOCK (chặn ngay) hoặc REVIEW (giữ lại chờ duyệt)
+     * @param blocked30 số lần từ khóa làm nội dung bị chặn trong 30 ngày qua (ngày Nhật)
+     * @param held30    số lần từ khóa làm nội dung bị giữ chờ duyệt trong 30 ngày qua
      */
     public record BannedKeywordItem(
             Long id,
             String keyword,
             String creatorName,
-            Instant createdAt
+            Instant createdAt,
+            String level,
+            long blocked30,
+            long held30
     ) {}
 
     /**
-     * Yêu cầu thêm từ khóa cấm mới
+     * Yêu cầu thêm hoặc sửa từ khóa cấm. Không gửi {@code level}: thêm với mức BLOCK, sửa thì giữ mức cũ.
      */
     public record CreateBannedKeywordRequest(
-            String keyword
+            String keyword,
+            String level
     ) {}
 
     /**

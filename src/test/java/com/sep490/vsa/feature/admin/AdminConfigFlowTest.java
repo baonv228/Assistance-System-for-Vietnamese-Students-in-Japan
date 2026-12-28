@@ -6,6 +6,7 @@ import com.jayway.jsonpath.JsonPath;
 import com.sep490.vsa.common.settings.SystemSettings;
 import com.sep490.vsa.feature.auth.EmailCodeCleanup;
 import com.sep490.vsa.feature.moderation.ContentFilter;
+import com.sep490.vsa.feature.moderation.KeywordHits;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -54,7 +55,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *   <li>A5/A7: only the settings the system reads can be changed, each to a whole number in its range; the others
  *       answer 400 and show as "Chưa áp dụng".</li>
  *   <li>A6/A10: a keyword needs 3 letters or digits (2 in Japanese or Chinese) and may not repeat another with the
- *       same accents once spaces and signs are removed.</li>
+ *       same accents once spaces and signs are removed. It has a level, BLOCK or REVIEW, and shows how often it
+ *       refused or held a text in 30 days; one the filter would never find is refused.</li>
  *   <li>A9: values with quotes, backslashes and script tags are logged as JSON and read back as they were.</li>
  *   <li>A14: the daily job removes old log rows (at least 30 days kept) and finished sign-up codes only.</li>
  * </ul>
@@ -130,6 +132,8 @@ class AdminConfigFlowTest {
     private EmailCodeCleanup codeCleanup;
     @Autowired
     private ContentFilter contentFilter;
+    @Autowired
+    private KeywordHits keywordHits;
 
     private final String tag = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
     private final List<Long> users = new ArrayList<>();
@@ -189,6 +193,22 @@ class AdminConfigFlowTest {
         // The four sign-up settings have their own labels now, not the raw key under "Khác"
         assertThat(byKey.get("email_code_minutes").get("label")).isEqualTo("Thời hạn mã xác thực email (phút)");
         assertThat(byKey.get("register_ticket_minutes").get("label")).isEqualTo("Thời hạn hoàn tất đăng ký (phút)");
+    }
+
+    /** The keyword filter uses no AI (app.moderation.judge.enabled=false): its old switch is neither shown nor changed. */
+    @Test
+    void theOldSwitchOfTheAiIsNeitherShownNorChanged() throws Exception {
+        long adminId = user("ADMIN", "ACTIVE");
+        MockHttpSession admin = signIn(adminId);
+        String before = value("keyword_ai_decide");
+        assertThat(before).as("the row of V46").isNotNull();
+        String body = mvc.perform(get("/api/admin/settings").session(admin)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(body).contains("mute_days").doesNotContain("keyword_ai_decide");
+        long logs = logsBy(adminId);
+        refused(admin, "keyword_ai_decide", "1".equals(before) ? "0" : "1", "Cài đặt này chưa được áp dụng trong hệ thống.");
+        assertThat(value("keyword_ai_decide")).isEqualTo(before);
+        assertThat(logsBy(adminId)).isEqualTo(logs);
     }
 
     @Test
@@ -403,6 +423,134 @@ class AdminConfigFlowTest {
         assertThat(contentFilter.bannedKeyword("これは詐欺です")).contains("詐欺");
     }
 
+    // ---------------------------------------------------------------- levels of the banned keywords
+
+    @Test
+    void aKeywordHasALevelThatCanBeChangedAlone() throws Exception {
+        long adminId = user("ADMIN", "ACTIVE");
+        MockHttpSession admin = signIn(adminId);
+        String word = "tham sát " + tag;
+
+        long id = keywordId(addKeyword(admin, word, "REVIEW").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.level").value("REVIEW"))
+                .andExpect(jsonPath("$.data.blocked30").value(0))
+                .andExpect(jsonPath("$.data.held30").value(0)));
+        assertThat(level(id)).isEqualTo("REVIEW");
+        Map<String, Object> added = logRow(adminId, "KEYWORD_ADD");
+        assertThat(jsonOf(added.get("new_value"))).containsOnly(Map.entry("keyword", word), Map.entry("level", "REVIEW"));
+        assertThat((String) added.get("description")).isEqualTo("Thêm từ khóa cấm mới: \"" + word + "\", mức Chờ duyệt");
+
+        // Nothing changed: the same text, with the same level or none given
+        for (String same : new String[] {"REVIEW", null}) {
+            updateKeyword(admin, id, word.toUpperCase(), same).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.message").value(AdminUserController.NO_CHANGE))
+                    .andExpect(jsonPath("$.data").doesNotExist());
+        }
+        assertThat(count("KEYWORD_UPDATE", adminId)).isZero();
+
+        // The level alone
+        updateKeyword(admin, id, word, "BLOCK").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value(id))
+                .andExpect(jsonPath("$.data.keyword").value(word))
+                .andExpect(jsonPath("$.data.level").value("BLOCK"));
+        assertThat(level(id)).isEqualTo("BLOCK");
+        Map<String, Object> changed = logRow(adminId, "KEYWORD_UPDATE");
+        assertThat(jsonOf(changed.get("old_value"))).containsOnly(Map.entry("keyword", word), Map.entry("level", "REVIEW"));
+        assertThat(jsonOf(changed.get("new_value"))).containsOnly(Map.entry("keyword", word), Map.entry("level", "BLOCK"));
+        assertThat((String) changed.get("description"))
+                .isEqualTo("Đổi mức xử lý của từ khóa cấm \"" + word + "\" từ Chờ duyệt thành Chặn");
+
+        // The text alone keeps the level; both together are one row
+        String second = "thảm sát " + tag;
+        updateKeyword(admin, id, second, null).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.keyword").value(second)).andExpect(jsonPath("$.data.level").value("BLOCK"));
+        assertThat((String) logRow(adminId, "KEYWORD_UPDATE").get("description"))
+                .isEqualTo("Sửa từ khóa cấm từ \"" + word + "\" thành \"" + second + "\"");
+        updateKeyword(admin, id, word, "REVIEW").andExpect(status().isOk());
+        assertThat((String) logRow(adminId, "KEYWORD_UPDATE").get("description")).isEqualTo("Sửa từ khóa cấm từ \""
+                + second + "\" thành \"" + word + "\", đổi mức xử lý từ Chặn thành Chờ duyệt");
+        assertThat(count("KEYWORD_UPDATE", adminId)).isEqualTo(3);
+        assertThat(jdbc.queryForMap("SELECT keyword, level FROM banned_keywords WHERE id = ?", id))
+                .containsOnly(Map.entry("keyword", word), Map.entry("level", "REVIEW"));
+    }
+
+    @Test
+    void anUnknownLevelIsRefusedAndNoneMeansBlock() throws Exception {
+        long adminId = user("ADMIN", "ACTIVE");
+        MockHttpSession admin = signIn(adminId);
+        String word = "mức lạ " + tag;
+        for (String unknown : new String[] {"", "review", "DELETE", " BLOCK"}) {
+            addKeyword(admin, word, unknown).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("Mức xử lý không hợp lệ."));
+        }
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM banned_keywords WHERE created_by = ?", Long.class, adminId))
+                .isZero();
+        long id = keywordId(addKeyword(admin, word).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.level").value("BLOCK")));
+        updateKeyword(admin, id, word, "ALLOW").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Mức xử lý không hợp lệ."));
+        assertThat(level(id)).isEqualTo("BLOCK");
+        assertThat(count("KEYWORD_UPDATE", adminId)).isZero();
+    }
+
+    /** A word from before today's checks (too short, an everyday phrase) can still change its level. */
+    @Test
+    void aKeywordFromBeforeTheChecksCanChangeItsLevelButNotBeWrittenAnew() throws Exception {
+        long adminId = user("ADMIN", "ACTIVE");
+        MockHttpSession admin = signIn(adminId);
+        jdbc.update("INSERT INTO banned_keywords (keyword, created_by) VALUES ('Có Bác Nào', ?)", adminId);
+        long id = jdbc.queryForObject("SELECT id FROM banned_keywords WHERE created_by = ?", Long.class, adminId);
+        updateKeyword(admin, id, "Có Bác Nào", "REVIEW").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.level").value("REVIEW"))
+                .andExpect(jsonPath("$.data.keyword").value("Có Bác Nào"));
+        updateKeyword(admin, id, "nhà thờ", null).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(containsString("sẽ không bao giờ có tác dụng")));
+    }
+
+    @Test
+    void aKeywordTheFilterWouldNeverFindIsRefused() throws Exception {
+        long adminId = user("ADMIN", "ACTIVE");
+        MockHttpSession admin = signIn(adminId);
+        for (String everyday : new String[] {"nhà thờ", "Nhà-Thờ", "bạn gái gọi"}) {
+            addKeyword(admin, everyday).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value(containsString("sẽ không bao giờ có tác dụng")));
+        }
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM banned_keywords WHERE created_by = ?", Long.class, adminId))
+                .isZero();
+        assertThat(count("KEYWORD_ADD", adminId)).isZero();
+    }
+
+    @Test
+    void theListShowsLevelsAndHowOftenEachKeywordWorked() throws Exception {
+        long adminId = user("ADMIN", "ACTIVE");
+        MockHttpSession admin = signIn(adminId);
+        long id = keywordId(addKeyword(admin, "đếm lượt " + tag, "REVIEW").andExpect(status().isOk()));
+        try {
+            keywordHits.blocked(id);
+            keywordHits.held(id);
+            keywordHits.flush();
+            keywordHits.held(id);                              // not written yet
+            mvc.perform(get("/api/admin/keywords").param("search", tag).session(admin)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.length()").value(1))
+                    .andExpect(jsonPath("$.data[0].id").value(id))
+                    .andExpect(jsonPath("$.data[0].level").value("REVIEW"))
+                    .andExpect(jsonPath("$.data[0].blocked30").value(1))
+                    .andExpect(jsonPath("$.data[0].held30").value(2));
+            updateKeyword(admin, id, "đếm lượt " + tag, "BLOCK").andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.held30").value(2));
+        } finally {
+            keywordHits.flush();
+            jdbc.update("DELETE FROM usage_counters WHERE counter IN (?, ?)", "KW_BLOCK_" + id, "KW_HOLD_" + id);
+        }
+        // The seeded words as V46 sets them
+        String all = mvc.perform(get("/api/admin/keywords").session(admin)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        Map<String, Object> levels = JsonPath.<List<Map<String, Object>>>read(all, "$.data").stream()
+                .collect(Collectors.toMap(i -> (String) i.get("keyword"), i -> i.get("level")));
+        assertThat(levels).containsEntry("vay nóng", "REVIEW").containsEntry("cờ bạc", "REVIEW")
+                .containsEntry("fb88", "BLOCK");
+    }
+
     // ---------------------------------------------------------------- A9: the activity log
 
     @Test
@@ -415,7 +563,8 @@ class AdminConfigFlowTest {
                 .andExpect(jsonPath("$.data.keyword").value(keyword)));
         Map<String, Object> added = logRow(adminId, "KEYWORD_ADD");
         assertThat(added.get("old_value")).isNull();
-        assertThat(jsonOf(added.get("new_value"))).containsExactly(Map.entry("keyword", keyword));
+        assertThat(jsonOf(added.get("new_value"))).containsOnly(Map.entry("keyword", keyword),
+                Map.entry("level", "BLOCK"));
         mvc.perform(withCsrf(delete("/api/admin/keywords/" + keywordId), admin)).andExpect(status().isOk());
         Map<String, Object> deleted = logRow(adminId, "KEYWORD_DELETE");
         assertThat(jsonOf(deleted.get("old_value"))).containsExactly(Map.entry("keyword", keyword));
@@ -589,6 +738,27 @@ class AdminConfigFlowTest {
     private ResultActions addKeyword(MockHttpSession admin, String keyword) throws Exception {
         return mvc.perform(withCsrf(post("/api/admin/keywords"), admin).contentType(MediaType.APPLICATION_JSON)
                 .content(json.writeValueAsString(Map.of("keyword", keyword))));
+    }
+
+    private ResultActions addKeyword(MockHttpSession admin, String keyword, String level) throws Exception {
+        return mvc.perform(withCsrf(post("/api/admin/keywords"), admin).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("keyword", keyword, "level", level))));
+    }
+
+    /** @param level null = the request has no level */
+    private ResultActions updateKeyword(MockHttpSession admin, long id, String keyword, String level) throws Exception {
+        return mvc.perform(withCsrf(put("/api/admin/keywords/" + id), admin).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(level == null ? Map.of("keyword", keyword)
+                        : Map.of("keyword", keyword, "level", level))));
+    }
+
+    private String level(long id) {
+        return jdbc.queryForObject("SELECT level FROM banned_keywords WHERE id = ?", String.class, id);
+    }
+
+    private long count(String action, long actorId) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM activity_logs WHERE actor_id = ? AND action = ?", Long.class,
+                actorId, action);
     }
 
     private static long keywordId(ResultActions result) throws Exception {
