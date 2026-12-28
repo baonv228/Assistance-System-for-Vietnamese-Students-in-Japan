@@ -336,6 +336,33 @@ class BlogWriteFlowTest {
         }
     }
 
+    // ---------------------------------------------------------------- the account the page was opened with
+
+    @Test
+    void aPageOpenedByAnotherAccountDoesNotPostUnderThisOne() throws Exception {
+        for (String kind : List.of("POST", "QA")) {
+            sendFromPageOf(tagged, veteran, post(kind, "Viết dở ở thẻ kia", "nội dung", List.of(experience), List.of()))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.success").value(false))
+                    .andExpect(jsonPath("$.message").value(containsString("vừa đăng nhập tài khoản “UC11 Test”")));
+        }
+        assertThat(postsBy(veteran) + postsBy(tagged)).isZero();
+        assertThat(points(veteran)).isZero();
+
+        // The same account, and a client that does not say (the mobile app)
+        sendFromPageOf(veteran, veteran, post("POST", "Đúng tài khoản", "nội dung", List.of(experience), List.of()))
+                .andExpect(status().isOk());
+        send(veteran, post("QA", "Không gửi tài khoản", "", List.of(experience), List.of())).andExpect(status().isOk());
+        assertThat(postsBy(veteran)).isEqualTo(2);
+    }
+
+    /** Sent by the page {@code openedBy} opened, while {@code signedIn} is the account of the session. */
+    private ResultActions sendFromPageOf(long openedBy, long signedIn, Body body) throws Exception {
+        return mvc.perform(multipart("QA".equals(body.kind()) ? "/api/questions" : "/api/blogs").file(json(body))
+                .session(session(signedIn, "USER")).cookie(new Cookie("XSRF-TOKEN", CSRF)).header("X-XSRF-TOKEN", CSRF)
+                .header("X-Page-Account", openedBy));
+    }
+
     @Test
     void invisibleCharactersAreNotAPost() throws Exception {
         send(veteran, post("POST", "\u200B\u3164", "\u2060\u200B", List.of(experience), List.of()))

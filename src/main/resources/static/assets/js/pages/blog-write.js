@@ -111,6 +111,7 @@ const els = {
 };
 
 let options = null;          // ComposeOptions from GET /api/blogs/compose
+let accountId = null;        // who opened the form; sent with the post, so it is never saved under another account
 const state = {
     topicIds: [],
     places: [],              // [{ key, id, externalId, name, category, source }]; id null = new OpenStreetMap place
@@ -154,6 +155,7 @@ async function start() {
             `<a class="btn pri" href="${esc(ROUTES.login())}">${ic("login")}Đăng nhập</a>`);
         return;
     }
+    accountId = user.id;
     await loadOptions();
 }
 
@@ -897,7 +899,7 @@ els.form.addEventListener("submit", async (event) => {
 
     setBusy(true);
     try {
-        const created = EDITING ? await API.update(EDIT_ID, data) : await API.create(data);
+        const created = EDITING ? await API.update(EDIT_ID, data, accountId) : await API.create(data, accountId);
         leaving = true;
         location.href = ROUTES.detail(created.id);
     } catch (error) {

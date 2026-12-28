@@ -842,6 +842,10 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   - The same post again is refused (409, naming the earlier one), after the keyword check: the same content of ≥ 30
     letters and digits (`VietnameseText.squash`), or a shorter one with the same title, among the member's posts and
     questions of 30 days, REJECTED ones left out. New posts only, not edits.
+  - The form sends the account it was opened with (header `X-Page-Account`, `openedBy` in client.js;
+    `common/security/PageAccountCheck`): when another account signed in in another tab meanwhile → 409, nothing saved,
+    the text stays. Without the header (mobile app, other pages) nothing is checked; the author always comes from the
+    session.
 - Edit ("Sửa bài" / "Sửa câu hỏi", `BlogWriteService.update`): `GET /api/blogs/{id}/edit` (and `/api/questions/{id}/edit`)
   returns the post, its media and the compose options (author only; PUBLISHED, PROCESSING or REJECTED, else 404);
   `PUT /api/blogs/{id}` (and `/api/questions/{id}`) takes the create fields + `keepMediaIds` (attached media to keep,

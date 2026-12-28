@@ -72,6 +72,12 @@ async function request(path, options = {}, retried = false) {
     return options.whole ? { data: payload?.data, message: payload?.message } : payload?.data;
 }
 
+/**
+ * The account a form was opened with. Another account may sign in in another tab meanwhile: the server then answers 409
+ * instead of saving under that name (PageAccountCheck).
+ */
+const openedBy = (userId) => (userId ? { "X-Page-Account": String(userId) } : {});
+
 const post = (path, body) => request(path, { method: "POST", body: JSON.stringify(body ?? {}) });
 /** Sending or editing a comment: { data: the refreshed post, message }; the message names the word when it is held. */
 const sendComment = (path, method, body) => request(path, { method, body: JSON.stringify(body), whole: true });
@@ -305,16 +311,17 @@ export const apiClient = {
     updateComment: (id, content) => sendComment(`/comments/${id}`, "PUT", { content }),
 
     // Write Post (UC-11). createBlog takes FormData: part "post" (JSON {title, content, topicIds, placeIds,
-    // externalPlaceIds}) + "images" (≤ 5) + "video" (≤ 1).
+    // externalPlaceIds}) + "images" (≤ 5) + "video" (≤ 1). userId = the account the form was opened with.
     blogCompose: () => request("/blogs/compose"),
     // "Địa điểm liên quan" (Viết bài, Đặt câu hỏi): { items: [{ id | null, externalId, name, nameJa, category,
     // address, source }], external: ON|OFF|SHORT|UNAVAILABLE|BUSY, externalReason }. Signed-in users only.
     searchPlaces: (q) => request(`/places/search?${toQuery({ q })}`),
-    createBlog: (formData) => request("/blogs", { method: "POST", body: formData }),
+    createBlog: (formData, userId) => request("/blogs", { method: "POST", body: formData, headers: openedBy(userId) }),
     // Edit ("Sửa bài"): the post as it is now + compose options; updateBlog takes FormData like createBlog, the JSON
     // part also lists keepMediaIds (attached photos/video to keep, in order)
     blogEditData: (id) => request(`/blogs/${id}/edit`),
-    updateBlog: (id, formData) => request(`/blogs/${id}`, { method: "PUT", body: formData }),
+    updateBlog: (id, formData, userId) =>
+        request(`/blogs/${id}`, { method: "PUT", body: formData, headers: openedBy(userId) }),
     scamWarnings: (placeId) => request(`/blogs/scam-warnings?${toQuery({ placeId })}`),
 
     // Map (UC-U14, UC-U15): { categories, places, center, signedIn }; search { categories, places, external }
@@ -348,9 +355,11 @@ export const apiClient = {
     questionOverview: () => request("/questions/overview"),
     questionCompose: () => request("/questions/compose"),
     // FormData: part "question" (JSON) + "images" (≤ 5) + "video" (≤ 1)
-    askQuestion: (formData) => request("/questions", { method: "POST", body: formData }),
+    askQuestion: (formData, userId) =>
+        request("/questions", { method: "POST", body: formData, headers: openedBy(userId) }),
     questionEditData: (id) => request(`/questions/${id}/edit`),
-    updateQuestion: (id, formData) => request(`/questions/${id}`, { method: "PUT", body: formData }),
+    updateQuestion: (id, formData, userId) =>
+        request(`/questions/${id}`, { method: "PUT", body: formData, headers: openedBy(userId) }),
     question: (id) => request(`/questions/${id}`),
     likeQuestion: (id, on) => request(`/questions/${id}/like`, { method: on ? "POST" : "DELETE" }),
     saveQuestion: (id, on) => request(`/questions/${id}/save`, { method: on ? "POST" : "DELETE" }),
