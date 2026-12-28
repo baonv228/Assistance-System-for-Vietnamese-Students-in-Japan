@@ -1352,7 +1352,9 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   `components/pin-settings-card.js`, `GET|PUT /api/moderator/pin-settings`, `PinSettingsService`: all errors in `fields`,
   rows locked FOR UPDATE, each changed value logged SETTING_UPDATE) and listed on the Admin's settings page too
   (`AdminConfigService.SETTING_METADATA`, group "Ghim địa điểm (Moderator)"). No account-age rule (user decision: the
-  minimum points are enough). Test: `PinFlowTest`.
+  minimum points are enough). `PinService` runs READ COMMITTED: the keyword check may read the database before the
+  member's DAY row is locked, and with one snapshot two pins sent together both passed `pin_auto_per_day`. Test:
+  `PinFlowTest`, `PlaceLogK5Round2TesterFlowTest`.
   Others: saved as places source USER, status PENDING (+ a `PIN_CREATED` log row, actor = the member, role USER); only its author sees it; its first
   review can be edited but not deleted while PENDING. UI: "Cắm ghim" → pick mode → panel "pin" with a draggable pin (a
   map click moves it), "Có phải là một trong các nơi này?" (OSM/Senpai ơi places within 60 m → write a review there

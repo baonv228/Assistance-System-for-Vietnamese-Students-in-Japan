@@ -1,6 +1,7 @@
 package com.sep490.vsa.feature.place;
 
 import com.sep490.vsa.common.security.AppUserPrincipal;
+import com.sep490.vsa.feature.moderation.ContentFilter;
 import com.sep490.vsa.feature.moderation.ImageModerator;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.AfterEach;
@@ -69,6 +70,8 @@ class PlaceLogK5Round2TesterFlowTest {
     private MockMvc mvc;
     @Autowired
     private JdbcTemplate jdbc;
+    @Autowired
+    private ContentFilter contentFilter;
     @MockBean
     private ImageModerator moderator;
 
@@ -96,6 +99,9 @@ class PlaceLogK5Round2TesterFlowTest {
         int failed = 0;
         for (int round = 0; round < ROUNDS; round++) {
             long member = member();
+            // the keyword list is read from the database again inside each pin's transaction, before the member's row is
+            // locked: with one snapshot for the whole transaction both pins then passed the cap (fixed in PinService)
+            contentFilter.keywordsChanged();
             List<String> answers = together(member, round);
             List<String> saved = answers.stream().filter(a -> a.contains("\"placeId\"")).toList();
             failed += answers.size() - saved.size();

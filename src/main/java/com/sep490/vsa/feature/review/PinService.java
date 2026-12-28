@@ -18,6 +18,7 @@ import com.sep490.vsa.feature.review.ReviewRepository.NearPlace;
 import com.sep490.vsa.feature.user.PointService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
@@ -80,6 +81,10 @@ public class PinService {
         this.filter = filter;
         this.settings = settings;
         this.tx = new TransactionTemplate(transactionManager);
+        // READ COMMITTED: the keyword check may read the database before the member's DAY row is locked. With one snapshot
+        // for the whole transaction the day's automatic approvals were then counted as they stood before that lock, so two
+        // pins sent together both passed pin_auto_per_day
+        this.tx.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
         this.clock = clock;
     }
 
