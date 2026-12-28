@@ -4,19 +4,16 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.sep490.vsa.common.exception.ApiException;
 import com.sep490.vsa.common.security.AppUserPrincipal;
 import com.sep490.vsa.feature.quest.MemberGuard;
-import com.sep490.vsa.feature.work.WorkSettingsDtos.CalendarState;
 import com.sep490.vsa.feature.work.WorkSettingsDtos.Settings;
 import com.sep490.vsa.feature.work.WorkSettingsRepository.SettingsRow;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Instant;
 import java.util.Map;
 
 /**
- * "Cài đặt" of "Sổ làm thêm" (contract §8): reminders on the notification bell (BR-W23, D-24, on by default) and whether
- * a private calendar link exists (D-25). Reads lock nothing; a write locks the users row first, then the settings row
+ * "Cài đặt" of "Sổ làm thêm" (contract §8): reminders on the notification bell (BR-W23, D-24, on by default). Reads lock nothing; a write locks the users row first, then the settings row
  * (the order of WorkAlertJob too).
  */
 @Service
@@ -54,13 +51,6 @@ public class WorkSettingsService {
     }
 
     static Settings view(SettingsRow row) {
-        return new Settings(row.alertsEnabled(), new CalendarState(row.calendarEnabled(),
-                row.calendarEnabled() ? japan(row.calendarCreatedAt()) : null,
-                row.calendarEnabled() ? japan(row.calendarUsedAt()) : null));
-    }
-
-    /** "yyyy-MM-ddTHH:mm", Japan time; null for null. */
-    static String japan(Instant instant) {
-        return instant == null ? null : WorkTime.format(WorkTime.japan(instant));
+        return new Settings(row.alertsEnabled());
     }
 }

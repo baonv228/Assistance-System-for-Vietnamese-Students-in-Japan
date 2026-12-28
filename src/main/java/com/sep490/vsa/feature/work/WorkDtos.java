@@ -1,12 +1,14 @@
 package com.sep490.vsa.feature.work;
 
 import com.sep490.vsa.feature.work.income.IncomeNotice;
+import com.sep490.vsa.feature.work.payroll.Payroll;
 import com.sep490.vsa.feature.work.rules.Severity;
 import com.sep490.vsa.feature.work.rules.WindowSummary;
 import com.sep490.vsa.feature.work.rules.WorkWarning;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 /**
  * JSON of "Sổ làm thêm" (contract §7; the page codes against these names). Japan local times are strings
@@ -287,8 +289,18 @@ public final class WorkDtos {
     public record PayEstimate(long grossYen, long transportYen, int minutesWithoutWage, int shifts) {
     }
 
+    /**
+     * {@code deductions} (after-tax contract §6.4): what the member typed from the payslip's deduction lines, null when
+     * nothing was typed (and always null on a database without V45).
+     */
     public record PayRecord(long id, long workPlaceId, String placeName, int colorIndex, String month, long grossYen,
-                            Long transportYen, Long netYen, String note, PayEstimate estimate, long differenceYen) {
+                            Long transportYen, Long netYen, String note, PayEstimate estimate, long differenceYen,
+                            PayDeductions deductions) {
+    }
+
+    /** The deductions of a pay record (after-tax contract §4.3); a field is null when not typed. */
+    public record PayDeductions(Long incomeTaxYen, Long residentTaxYen, Long healthInsuranceYen, Long pensionYen,
+                                Long employmentInsuranceYen, Long otherYen, Long nontaxableOtherYen) {
     }
 
     public record PayRecordLimits(int grossMax, int noteMax) {
@@ -301,6 +313,73 @@ public final class WorkDtos {
     }
 
     public record PayRecordUpdated(PayRecord record, boolean changed) {
+    }
+
+    // ---------------------------------------------------------------- payslip after tax (after-tax contract §6)
+
+    /** {@code GET /payroll?year=} (§6.1); {@code Payroll.*} serialise as their record components. */
+    public record PayrollView(int year, LocalDate today, List<Payroll.Month> months,
+                              List<Payroll.SeparateItem> separatelyPaid, List<Payroll.Message> notes,
+                              List<Payroll.Dataset> datasets, boolean memberSettingsSaved, PayrollLabels labels,
+                              String disclaimer, String payrollDisclaimer) {
+    }
+
+    /** The words the page shows for the codes of {@link PayrollView} (§6.1). */
+    public record PayrollLabels(String netEstimate, Map<String, String> states, Map<String, String> statuses,
+                                Map<String, String> separateStates) {
+    }
+
+    /** A place offered or listed by the place payroll form. */
+    public record PlaceChoice(long id, String name) {
+    }
+
+    /** One item a place may withhold (§4.1); {@code mode} DEDUCTED / NOT_APPLICABLE / null. */
+    public record DeductionSetting(String mode, Long monthlyYen) {
+    }
+
+    /** The §4.1 object with every key; a key is null when not declared, items are always objects (§11.30). */
+    public record PlacePayrollSettings(Long paySourcePlaceId, String payPeriod, Integer payMonthOffset,
+                                       String withholdingColumn, Integer dependents, Boolean workingStudent,
+                                       DeductionSetting residentTax, DeductionSetting healthInsurance,
+                                       DeductionSetting pensionInsurance, DeductionSetting employmentInsurance,
+                                       DeductionSetting otherDeduction) {
+    }
+
+    /**
+     * {@code GET /places/{id}/payroll} (§6.2). {@code activeKouSources}: the {@code otherKouSources} still in use, empty
+     * for an archived place; while it names a place the form folds the 扶養控除等申告書 question (§8.2, 22/12/2026).
+     */
+    public record PlacePayrollView(long placeId, String placeName, boolean archived, PlacePayrollSettings settings,
+                                   List<PlaceChoice> sharedBy, List<PlaceChoice> sourceOptions,
+                                   List<PlaceChoice> otherKouSources, List<PlaceChoice> activeKouSources) {
+    }
+
+    /** {@code PUT /places/{id}/payroll}: the GET shape + {@code changed}. */
+    public record PlacePayrollUpdated(long placeId, String placeName, boolean archived, PlacePayrollSettings settings,
+                                      List<PlaceChoice> sharedBy, List<PlaceChoice> sourceOptions,
+                                      List<PlaceChoice> otherKouSources, List<PlaceChoice> activeKouSources,
+                                      boolean changed) {
+    }
+
+    /** The member's resident tax (§4.2); {@code separateYen} only with SEPARATE. */
+    public record ResidentTaxSetting(String status, Long separateYen) {
+    }
+
+    /** 国民健康保険 / 国民年金 (§4.2); {@code monthlyYen} only with PAID_SEPARATELY. */
+    public record SeparateSetting(String status, Long monthlyYen) {
+    }
+
+    /** The §4.2 object with every key (§11.30). */
+    public record TaxSettings(String residency, ResidentTaxSetting residentTax,
+                              SeparateSetting nationalHealthInsurance, SeparateSetting nationalPension) {
+    }
+
+    /** {@code GET /tax-settings} (§6.3): {@code saved} = the member has saved them once (§11.32). */
+    public record TaxSettingsView(TaxSettings settings, boolean saved) {
+    }
+
+    /** {@code PUT /tax-settings}. */
+    public record TaxSettingsUpdated(TaxSettings settings, boolean saved, boolean changed) {
     }
 
     // ---------------------------------------------------------------- Home summary (contract §6.6)

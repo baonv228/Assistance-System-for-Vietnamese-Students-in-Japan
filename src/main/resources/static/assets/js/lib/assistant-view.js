@@ -16,9 +16,11 @@ export const PHOTOS_MAX = 3;
 export const QA_TITLE_MAX = 150;
 
 // LETTER: the reading of a letter the member sent earlier in the conversation, cited by a question about it (no link:
-// the photos are not kept, the reading is the card above in the conversation)
-export const SOURCE_TYPES = { GUIDE: "Cẩm nang", FAQ: "Câu hỏi thường gặp", MANUAL: "Tài liệu", LETTER: "Giấy tờ bạn gửi" };
-const SOURCE_ICONS = { GUIDE: "menu_book", FAQ: "quiz", MANUAL: "description", LETTER: "mail" };
+// the photos are not kept, the reading is the card above in the conversation). CONTACT: a number of the "Khẩn cấp"
+// list (links to /emergency, "Nguồn gốc" is the official page the number was read on)
+export const SOURCE_TYPES = { GUIDE: "Cẩm nang", FAQ: "Câu hỏi thường gặp", MANUAL: "Tài liệu", LETTER: "Giấy tờ bạn gửi",
+    CONTACT: "Danh bạ Khẩn cấp" };
+const SOURCE_ICONS = { GUIDE: "menu_book", FAQ: "quiz", MANUAL: "description", LETTER: "mail", CONTACT: "contact_phone" };
 
 /** Shown under every answer written from the documents. */
 export const DISCLAIMER = "Thông tin để tham khảo, thủ tục có thể khác tùy địa phương. Hãy kiểm tra lại với cơ quan liên quan.";

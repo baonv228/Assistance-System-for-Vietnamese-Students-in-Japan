@@ -125,19 +125,6 @@ export function japanNow(ms = Date.now()) {
 /** Japan date now, "yyyy-MM-dd". */
 export const japanToday = (ms = Date.now()) => japanNow(ms).slice(0, 10);
 
-/**
- * "dd/MM/yyyy" of a time stamp of the API: an instant with its zone ("…Z", "+07:00") read in Japan time, a local
- * "yyyy-MM-ddTHH:mm…" or a date by its own date; "" when it does not read.
- */
-export function stampDate(value) {
-    const text = String(value ?? "");
-    if (/(Z|[+-]\d{2}:?\d{2})$/i.test(text) && text.includes("T")) {
-        const ms = Date.parse(text);
-        return Number.isFinite(ms) ? formatFullDate(japanToday(ms)) : "";
-    }
-    return parseIsoDate(text.slice(0, 10)) ? formatFullDate(text.slice(0, 10)) : "";
-}
-
 const TIME = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const timeMinutes = (hhmm) => {
     const m = TIME.exec(String(hhmm ?? ""));
@@ -505,9 +492,8 @@ export function previewItemOf(shiftId, items = []) {
 }
 
 /**
- * A warning in words. `items` = the preview items (copy week, templates), so a warning about one of them (shiftId −k)
- * names it: `shiftRef` "Ca chép sang: T7 19/12 · 10:00–12:00 · Lawson Nippori" (`itemLabel` for templates: "Ca từ ca
- * mẫu").
+ * A warning in words. `items` = the items of the "Chép tuần trước" preview, so a warning about one of them (shiftId −k) names
+ * it: `shiftRef` "Ca chép sang: T7 19/12 · 10:00–12:00 · Lawson Nippori".
  */
 export function warningModel(w, { items = null, itemLabel = "Ca chép sang" } = {}) {
     const numbers = [];
@@ -785,20 +771,11 @@ export const COPY_REASONS = {
     LIMIT: "Vượt giới hạn nhập (6 ca một ngày, hoặc ngoài khoảng ngày ghi được)"
 };
 
-/** Why an item of "Áp dụng ca mẫu" cannot be made (status other than OK). */
-export const TEMPLATE_REASONS = {
-    EXISTS: "Đã có ca này",
-    OVERLAP: "Trùng giờ với một ca khác",
-    PLACE_INACTIVE: "Nơi làm đã lưu trữ hoặc chưa làm / đã nghỉ vào ngày này",
-    LIMIT: "Vượt giới hạn nhập (6 ca một ngày, hoặc ngoài khoảng ngày ghi được)"
-};
-
 /**
- * Items of a preview (copy week, templates) for the list of checkboxes, in the server's order: the OK ones can be
- * chosen, the others say why not; a warning about an item (shiftId −k = items[k − 1], contract) is listed under it.
- * `idOf` = the value its checkbox sends (copy week: sourceShiftId; templates: key).
+ * Items of the "Chép tuần trước" preview for the list of checkboxes, in the server's order: the OK ones can be chosen,
+ * the others say why not; a warning about an item (shiftId −k = items[k − 1], contract) is listed under it.
  */
-export function previewItems(preview, { idOf = (item) => item.sourceShiftId, reasons = COPY_REASONS, fallback = "Không chép được" } = {}) {
+export function copyItems(preview) {
     const all = preview?.items ?? [];
     const warnings = preview?.warnings ?? [];
     return all.map((item) => {
@@ -806,15 +783,13 @@ export function previewItems(preview, { idOf = (item) => item.sourceShiftId, rea
         const time = shiftTime(times);
         const date = times.start.slice(0, 10);
         const own = warnings.filter((w) => previewItemOf(w.shiftId, all) === item);
-        let reason = item.status === "OK" ? "" : (reasons[item.status] ?? fallback);
-        if (item.status === "OVERLAP" && item.conflictKey && !item.conflictShiftId) reason = "Trùng giờ với một ca khác trong danh sách này";
+        const reason = item.status === "OK" ? "" : (COPY_REASONS[item.status] ?? "Không chép được");
         return {
             warnings: own.map((w) => ({ level: levelOf(w.severity, w.code), message: w.message ?? "" })),
-            id: idOf(item),
+            id: item.sourceShiftId,
             ok: item.status === "OK",
             reason,
             placeName: item.placeName ?? "",
-            name: item.templateName ?? "",
             color: placeColor(item.colorIndex),
             date,
             day: `${weekdayShort(date)} ${formatDate(date)}`,
@@ -824,13 +799,6 @@ export function previewItems(preview, { idOf = (item) => item.sourceShiftId, rea
         };
     });
 }
-
-/** Items of the "Chép tuần trước" preview: copyable ones checked. */
-export const copyItems = (preview) => previewItems(preview);
-
-/** Items of the "Áp dụng ca mẫu" preview (checkbox value = the item's key). */
-export const templateItems = (preview) =>
-    previewItems(preview, { idOf: (item) => item.key, reasons: TEMPLATE_REASONS, fallback: "Không tạo được" });
 
 // ---------------------------------------------------------------- statistics
 
@@ -911,134 +879,6 @@ export function vacationLine(v) {
     const range = v?.startDate === v?.endDate ? formatFullDate(v?.startDate)
         : `${formatFullDate(v?.startDate)}${DASH}${formatFullDate(v?.endDate)}`;
     return `${range} · ${days} ngày`;
-}
-
-// ---------------------------------------------------------------- "Ca mẫu định kỳ" (templates)
-
-/** ISO weekdays of a template: 1 = Monday … 7 = Sunday, with their short names. */
-export const WEEKDAY_OPTIONS = WEEKDAYS_SHORT.map((label, i) => ({ value: i + 1, label, long: WEEKDAYS_LONG[i] }));
-
-/** The weekdays as a sorted list of distinct numbers 1–7 (anything else dropped). */
-export function normalizeWeekdays(days = []) {
-    return [...new Set((Array.isArray(days) ? days : []).map(Number).filter((d) => Number.isInteger(d) && d >= 1 && d <= 7))]
-        .sort((a, b) => a - b);
-}
-
-/** [1, 3, 5] → "T2, T4, T6"; [1…5] → "T2–T6"; all seven → "Mỗi ngày"; runs of three or more joined with a dash. */
-export function weekdaysText(days = []) {
-    const list = normalizeWeekdays(days);
-    if (list.length === 7) return "Mỗi ngày";
-    const runs = [];
-    for (const d of list) {
-        const last = runs[runs.length - 1];
-        if (last && d === last[1] + 1) last[1] = d;
-        else runs.push([d, d]);
-    }
-    return runs.flatMap(([a, b]) => {
-        const name = (d) => WEEKDAYS_SHORT[d - 1];
-        if (b - a >= 2) return [`${name(a)}–${name(b)}`];
-        return a === b ? [name(a)] : [name(a), name(b)];
-    }).join(", ");
-}
-
-/** Start and end of a template's times on a sample date (2001-01-01, a Monday), for the night-window check. */
-export function templateSampleSpan(startTime, endTime) {
-    const body = shiftPayload({ placeId: 1, date: "2001-01-01", startTime, endTime });
-    return { start: body.start, end: body.end };
-}
-
-/** A template (GET /templates) as the list draws it. */
-export function templateView(t) {
-    const start = String(t?.start ?? "");
-    const end = String(t?.end ?? "");
-    return {
-        id: t?.id,
-        title: t?.name || t?.placeName || "",
-        name: t?.name ?? "",
-        placeName: t?.placeName ?? "",
-        color: placeColor(t?.colorIndex),
-        weekdays: weekdaysText(t?.weekdays),
-        time: `${start}${DASH}${end}`,
-        nextDay: t?.crossesMidnight ?? endsNextDay(start, end),
-        minutes: formatMinutes(t?.minutes),
-        breakText: Number(t?.breakMinutes) > 0 ? `nghỉ ${formatMinutes(t.breakMinutes)}` : "",
-        active: t?.active !== false,
-        placeArchived: Boolean(t?.placeArchived)
-    };
-}
-
-/**
- * Problems of a template form, checked before sending (the server checks everything again): values { placeId, name,
- * weekdays, startTime, endTime, breakMinutes }. → [[field, message]].
- */
-export function templateProblems(values, { nameMax = 60 } = {}) {
-    const problems = [];
-    if (!(Number(values?.placeId) > 0)) problems.push(["workPlaceId", "Hãy chọn nơi làm."]);
-    if (String(values?.name ?? "").trim().length > nameMax) problems.push(["name", `Tên ca mẫu tối đa ${nameMax} ký tự.`]);
-    if (!normalizeWeekdays(values?.weekdays).length) problems.push(["weekdays", "Hãy chọn ít nhất một thứ."]);
-    const span = spanMinutes(values?.startTime, values?.endTime);
-    if (!TIME.test(String(values?.startTime ?? ""))) problems.push(["start", "Giờ không hợp lệ."]);
-    if (!TIME.test(String(values?.endTime ?? ""))) problems.push(["end", "Giờ không hợp lệ."]);
-    const pause = parseBreak(values?.breakMinutes);
-    if (Number.isNaN(pause)) problems.push(["breakMinutes", "Số phút nghỉ phải là số nguyên từ 0."]);
-    else if (Number.isFinite(span) && pause >= span) problems.push(["breakMinutes", "Thời gian nghỉ phải ngắn hơn ca."]);
-    return problems;
-}
-
-/** The API body of a template form: { workPlaceId, name, weekdays, start, end, breakMinutes, nightBreakMinutes, active }. */
-export function templateBody(values) {
-    const name = String(values?.name ?? "").trim();
-    const night = parseOptionalMinutes(values?.nightBreakMinutes);
-    return {
-        workPlaceId: Number(values?.placeId) || null,
-        name: name || null,
-        weekdays: normalizeWeekdays(values?.weekdays),
-        start: values?.startTime ?? null,
-        end: values?.endTime ?? null,
-        breakMinutes: Number.isFinite(parseBreak(values?.breakMinutes)) ? parseBreak(values.breakMinutes) : null,
-        nightBreakMinutes: Number.isNaN(night) ? null : night,
-        active: values?.active !== false
-    };
-}
-
-/** The most dates one "Áp dụng ca mẫu" covers. */
-export const APPLY_MAX_DAYS = 62;
-
-/** The dates "Áp dụng ca mẫu" offers first: next week, Monday to Sunday. */
-export function applyDefaultRange(today) {
-    const from = addDays(mondayOf(today), 7);
-    return { from, to: addDays(from, 6) };
-}
-
-export const applyRangeProblem = (from, to) => rangeProblem(from, to, APPLY_MAX_DAYS);
-
-// ---------------------------------------------------------------- calendar (.ics) and settings
-
-export const CALENDAR_MAX_DAYS = 400;
-
-/** The range the .ics download offers first: 30 days back to 90 days ahead (the server's default). */
-export const calendarDefaultRange = (today) => ({ from: addDays(today, -30), to: addDays(today, 90) });
-
-export const calendarRangeProblem = (from, to) => rangeProblem(from, to, CALENDAR_MAX_DAYS);
-
-/** "/api/me/work/calendar.ics?from=…&to=…" (only the range goes into the address). */
-export function calendarHref({ from, to }) {
-    return `/api/me/work/calendar.ics?${new URLSearchParams({ from: String(from), to: String(to) })}`;
-}
-
-/** The subscription address for calendar apps: the server's webcalUrl, else the https address as webcal://; or null. */
-export function webcalUrlOf(feed) {
-    const given = String(feed?.webcalUrl ?? "").trim();
-    if (/^webcals?:\/\/[^\s"'<>]+$/i.test(given)) return given;
-    const url = safeUrl(feed?.url);
-    return url ? url.replace(/^https?:\/\//i, "webcal://") : null;
-}
-
-/** Google Calendar's "add by URL" page for a webcal address (Google reads the feed itself); null without one. */
-export function googleCalendarUrl(webcalUrl) {
-    const given = String(webcalUrl ?? "").trim();
-    if (!/^webcals?:\/\/[^\s"'<>]+$/i.test(given)) return null;
-    return `https://calendar.google.com/calendar/r?cid=${encodeURIComponent(given)}`;
 }
 
 // ---------------------------------------------------------------- member Home card "Giờ làm tuần này"

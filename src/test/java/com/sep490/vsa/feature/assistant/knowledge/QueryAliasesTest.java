@@ -26,6 +26,21 @@ class QueryAliasesTest {
     }
 
     @Test
+    void anExpiringVisaOrResidenceCardIsReadAsItsRenewal() {
+        assertThat(QueryAliases.rewrite("visa em sắp hết hạn rồi, giờ làm gì?", word -> true))
+                .isEqualTo("gia hạn thời gian lưu trú rồi, giờ làm gì?");
+        assertThat(QueryAliases.rewrite("the cu tru sap het han thi sao", word -> true))
+                .isEqualTo("gia hạn thời gian lưu trú thi sao");
+        assertThat(QueryAliases.rewrite("Sắp đến hạn visa thì làm gì?", word -> true))
+                .isEqualTo("Sắp gia hạn thời gian lưu trú thì làm gì?");
+        // Already about the renewal, or about another paper: as typed
+        for (String same : new String[]{"Visa sắp hết hạn, gia hạn thế nào?", "Thẻ ngân hàng sắp hết hạn",
+                "Hộ chiếu hết hạn thì sao?"}) {
+            assertThat(QueryAliases.rewrite(same, word -> true)).isEqualTo(same);
+        }
+    }
+
+    @Test
     void someWordsGetTheirSubjectInFrontOfThem() {
         assertThat(QueryAliases.rewrite("gomi", word -> true)).isEqualTo("rác gomi");
         assertThat(QueryAliases.rewrite("ngày đổ gomi", word -> false)).isEqualTo("ngày đổ rác gomi");

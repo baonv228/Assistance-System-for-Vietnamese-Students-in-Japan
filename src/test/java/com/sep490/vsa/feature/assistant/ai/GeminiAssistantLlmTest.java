@@ -54,6 +54,8 @@ class GeminiAssistantLlmTest {
     /** Answers in order; the last one repeats. */
     private final Deque<Reply> replies = new ConcurrentLinkedDeque<>();
     private volatile long replyDelayMs;
+    /** A model answering only after 1.5 s; null for none. */
+    private volatile String slowModel;
     private HttpServer server;
     private ExecutorService threads;
     private String base;
@@ -85,6 +87,13 @@ class GeminiAssistantLlmTest {
         received.add(new Received(exchange.getRequestMethod(), exchange.getRequestURI().getPath(),
                 exchange.getRequestURI().getRawQuery(), exchange.getRequestHeaders().getFirst("x-goog-api-key"),
                 exchange.getRequestHeaders().getFirst("Content-Type"), body));
+        if (slowModel != null && exchange.getRequestURI().getPath().contains(slowModel + ":")) {
+            try {
+                Thread.sleep(1_500);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
         if (replyDelayMs > 0) {
             try {
                 Thread.sleep(replyDelayMs);
@@ -506,6 +515,66 @@ class GeminiAssistantLlmTest {
         GeminiAssistantLlm llm = llm(60, Duration.ofSeconds(2), Duration.ofMinutes(2), Duration.ofMillis(300));
         assertThat(kindOf(() -> llm.generate(request("GEMINI_ASSISTANT_CHAT")))).isEqualTo(LlmException.Kind.BUSY);
         assertThat(counted).hasSize(1);
+    }
+
+    private LlmRequest within(Duration limit) {
+        LlmRequest request = request("GEMINI_ASSISTANT_CHAT");
+        return new LlmRequest(request.usageService(), request.systemInstruction(), request.turns(),
+                request.responseSchema(), request.temperature(), request.maxOutputTokens(), limit);
+    }
+
+    private long models(String model) {
+        return received.stream().filter(r -> r.path().contains(model + ":")).count();
+    }
+
+    @Test
+    void withATimeLimitAModelThatDoesNotAnswerHandsTheQuestionToTheNextOne() {
+        // Retest TC003: the first model hung and the member waited more than 30 s for "đang bận"
+        slowModel = MODEL;
+        reply(200, answer("{\"found\":true}", "STOP"));
+        GeminiAssistantLlm llm = withFallback(Duration.ofMinutes(2));
+        long started = System.nanoTime();
+        assertThat(llm.generate(within(Duration.ofMillis(1_200))).text()).isEqualTo("{\"found\":true}");
+        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofMillis(1_400));
+        assertThat(counted).hasSize(2);
+        assertThat(models(FALLBACK)).isEqualTo(1);
+        // The slow model rests: the next question goes straight to the other one
+        llm.generate(within(Duration.ofMillis(1_200)));
+        assertThat(models(MODEL)).isEqualTo(1);
+        assertThat(models(FALLBACK)).isEqualTo(2);
+    }
+
+    @Test
+    void withATimeLimitTheMemberNeverWaitsMuchLongerThanIt() {
+        replyDelayMs = 3_000;
+        reply(200, answer("{\"found\":true}", "STOP"));
+        GeminiAssistantLlm llm = withFallback(Duration.ofMinutes(2));
+        long started = System.nanoTime();
+        LlmException failed = failureOf(() -> llm.generate(within(Duration.ofMillis(800))));
+        assertThat(failed.kind()).isEqualTo(LlmException.Kind.BUSY);
+        assertThat(LlmRequestException.wasSent(failed)).isTrue();
+        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofMillis(1_600));
+    }
+
+    @Test
+    void waitingForASlotCountsTowardTheTimeLimit() {
+        reply(200, answer("{\"found\":true}", "STOP"));
+        GeminiAssistantLlm llm = llm(1, Duration.ofSeconds(90), Duration.ofMinutes(2), Duration.ofSeconds(5));
+        llm.generate(within(Duration.ofSeconds(4)));
+        LlmException failed = failureOf(() -> llm.generate(within(Duration.ofSeconds(4))));
+        assertThat(failed.kind()).isEqualTo(LlmException.Kind.BUSY);
+        assertThat(LlmRequestException.wasSent(failed)).isFalse();
+        assertThat(received).hasSize(1);
+    }
+
+    @Test
+    void withoutATimeLimitATimeoutIsNotHandedOn() {
+        slowModel = MODEL;
+        reply(200, answer("{\"found\":true}", "STOP"));
+        GeminiAssistantLlm llm = new GeminiAssistantLlm(KEY, MODEL, List.of(FALLBACK), base + "/", 60, json,
+                counted::add, Duration.ofSeconds(2), Duration.ofMinutes(2), Duration.ofMillis(300), RETRY);
+        assertThat(kindOf(() -> llm.generate(request("GEMINI_ASSISTANT_CHAT")))).isEqualTo(LlmException.Kind.BUSY);
+        assertThat(models(FALLBACK)).isZero();
     }
 
     @Test

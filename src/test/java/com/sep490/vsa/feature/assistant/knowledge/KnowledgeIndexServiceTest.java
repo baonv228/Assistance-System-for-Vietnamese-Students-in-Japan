@@ -4,9 +4,12 @@ import com.sep490.vsa.feature.assistant.ai.DevEmbeddingClient;
 import com.sep490.vsa.feature.assistant.ai.EmbeddingClient;
 import com.sep490.vsa.feature.assistant.ai.LlmException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.transaction.PlatformTransactionManager;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -47,7 +50,8 @@ import static org.mockito.Mockito.when;
  * The run of {@link KnowledgeIndexService} without a database (the repository is a mock; the flow against MySQL is
  * {@code KnowledgeIndexFlowTest}): a failed run keeps the index, runs go to the "kb-sync" thread and the scheduled call
  * only hands them over, one run at a time, offline vectors never stored, stored vectors of the model reused; the
- * read-only mode builds the same passages in memory and writes nothing.
+ * read-only mode builds the same passages in memory and writes nothing; the first run can be searched by words while its
+ * passages are being embedded, and the vectors a read-only server made survive a restart in {@link VectorFile}.
  */
 class KnowledgeIndexServiceTest {
 
@@ -68,11 +72,16 @@ class KnowledgeIndexServiceTest {
             row(2, "Rác cháy được đổ vào ngày quy định.", null, null));
 
     private KnowledgeIndexService writer(EmbeddingClient client, boolean syncOnStart) {
-        return new KnowledgeIndexService(repository, client, transactions, clock, syncOnStart, true);
+        return new KnowledgeIndexService(repository, client, transactions, clock, syncOnStart, true, null);
     }
 
     private KnowledgeIndexService readOnly(EmbeddingClient client) {
-        return new KnowledgeIndexService(repository, client, transactions, clock, false, false);
+        return readOnly(client, null);
+    }
+
+    private KnowledgeIndexService readOnly(EmbeddingClient client, Path vectorFile) {
+        return new KnowledgeIndexService(repository, client, transactions, clock, false, false,
+                vectorFile == null ? null : vectorFile.toString());
     }
 
     // ---------------------------------------------------------------- runs
@@ -125,6 +134,8 @@ class KnowledgeIndexServiceTest {
         }
         assertThat(service.status().lastError()).contains("database not reachable");
         assertThat(service.engine().size()).isZero();
+        // Nothing was read: a search that finds nothing must not say "not in the knowledge base"
+        assertThat(service.starting()).isTrue();
         service.stop();
     }
 
@@ -404,6 +415,206 @@ class KnowledgeIndexServiceTest {
         service.stop();
     }
 
+    // ---------------------------------------------------------------- the first run since the start
+
+    private static final KnowledgeSearchEngine.Settings M4 = KnowledgeSearchEngine.Settings.defaultsFor("m@4");
+    private static final String RENEW = "Nộp đơn gia hạn trước khi hết hạn 3 tháng.";
+
+    private static Chunker.Guide cardGuide(String... sections) {
+        return new Chunker.Guide(7, "Thẻ cư trú", null, null, null, null,
+                java.util.Arrays.stream(sections).map(s -> new Chunker.Section("Mục", s)).toList(), List.of());
+    }
+
+    /**
+     * 23/12/2026: 169 passages took two minutes to embed and nothing was found meanwhile ("Mất thẻ cư trú thì làm
+     * gì?" → chưa tìm thấy). The passages are searched by their words as soon as they are read.
+     */
+    @Test
+    void theFirstRunIsSearchedByWordsWhileItsPassagesAreEmbedded() throws Exception {
+        when(repository.publishedGuides()).thenReturn(List.of(cardGuide(LOST, RENEW)));
+        when(repository.activeChunks()).thenReturn(TWO);
+        when(repository.saveEmbedding(anyLong(), anyString(), any(), eq("m@4"))).thenReturn(true);
+        for (boolean write : new boolean[]{false, true}) {
+            Counting gemini = new Counting("m@4", true);
+            gemini.entered = new CountDownLatch(1);
+            gemini.release = new CountDownLatch(1);
+            KnowledgeIndexService service = write ? writer(gemini, false) : readOnly(gemini);
+            assertThat(service.starting()).isTrue();
+            ExecutorService pool = Executors.newSingleThreadExecutor();
+            try {
+                Future<KnowledgeIndex.SyncReport> run = pool.submit(service::syncNow);
+                assertThat(gemini.entered.await(5, TimeUnit.SECONDS)).isTrue();
+                assertThat(service.starting()).isFalse();
+                assertThat(service.status().chunks()).isEqualTo(2);
+                assertThat(service.status().embeddedChunks()).isZero();
+                assertThat(service.status().lastSyncAt()).isNull();
+                KnowledgeSearchEngine opened = service.engine();
+                KnowledgeSearchEngine.Outcome found = opened.search("Mất thẻ cư trú thì làm gì?", gemini, 5, M4);
+                assertThat(found.mode()).isEqualTo("KEYWORD");
+                assertThat(found.confident()).isTrue();
+                assertThat(found.hits().get(0).passage().content()).contains("báo cảnh sát");
+
+                gemini.release.countDown();
+                assertThat(run.get(5, TimeUnit.SECONDS).embedded()).isEqualTo(2);
+                assertThat(service.engine()).isNotSameAs(opened);
+                assertThat(service.engine().vectorCount()).isEqualTo(2);
+                assertThat(service.status().lastSyncAt()).isEqualTo(NOW);
+            } finally {
+                gemini.release.countDown();
+                pool.shutdownNow();
+                service.stop();
+            }
+        }
+    }
+
+    @Test
+    void anIndexInUseIsKeptWholeWhileALaterRunEmbeds() throws Exception {
+        when(repository.publishedGuides()).thenReturn(List.of(cardGuide(LOST)));
+        Counting gemini = new Counting("m@4", true);
+        KnowledgeIndexService service = readOnly(gemini);
+        service.syncNow();
+        KnowledgeSearchEngine before = service.engine();
+        when(repository.publishedGuides()).thenReturn(List.of(cardGuide(LOST, RENEW)));
+        gemini.entered = new CountDownLatch(1);
+        gemini.release = new CountDownLatch(1);
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<KnowledgeIndex.SyncReport> run = pool.submit(service::syncNow);
+            assertThat(gemini.entered.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(service.engine()).isSameAs(before);
+            gemini.release.countDown();
+            assertThat(run.get(5, TimeUnit.SECONDS).embedded()).isEqualTo(2);
+        } finally {
+            gemini.release.countDown();
+            pool.shutdownNow();
+            service.stop();
+        }
+    }
+
+    @Test
+    void aKnowledgeBaseWithoutPassagesIsEmptyNotStarting() {
+        KnowledgeIndexService service = readOnly(new Counting("m@4", true));
+        assertThat(service.starting()).isTrue();
+        assertThat(service.syncNow().error()).isNull();
+        assertThat(service.engine().size()).isZero();
+        assertThat(service.starting()).isFalse();
+        service.stop();
+    }
+
+    // ---------------------------------------------------------------- the file of vectors
+
+    @Test
+    void aRestartReadsTheVectorsItMadeAndEmbedsOnlyWhatChanged(@TempDir Path folder) {
+        Path file = folder.resolve("made").resolve("vectors.bin");
+        when(repository.publishedGuides()).thenReturn(List.of(cardGuide(LOST, RENEW)));
+        Counting first = new Counting("m@4", true);
+        KnowledgeIndexService before = readOnly(first, file);
+        before.syncNow();
+        assertThat(first.texts).hasSize(2);
+        assertThat(file).isRegularFile();
+        assertThat(folder.resolve("made")).isDirectoryNotContaining("glob:**.tmp");
+        before.stop();
+
+        // The same content: nothing asked of Google, the same vectors, not even the writer's are read
+        Counting second = new Counting("m@4", true);
+        KnowledgeIndexService restarted = readOnly(second, file);
+        assertThat(restarted.syncNow().embedded()).isEqualTo(2);
+        assertThat(second.texts).isEmpty();
+        assertThat(vectorsOf(restarted)).usingRecursiveComparison().isEqualTo(vectorsOf(before));
+        verify(repository, times(1)).vectorsOfModel("m@4");
+        restarted.stop();
+
+        // One text changed: only that one; the file then holds what is in use, not the old text's
+        when(repository.publishedGuides()).thenReturn(List.of(cardGuide(LOST, "Lệ phí cấp lại là 4.000 yên.")));
+        Counting third = new Counting("m@4", true);
+        KnowledgeIndexService changed = readOnly(third, file);
+        changed.syncNow();
+        assertThat(third.texts).containsExactly("Lệ phí cấp lại là 4.000 yên.");
+        assertThat(VectorFile.at(file.toString()).read("m@4", 4)).hasSize(2);
+        changed.stop();
+        verifyNothingWritten();
+    }
+
+    @Test
+    void theBatchesMadeBeforeTheQuotaRanOutAreKept(@TempDir Path folder) {
+        Path file = folder.resolve("vectors.bin");
+        when(repository.activeManuals()).thenReturn(IntStream.range(0, 120).mapToObj(i ->
+                new Chunker.Manual(1_000 + i, "Tài liệu " + i, null, "Nội dung riêng số " + i + ".")).toList());
+        Counting gemini = new Counting("m@4", true);
+        gemini.quota = 100;
+        KnowledgeIndexService service = readOnly(gemini, file);
+        KnowledgeIndex.SyncReport cut = service.syncNow();
+        assertThat(cut.error()).contains("Embedding (BUSY)");
+        assertThat(cut.embedded()).isEqualTo(100);
+        service.stop();
+
+        Counting tomorrow = new Counting("m@4", true);
+        KnowledgeIndexService restarted = readOnly(tomorrow, file);
+        assertThat(restarted.syncNow().embedded()).isEqualTo(120);
+        assertThat(tomorrow.texts).hasSize(20);
+        restarted.stop();
+    }
+
+    @Test
+    void aFileThatCannotBeUsedIsMadeAgainAndNeverFailsARun(@TempDir Path folder) throws Exception {
+        Path file = folder.resolve("vectors.bin");
+        when(repository.publishedGuides()).thenReturn(List.of(cardGuide(LOST, RENEW)));
+        KnowledgeIndexService made = readOnly(new Counting("m@4", true), file);
+        made.syncNow();
+        made.stop();
+        byte[] good = Files.readAllBytes(file);
+
+        // Cut short, something else, empty: embedded again and the file whole again
+        for (byte[] bad : List.of(java.util.Arrays.copyOf(good, good.length - 3), "not vectors".getBytes(), new byte[0])) {
+            Files.write(file, bad);
+            Counting gemini = new Counting("m@4", true);
+            KnowledgeIndexService service = readOnly(gemini, file);
+            KnowledgeIndex.SyncReport report = service.syncNow();
+            assertThat(report.error()).isNull();
+            assertThat(report.embedded()).isEqualTo(2);
+            assertThat(gemini.texts).hasSize(2);
+            assertThat(VectorFile.at(file.toString()).read("m@4", 4)).hasSize(2);
+            service.stop();
+        }
+
+        // Vectors of another model are not mixed in
+        Counting other = new Counting("other@4", true);
+        KnowledgeIndexService service = readOnly(other, file);
+        service.syncNow();
+        assertThat(other.texts).hasSize(2);
+        service.stop();
+        assertThat(VectorFile.at(file.toString()).read("m@4", 4)).isEmpty();
+
+        // A place that cannot be written (a folder of that name): in memory as before
+        KnowledgeIndexService nowhere = readOnly(new Counting("m@4", true), folder);
+        assertThat(nowhere.syncNow().error()).isNull();
+        assertThat(nowhere.engine().vectorCount()).isEqualTo(2);
+        nowhere.stop();
+    }
+
+    @Test
+    void onlyAReadOnlyServerWithAnAiModelKeepsAFile(@TempDir Path folder) {
+        Path file = folder.resolve("vectors.bin");
+        when(repository.publishedGuides()).thenReturn(List.of(cardGuide(LOST, RENEW)));
+        when(repository.activeChunks()).thenReturn(TWO);
+        KnowledgeIndexService offline = readOnly(new DevEmbeddingClient(16), file);
+        offline.syncNow();
+        offline.stop();
+        KnowledgeIndexService writing = new KnowledgeIndexService(repository, new Counting("m@4", true), transactions,
+                clock, false, true, file.toString());
+        writing.syncNow();
+        writing.stop();
+        assertThat(file).doesNotExist();
+        assertThat(VectorFile.at("  ").enabled()).isFalse();
+        assertThat(VectorFile.at(null).read("m@4", 4)).isEmpty();
+    }
+
+    private static Map<String, float[]> vectorsOf(KnowledgeIndexService service) {
+        return service.engine().passages().stream().collect(Collectors.toMap(Passage::content, Passage::vector));
+    }
+
+    // ---------------------------------------------------------------- the size of a run
+
     @Test
     void readOnlyEmbedsAtMostTwoHundredPassagesARun() {
         List<Chunker.Manual> manuals = IntStream.range(0, 250)
@@ -463,6 +674,11 @@ class KnowledgeIndexServiceTest {
         private final DevEmbeddingClient dev = new DevEmbeddingClient(8);
         final List<String> texts = new CopyOnWriteArrayList<>();
         volatile boolean busy;
+        /** Texts embedded before Google answers that the quota is used up. */
+        volatile int quota = Integer.MAX_VALUE;
+        /** Set together: the first call says it came in, then waits. */
+        volatile CountDownLatch entered;
+        volatile CountDownLatch release;
 
         Counting(String model, boolean ai) {
             this.model = model;
@@ -486,7 +702,15 @@ class KnowledgeIndexServiceTest {
 
         @Override
         public List<float[]> embedDocuments(List<EmbeddingInput> inputs) {
-            if (busy) {
+            if (entered != null) {
+                entered.countDown();
+                try {
+                    release.await(5, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            if (busy || texts.size() + inputs.size() > quota) {
                 throw new LlmException(LlmException.Kind.BUSY, "429 RESOURCE_EXHAUSTED");
             }
             List<float[]> out = new ArrayList<>();

@@ -6,6 +6,7 @@ import com.sep490.vsa.feature.assistant.ai.AssistantLlm.LlmRequest;
 import com.sep490.vsa.feature.assistant.ai.AssistantLlm.Turn;
 import com.sep490.vsa.feature.assistant.ai.LlmException;
 import com.sep490.vsa.feature.assistant.ai.LlmRequestException;
+import com.sep490.vsa.feature.assistant.knowledge.Retriever;
 import com.sep490.vsa.feature.assistant.knowledge.Retriever.RetrievalResult;
 import com.sep490.vsa.feature.assistant.knowledge.Retriever.RetrievedChunk;
 import com.sep490.vsa.feature.user.ProfileService;
@@ -18,6 +19,7 @@ import org.springframework.test.web.servlet.MvcResult;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -325,12 +327,13 @@ class AssistantFlowTest extends AssistantTestSupport {
         verify(retriever, never()).retrieve(
                 org.mockito.ArgumentMatchers.endsWith("\nDu học sinh được làm thêm bao nhiêu giờ?"), anyInt());
 
-        // A follow-up that is not sure alone nor joined: NOT_FOUND, the model not asked, both searches made
+        // A follow-up naming no subject of its own, not sure together with the question before it: NOT_FOUND, the model
+        // not asked, and never searched alone
         org.mockito.Mockito.clearInvocations(llm);
         JsonNode lost = askOk(member, conversation, "Còn phí thì sao?");
         assertThat(lost.at("/answer/answerType").asText()).isEqualTo("NOT_FOUND");
         verify(retriever).retrieve("Du học sinh được làm thêm bao nhiêu giờ?\nCòn phí thì sao?", 5);
-        verify(retriever).retrieve("phí thì sao?", 5);
+        verify(retriever, never()).retrieve("phí thì sao?", 5);
         verify(llm, never()).generate(any());
     }
 
@@ -360,7 +363,7 @@ class AssistantFlowTest extends AssistantTestSupport {
         assertThat(ids(json.readTree((String) answerRow(fee.at("/answer/id").asLong()).get("retrieval")), "chunkId"))
                 .containsExactly(502L, 501L);
         verify(retriever).retrieve("Mất thẻ cư trú thì làm gì?\nThế có mất phí không?", 5);
-        verify(retriever).retrieve("có mất phí không?", 5);
+        verify(retriever, never()).retrieve("có mất phí không?", 5);
 
         // "Còn gia hạn visa thì sao?" after the garbage question: joined, the garbage guide is sure; alone, three of
         // the passages are of the visa guide and none of the garbage one, so the visa guide answers
@@ -728,6 +731,36 @@ class AssistantFlowTest extends AssistantTestSupport {
         when(retriever.retrieve(anyString(), anyInt())).thenReturn(confident(CARD));
         when(llm.generate(any())).thenReturn(modelSays(chatJson(true, "Gọi ngay theo hướng dẫn [1].", true)));
         assertThat(askOk(member, null, "Bố mình đang không thở được").at("/answer/emergency").asBoolean()).isTrue();
+    }
+
+    /** 23/12/2026: questions of the two minutes after a restart heard "chưa tìm thấy" and were counted. */
+    @Test
+    void whileTheKnowledgeBaseLoadsTheMemberIsAskedToComeBackAndNothingIsCounted() throws Exception {
+        Member member = member();
+        when(llm.aiEnabled()).thenReturn(true);
+        when(retriever.retrieve(anyString(), anyInt()))
+                .thenReturn(new RetrievalResult(List.of(), false, Retriever.STARTING, 0));
+        JsonNode result = askOk(member, null, "Mất thẻ cư trú thì làm gì?");
+        assertThat(result.at("/answer/answerType").asText()).isEqualTo("BUSY");
+        assertThat(result.at("/answer/text").asText()).isEqualTo("Trợ lý đang khởi động nên chưa tra được tài liệu."
+                + " Bạn thử lại sau ít phút nhé, câu này không tính vào lượt hỏi hôm nay.");
+        assertThat(result.at("/limits/questionsLeft").asInt()).isEqualTo(30);
+        assertThat(questionsUsed(member.id())).isZero();
+        verify(llm, never()).generate(any());
+
+        // Someone in danger still reads the numbers
+        JsonNode danger = askOk(member, null, "Bạn mình bị ngất xỉu ở ga, làm sao?");
+        assertThat(danger.at("/answer/answerType").asText()).isEqualTo("BUSY");
+        assertThat(danger.at("/answer/emergency").asBoolean()).isTrue();
+        assertThat(danger.at("/answer/text").asText()).contains("110").contains("119");
+        assertThat(questionsUsed(member.id())).isZero();
+
+        // Loaded and still nothing: a real "not found", counted
+        when(retriever.retrieve(anyString(), anyInt()))
+                .thenReturn(new RetrievalResult(List.of(), false, "EMPTY", 0));
+        assertThat(askOk(member, null, "Mất thẻ cư trú thì làm gì?").at("/answer/answerType").asText())
+                .isEqualTo("NOT_FOUND");
+        assertThat(questionsUsed(member.id())).isEqualTo(1);
     }
 
     @Test

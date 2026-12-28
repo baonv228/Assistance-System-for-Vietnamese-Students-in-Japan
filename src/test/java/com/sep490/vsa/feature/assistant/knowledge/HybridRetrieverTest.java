@@ -153,6 +153,10 @@ class HybridRetrieverTest {
         RetrievalResult empty = retriever.retrieve("thẻ cư trú", 5);
         assertThat(empty.mode()).isEqualTo("EMPTY");
         assertThat(empty.chunks()).isEmpty();
+        // Not filled since the start: nothing found says nothing yet
+        when(index.starting()).thenReturn(true);
+        assertThat(retriever.retrieve("thẻ cư trú", 5).mode()).isEqualTo(Retriever.STARTING);
+        when(index.starting()).thenReturn(false);
         when(index.engine()).thenReturn(engine());
         assertThat(retriever.retrieve("zzzz qqqq", 5).chunks()).isEmpty();
         verifyNoInteractions(repository);
