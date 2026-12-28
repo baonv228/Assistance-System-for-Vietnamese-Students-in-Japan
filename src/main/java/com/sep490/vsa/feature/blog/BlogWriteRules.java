@@ -1,5 +1,6 @@
 package com.sep490.vsa.feature.blog;
 
+import com.sep490.vsa.common.text.VietnameseText;
 import com.sep490.vsa.feature.blog.BlogWriteDtos.CreateRequest;
 import com.sep490.vsa.feature.media.MediaService;
 import com.sep490.vsa.feature.place.PlaceService;
@@ -30,6 +31,18 @@ final class BlogWriteRules {
     /** Whether a question needs a detailed description is "cần chốt"; optional for now. */
     static final boolean QUESTION_CONTENT_REQUIRED = false;
 
+    /**
+     * Posts and questions one member may write in a Japan day, whatever the age of the account (each earns points).
+     * A higher {@code posts_per_day} of the Admin (new accounts) counts instead. Cần chốt.
+     */
+    static final int POSTS_PER_DAY = 5;
+    /** The member's own posts and questions of so many days are compared with a new one. Cần chốt. */
+    static final int REPEATED_DAYS = 30;
+    /** A content of so many letters and digits is a repeat under any title; a shorter one with the same title. Cần chốt. */
+    static final int REPEATED_MIN_CHARS = 30;
+    /** The newest posts compared (bounds the work; the daily limit keeps a member well below it). */
+    static final int REPEATED_SCAN = 300;
+
     static final String MSG37 = "Hãy nhập tiêu đề và nội dung cho bài viết.";
 
     private BlogWriteRules() {
@@ -50,8 +63,11 @@ final class BlogWriteRules {
         if (request == null) {
             return new Draft(type, "", "", List.of(), List.of(), List.of());
         }
-        String title = request.title() == null ? "" : request.title().replaceAll("\\s+", " ").strip();
-        String content = request.content() == null ? "" : request.content().replace("\r\n", "\n").strip();
+        // A text of invisible characters only would be published as a blank card: it counts as not filled in
+        String title = VietnameseText.hasVisibleText(request.title())
+                ? request.title().replaceAll("\\s+", " ").strip() : "";
+        String content = VietnameseText.hasVisibleText(request.content())
+                ? request.content().replace("\r\n", "\n").strip() : "";
         return new Draft(type, title, content, distinct(request.topicIds()), distinct(request.placeIds()),
                 distinctText(request.externalPlaceIds()));
     }
@@ -105,6 +121,26 @@ final class BlogWriteRules {
             return MSG37;
         }
         return errors.values().stream().findFirst().orElse("Dữ liệu không hợp lệ");
+    }
+
+    /** A title and content as compared with earlier posts: letters and digits only, without case or accents. */
+    record Text(String title, String content) {
+
+        static Text of(String title, String content) {
+            return new Text(key(title), key(content));
+        }
+
+        /** The same content under the same title, or under any title once it is long enough. */
+        boolean repeats(Text earlier) {
+            return content.equals(earlier.content)
+                    && (content.length() >= REPEATED_MIN_CHARS || title.equals(earlier.title));
+        }
+
+        /** Emojis and signs alone have no letters to compare: they are compared as they are. */
+        private static String key(String text) {
+            String squashed = VietnameseText.squash(text);
+            return squashed.isEmpty() && text != null ? text.strip() : squashed;
+        }
     }
 
     private static List<Long> distinct(List<Long> ids) {

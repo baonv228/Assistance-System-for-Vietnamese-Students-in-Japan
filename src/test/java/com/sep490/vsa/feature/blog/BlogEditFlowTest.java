@@ -219,9 +219,9 @@ class BlogEditFlowTest {
         update(veteran, body("POST", "Link", "Xem https://www.city.arakawa.tokyo.jp nhé", List.of(experience), List.of()))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("Chỉ tài khoản đã có tag định danh mới được chèn link."));
-        update(veteran, body("POST", "Tuyển gấp", "Việc nhẹ, lương-cao cho du học sinh", List.of(experience), List.of()))
+        update(veteran, body("POST", "Tuyển gấp", "Gái gọi, giá-rẻ cho du học sinh", List.of(experience), List.of()))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value(containsString("“việc nhẹ lương cao”")));
+                .andExpect(jsonPath("$.message").value(containsString("“gái gọi giá rẻ”")));
 
         Map<String, Object> row = jdbc.queryForMap("SELECT title, content, is_edited FROM blogs WHERE id = ?", id);
         assertThat(row).containsEntry("title", "Bài sạch").containsEntry("content", "nội dung")

@@ -203,6 +203,64 @@ class FaqFlowTest {
         assertThat(jdbc.queryForObject("SELECT content FROM comments WHERE id=?",String.class,source[1])).isEqualTo("Best answer");
     }
 
+    @Test void theActivityLogSaysWhoWroteEditedHidAndSkippedAnEntry() throws Exception {
+        var mod=session("MODERATOR");var member=session("USER");long me=principal(mod).id();String question="Nhật ký "+word()+"?";
+        var first=new Write(question,"Câu trả lời bí mật","LIVING",true,List.of(),null,null);
+        var created=mvc.perform(csrf(post("/api/moderator/faqs"),mod).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(first)))
+                .andExpect(status().isCreated()).andReturn().getResponse();
+        long id=json.readTree(created.getContentAsByteArray()).get("data").get("id").asLong();
+        assertThat(logs(me)).singleElement().satisfies(row->{
+            assertThat(row).containsEntry("action","FAQ_CREATED").containsEntry("actor_role","MODERATOR").containsEntry("target_type","FAQ")
+                    .containsEntry("target_id",id).containsEntry("description","Thêm FAQ “"+question+"”");
+            assertThat(json.readTree((String)row.get("new_value")).get("status").asText()).isEqualTo("PUBLISHED");
+        });
+        // The same form again and a refused one leave no row
+        edit(id,first,mod).andExpect(status().isOk());
+        edit(id,new Write(question,"Câu trả lời bí mật","NO_SUCH",true,List.of(),null,null),mod).andExpect(status().isBadRequest());
+        assertThat(logs(me)).hasSize(1);
+        String edited=question+" (mới)";
+        edit(id,new Write(edited,"Câu trả lời khác","LIVING",true,List.of(new Resource("EXTERNAL",null,"https://example.org/a","Trang chính thức")),null,null),mod)
+                .andExpect(status().isOk());
+        assertThat(logs(me)).hasSize(2).last().satisfies(row->{
+            assertThat(row).containsEntry("action","FAQ_UPDATED").containsEntry("target_id",id)
+                    .containsEntry("description","Sửa FAQ “"+edited+"”: câu hỏi, câu trả lời, liên kết");
+            assertThat(json.readTree((String)row.get("old_value")).get("question").asText()).isEqualTo(question);
+            assertThat(json.readTree((String)row.get("new_value")).get("links").asInt()).isEqualTo(1);
+        });
+        // Hidden and shown again; pressing the same button twice is one change
+        for(boolean published:new boolean[]{false,false,true,true})
+            mvc.perform(csrf(put("/api/moderator/faqs/"+id+"/visibility"),mod).contentType(MediaType.APPLICATION_JSON).content("{\"published\":"+published+"}"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.published").value(published));
+        mvc.perform(csrf(put("/api/moderator/faqs/"+Long.MAX_VALUE+"/visibility"),mod).contentType(MediaType.APPLICATION_JSON).content("{\"published\":true}"))
+                .andExpect(status().isNotFound());
+        assertThat(logs(me)).hasSize(4).extracting(row->row.get("action")).containsExactly("FAQ_CREATED","FAQ_UPDATED","FAQ_HIDDEN","FAQ_SHOWN");
+        assertThat(logs(me).get(2)).containsEntry("description","Ẩn FAQ “"+edited+"”");
+        assertThat(logs(me).get(3)).containsEntry("description","Hiện FAQ “"+edited+"”");
+
+        // A community answer used in the entry, and a suggestion skipped (twice: one row)
+        long[] used=source(principal(member).id(),"Dùng "+word()),skipped=source(principal(member).id(),"Bỏ qua "+word());
+        edit(id,new Write(edited,"Câu trả lời khác","LIVING",true,List.of(new Resource("EXTERNAL",null,"https://example.org/a","Trang chính thức")),used[0],used[1]),mod)
+                .andExpect(status().isOk());
+        assertThat(logs(me)).hasSize(5).last().satisfies(row->assertThat((String)row.get("description")).endsWith("thêm câu trả lời từ cộng đồng"));
+        for(int i=0;i<2;i++)
+            mvc.perform(csrf(post("/api/moderator/faqs/suggestions/skip"),mod).contentType(MediaType.APPLICATION_JSON)
+                    .content(json.writeValueAsBytes(new Source(skipped[0],skipped[1])))).andExpect(status().isOk());
+        assertThat(logs(me)).hasSize(6).last().satisfies(row->{
+            assertThat(row).containsEntry("action","FAQ_SUGGESTION_SKIPPED").containsEntry("target_type","QUESTION").containsEntry("target_id",skipped[0]);
+            assertThat((String)row.get("description")).startsWith("Bỏ qua đề xuất FAQ từ câu hỏi “Bỏ qua ");
+            assertThat(json.readTree((String)row.get("new_value")).get("answerId").asLong()).isEqualTo(skipped[1]);
+        });
+        // Questions only: the answers are not copied into the log
+        assertThat(logs(me).toString()).doesNotContain("Câu trả lời bí mật","Câu trả lời khác","Best answer");
+        assertThat(logs(principal(member).id())).isEmpty();
+    }
+    private List<java.util.Map<String,Object>> logs(long actor) {
+        return jdbc.queryForList("SELECT action,actor_role,target_type,target_id,description,old_value,new_value FROM activity_logs WHERE actor_id=? ORDER BY id",actor);
+    }
+    private org.springframework.test.web.servlet.ResultActions edit(long id,Write request,MockHttpSession mod) throws Exception {
+        return mvc.perform(csrf(put("/api/moderator/faqs/"+id),mod).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(request)));
+    }
+
     @Test void staleHiddenSourcesAndInvalidLinksCannotBePublished() throws Exception {
         var moderator=session("MODERATOR");long[] source=source(principal(moderator).id(),UUID.randomUUID().toString());
         jdbc.update("UPDATE comments SET status='HIDDEN' WHERE id=?",source[1]);

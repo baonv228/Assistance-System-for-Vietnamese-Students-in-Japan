@@ -21,6 +21,7 @@ import com.sep490.vsa.feature.media.InvalidMediaException;
 import com.sep490.vsa.feature.media.MediaService;
 import com.sep490.vsa.feature.media.MediaService.Prepared;
 import com.sep490.vsa.feature.moderation.ContentFilter;
+import com.sep490.vsa.feature.moderation.hold.HoldGates;
 import com.sep490.vsa.feature.place.PlaceRepository.NewOsmPlace;
 import com.sep490.vsa.feature.place.PlaceService;
 import com.sep490.vsa.feature.place.PlaceService.PlacePicks;
@@ -194,6 +195,8 @@ class BlogWriteServicePostTest {
         when(repository.insertBlog(anyLong(), anyString(), anyString(), anyString(), anyString(), any()))
                 .thenReturn(BLOG_ID);
         when(repository.editableBlog(eq(BLOG_ID), anyBoolean())).thenReturn(Optional.of(editable("PUBLISHED")));
+        when(repository.account(OTHER_ID)).thenReturn(Optional.of(new Account(OTHER_ID, "USER", "ACTIVE",
+                NOW.minus(Duration.ofDays(300)))));
         when(places.resolve(anyLong(), anyList())).thenReturn(PlacePicks.NONE);
         when(places.save(any(), anyLong())).thenReturn(List.of());
         when(media.prepareImage(any())).thenReturn(PHOTO);
@@ -214,7 +217,7 @@ class BlogWriteServicePostTest {
     // ---------------------------------------------------------------- helpers
 
     private BlogWriteService serviceAt(Instant instant) {
-        return new BlogWriteService(repository, feedRepository, filter, media, settings, publisher, places, txManager,
+        return new BlogWriteService(repository, feedRepository, filter, media, settings, publisher, places, HoldGates.off(filter), txManager,
                 Clock.fixed(instant, ZoneOffset.UTC), "/media/");
     }
 
@@ -567,7 +570,7 @@ class BlogWriteServicePostTest {
         void utc139_textPost_publishedAtOnce() {
             Created created = create(validPost());
 
-            assertThat(created).isEqualTo(new Created(BLOG_ID, "POST", "PUBLISHED"));
+            assertThat(created).isEqualTo(new Created(BLOG_ID, "POST", "PUBLISHED", null));
             verify(repository).insertBlog(MEMBER_ID, "POST", TITLE, CONTENT, "PUBLISHED", NOW);
         }
 
@@ -629,8 +632,7 @@ class BlogWriteServicePostTest {
             order.verify(filter).checkLinks(CONTENT, MEMBER_ID);
             order.verify(filter).checkQrCodes(List.of(), MEMBER_ID);
             order.verify(repository).lockUsage(MEMBER_ID, TODAY);
-            order.verify(filter).checkKeywords(TITLE);
-            order.verify(filter).checkKeywords(CONTENT);
+            order.verify(filter).screen(TITLE, CONTENT);
             order.verify(filter).checkQrKeywords(List.of());
             order.verify(places).save(PlacePicks.NONE, MEMBER_ID);
             order.verify(repository).insertBlog(MEMBER_ID, "POST", TITLE, CONTENT, "PUBLISHED", NOW);
@@ -1026,7 +1028,7 @@ class BlogWriteServicePostTest {
         void utc182_onePhoto_processing() {
             Created created = create(validPost(), photos(1), null);
 
-            assertThat(created).isEqualTo(new Created(BLOG_ID, "POST", "PROCESSING"));
+            assertThat(created).isEqualTo(new Created(BLOG_ID, "POST", "PROCESSING", null));
             verify(repository).insertBlog(MEMBER_ID, "POST", TITLE, CONTENT, "PROCESSING", NOW);
             verify(media).save(MEMBER_ID, "blog", PHOTO);
             verify(repository).linkMedia(BLOG_ID, 900L, 0);
@@ -1171,7 +1173,7 @@ class BlogWriteServicePostTest {
         @Test
         @DisplayName("UTC-196 Bài có ảnh bị từ chối ở bước sau: không lưu tệp, không hẹn quét")
         void utc196_refusedPostWithPhoto_noFileNoScan() {
-            doThrow(ApiException.badRequest(msg36("fb88"))).when(filter).checkKeywords(TITLE);
+            doThrow(ApiException.badRequest(msg36("fb88"))).when(filter).screen(eq(TITLE), any());
 
             assertApiError(() -> create(validPost(), photos(1), null), HttpStatus.BAD_REQUEST, msg36("fb88"));
             verify(media, never()).save(anyLong(), any(), any());
@@ -1207,7 +1209,7 @@ class BlogWriteServicePostTest {
             assertApiError(() -> create(post(title, CONTENT, List.of(1L), List.of(), List.of())),
                     HttpStatus.BAD_REQUEST, LINK_NEEDS_TAG);
             verify(repository, never()).lockUsage(anyLong(), any());
-            verify(filter, never()).checkKeywords(any());
+            verify(filter, never()).screen(any(), any());
             verifyNothingSaved();
             verifyRolledBack();
         }
@@ -1274,7 +1276,7 @@ class BlogWriteServicePostTest {
             when(repository.lockUsage(MEMBER_ID, TODAY)).thenReturn(new Usage(3, 0, 0));
 
             assertApiError(() -> create(validPost()), HttpStatus.TOO_MANY_REQUESTS, MSG44_POSTS);
-            verify(filter, never()).checkKeywords(any());
+            verify(filter, never()).screen(any(), any());
             verifyNothingSaved();
             verifyRolledBack();
         }
@@ -1381,7 +1383,7 @@ class BlogWriteServicePostTest {
         @DisplayName("UTC-215 Từ khóa cấm trong tiêu đề: MSG36 nêu từ khóa, không lưu gì, không tính hạn mức, hoàn tác")
         void utc215_bannedKeywordInTitle_msg36() {
             String title = "Kèo fb88 hôm nay";
-            doThrow(ApiException.badRequest(msg36("fb88"))).when(filter).checkKeywords(title);
+            doThrow(ApiException.badRequest(msg36("fb88"))).when(filter).screen(eq(title), any());
 
             assertApiError(() -> create(post(title, CONTENT, List.of(1L), List.of(), List.of())),
                     HttpStatus.BAD_REQUEST, msg36("fb88"));
@@ -1390,13 +1392,13 @@ class BlogWriteServicePostTest {
         }
 
         @Test
-        @DisplayName("UTC-216 Từ khóa cấm trong nội dung: MSG36 \"việc nhẹ lương cao\", không lưu gì")
+        @DisplayName("UTC-216 Từ khóa cấm trong nội dung: MSG36 \"gái gọi giá rẻ\", không lưu gì")
         void utc216_bannedKeywordInContent_msg36() {
             String content = "Tuyển gấp: việc nhẹ, lương-cao cho du học sinh";
-            doThrow(ApiException.badRequest(msg36("việc nhẹ lương cao"))).when(filter).checkKeywords(content);
+            doThrow(ApiException.badRequest(msg36("gái gọi giá rẻ"))).when(filter).screen(any(), eq(content));
 
             assertApiError(() -> create(post(TITLE, content, List.of(1L), List.of(), List.of())),
-                    HttpStatus.BAD_REQUEST, msg36("việc nhẹ lương cao"));
+                    HttpStatus.BAD_REQUEST, msg36("gái gọi giá rẻ"));
             verifyNothingSaved();
         }
 
@@ -1439,25 +1441,25 @@ class BlogWriteServicePostTest {
         void utc220_dailyLimitBeforeKeywords() {
             memberAged(Duration.ofDays(2));
             when(repository.lockUsage(MEMBER_ID, TODAY)).thenReturn(new Usage(3, 0, 0));
-            String content = "Cần vay nóng gấp";
-            doThrow(ApiException.badRequest(msg36("vay nóng"))).when(filter).checkKeywords(content);
+            String content = "Cần soi kèo gấp";
+            doThrow(ApiException.badRequest(msg36("soi kèo"))).when(filter).screen(any(), eq(content));
 
             assertApiError(() -> create(post(TITLE, content, List.of(1L), List.of(), List.of())),
                     HttpStatus.TOO_MANY_REQUESTS, MSG44_POSTS);
-            verify(filter, never()).checkKeywords(any());
+            verify(filter, never()).screen(any(), any());
         }
 
         @Test
         @DisplayName("UTC-221 Thứ tự: có link và từ khóa cấm → báo link trước, chưa xét từ khóa")
         void utc221_linksBeforeKeywords() {
-            String title = "Vay nóng";
+            String title = "Soi kèo";
             String content = "Xem https://example.com";
             doThrow(ApiException.badRequest(LINK_NEEDS_TAG)).when(filter).checkLinks(content, MEMBER_ID);
-            doThrow(ApiException.badRequest(msg36("vay nóng"))).when(filter).checkKeywords(title);
+            doThrow(ApiException.badRequest(msg36("soi kèo"))).when(filter).screen(eq(title), any());
 
             assertApiError(() -> create(post(title, content, List.of(1L), List.of(), List.of())),
                     HttpStatus.BAD_REQUEST, LINK_NEEDS_TAG);
-            verify(filter, never()).checkKeywords(any());
+            verify(filter, never()).screen(any(), any());
         }
     }
 
@@ -1578,7 +1580,7 @@ class BlogWriteServicePostTest {
         @DisplayName("UTC-260 Đường dẫn ảnh theo địa chỉ media cấu hình (https://cdn.senpaioi.com/media/)")
         void utc260_mediaUrlFollowsConfiguredBase() {
             BlogWriteService cdn = new BlogWriteService(repository, feedRepository, filter, media, settings, publisher,
-                    places, txManager, Clock.fixed(NOW, ZoneOffset.UTC), "https://cdn.senpaioi.com/media/");
+                    places, HoldGates.off(filter), txManager, Clock.fixed(NOW, ZoneOffset.UTC), "https://cdn.senpaioi.com/media/");
             when(repository.attachedMedia(BLOG_ID)).thenReturn(List.of(image(701L, "PASSED", 0)));
 
             assertThat(cdn.editData(MEMBER, KIND, BLOG_ID).media()).extracting(EditMedia::url)
@@ -1650,7 +1652,7 @@ class BlogWriteServicePostTest {
         void utc267_editPublishedPost_staysPublished() {
             Created created = update(validEdit(List.of()));
 
-            assertThat(created).isEqualTo(new Created(BLOG_ID, "POST", "PUBLISHED"));
+            assertThat(created).isEqualTo(new Created(BLOG_ID, "POST", "PUBLISHED", null));
             verify(repository).updateBlog(BLOG_ID, NEW_TITLE, NEW_CONTENT, "PUBLISHED", NOW);
         }
 
@@ -1709,8 +1711,7 @@ class BlogWriteServicePostTest {
             order.verify(filter).checkLinks(NEW_TITLE, MEMBER_ID);
             order.verify(filter).checkLinks(NEW_CONTENT, MEMBER_ID);
             order.verify(filter).checkQrCodes(List.of(), MEMBER_ID);
-            order.verify(filter).checkKeywords(NEW_TITLE);
-            order.verify(filter).checkKeywords(NEW_CONTENT);
+            order.verify(filter).screen(NEW_TITLE, NEW_CONTENT);
             order.verify(filter).checkQrKeywords(List.of());
             order.verify(places).save(PlacePicks.NONE, MEMBER_ID);
             order.verify(repository).updateBlog(BLOG_ID, NEW_TITLE, NEW_CONTENT, "PUBLISHED", NOW);
@@ -1897,16 +1898,16 @@ class BlogWriteServicePostTest {
             doThrow(ApiException.badRequest(LINK_NEEDS_TAG)).when(filter).checkLinks(NEW_CONTENT, MEMBER_ID);
 
             assertApiError(() -> update(validEdit(List.of())), HttpStatus.BAD_REQUEST, LINK_NEEDS_TAG);
-            verify(filter, never()).checkKeywords(any());
+            verify(filter, never()).screen(any(), any());
             verifyNothingChanged();
         }
 
         @Test
         @DisplayName("UTC-291 Tiêu đề mới chứa từ khóa cấm: MSG36, bài giữ nguyên")
         void utc291_bannedKeywordInTitle_msg36() {
-            doThrow(ApiException.badRequest(msg36("cá cược"))).when(filter).checkKeywords(NEW_TITLE);
+            doThrow(ApiException.badRequest(msg36("soi kèo"))).when(filter).screen(eq(NEW_TITLE), any());
 
-            assertApiError(() -> update(validEdit(List.of())), HttpStatus.BAD_REQUEST, msg36("cá cược"));
+            assertApiError(() -> update(validEdit(List.of())), HttpStatus.BAD_REQUEST, msg36("soi kèo"));
             verifyNothingChanged();
             verifyRolledBack();
         }

@@ -38,10 +38,13 @@ public final class BlogDetailDtos {
      * @param removed the comment was deleted or removed but still has replies: the page shows a placeholder
      * @param best    chosen as "Câu trả lời hay nhất" by the asker (Q&amp;A only)
      * @param rating  stars given to the comment ({@link Ratings}, with the viewer's own; null on a placeholder)
+     * @param status  PUBLISHED; PROCESSING (waits for approval) or REJECTED (refused) only for its writer; null on a
+     *                placeholder
+     * @param held    the keyword it waits for approval because of (PROCESSING only), else null
      */
     public record CommentNode(Long id, Long parentId, Author author, String content, boolean edited, boolean removed,
                               boolean best, boolean mine, boolean liked, int likeCount, Instant createdAt,
-                              List<CommentNode> replies, Rating rating) {
+                              List<CommentNode> replies, Rating rating, String status, String held) {
     }
 
     /**
@@ -49,12 +52,13 @@ public final class BlogDetailDtos {
      * @param bestCommentId set on a solved question ("Đã giải quyết")
      * @param rating stars given to the post ({@link Ratings}), with the viewer's own and the number of each star; null
      *               for a question, which is not rated (its comments and answers carry their own)
+     * @param held the keyword the post waits for approval because of; null when it does not, and for everybody else
      */
     public record BlogDetail(Long id, String type, String status, boolean pinned, boolean edited, String title,
                              String content, Author author, List<TopicRef> topics, List<PlaceRef> places,
                              List<Media> media, int likeCount, int commentCount, Long bestCommentId,
                              Instant createdAt, Viewer viewer, List<CommentNode> comments,
-                             List<Reason> reportReasons, Rating rating) {
+                             List<Reason> reportReasons, Rating rating, String held) {
     }
 
     public record LikeState(boolean active, int count) {

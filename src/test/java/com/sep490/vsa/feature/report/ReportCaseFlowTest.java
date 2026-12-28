@@ -314,6 +314,70 @@ class ReportCaseFlowTest {
     }
 
     @Test
+    void theActivityLogNamesTheContentAndItsWriterButNeverQuotesPrivateText() throws Exception {
+        long post = blog("POST", "HIDDEN");
+        String title = jdbc.queryForObject("SELECT title FROM blogs WHERE id = ?", String.class, post);
+        long postCase = report("BLOG", post, "URGENT");
+        act(postCase, "remove", "{\"reasonId\":" + reason + ",\"note\":\"Quảng cáo\"}").andExpect(status().isOk());
+        Map<String, Object> removed = lastLog();
+        assertThat(removed).containsEntry("action", "REPORT_REMOVED").containsEntry("actor_role", "MODERATOR")
+                .containsEntry("target_type", "BLOG").containsEntry("target_id", post);
+        assertThat((String) removed.get("description")).startsWith("Gỡ bài viết “" + title + "” của Báo Cáo Test: ").contains("Quảng cáo");
+        assertThat((String) removed.get("old_value")).contains("\"caseId\": " + postCase, "\"authorId\": " + author, "\"status\": \"HIDDEN\"");
+        assertThat((String) removed.get("new_value")).contains("\"status\": \"REMOVED\"", "Quảng cáo");
+        act(postCase, "restore", "").andExpect(status().isOk());
+        assertThat(lastLog()).containsEntry("action", "REPORT_RESTORED")
+                .containsEntry("description", "Khôi phục bài viết “" + title + "” của Báo Cáo Test");
+
+        long question = blog("QA", "HIDDEN");
+        String asked = jdbc.queryForObject("SELECT title FROM blogs WHERE id = ?", String.class, question);
+        act(report("BLOG", question, "URGENT"), "dismiss", "").andExpect(status().isOk());
+        assertThat(lastLog()).containsEntry("action", "REPORT_DISMISSED").containsEntry("description",
+                "Bỏ qua báo cáo sai về câu hỏi “" + asked + "” của Báo Cáo Test, nội dung được hiện lại");
+
+        // A comment, an answer and a message are named by their place, their text stays out of the log
+        for (long parent : new long[]{post, question}) {
+            jdbc.update("INSERT INTO comments (blog_id, author_id, content, status) VALUES (?, ?, 'Lời riêng tư', 'PUBLISHED')", parent, author);
+            long comment = jdbc.queryForObject("SELECT id FROM comments WHERE blog_id = ?", Long.class, parent);
+            act(report("COMMENT", comment, "NORMAL"), "dismiss", "").andExpect(status().isOk());
+            assertThat(lastLog()).containsEntry("target_type", "COMMENT").containsEntry("target_id", comment)
+                    .containsEntry("description", parent == post
+                            ? "Bỏ qua báo cáo sai về bình luận của Báo Cáo Test ở “" + title + "”"
+                            : "Bỏ qua báo cáo sai về câu trả lời của Báo Cáo Test ở “" + asked + "”");
+        }
+        long low = Math.min(author, reporter);
+        long high = Math.max(author, reporter);
+        jdbc.update("INSERT INTO chat_conversations (user_low_id, user_high_id, started_by) VALUES (?, ?, ?)", low, high, author);
+        long conversation = jdbc.queryForObject("SELECT id FROM chat_conversations WHERE user_low_id = ? AND user_high_id = ?",
+                Long.class, low, high);
+        jdbc.update("INSERT INTO chat_messages (conversation_id, sender_id, content) VALUES (?, ?, 'Lời riêng tư')", conversation, author);
+        long message = jdbc.queryForObject("SELECT id FROM chat_messages WHERE conversation_id = ?", Long.class, conversation);
+        act(report("MESSAGE", message, "NORMAL"), "remove", "{\"reasonId\":" + reason + "}").andExpect(status().isOk());
+        assertThat(lastLog()).containsEntry("target_type", "MESSAGE").containsEntry("target_id", message);
+        assertThat((String) lastLog().get("description")).startsWith("Gỡ tin nhắn của Báo Cáo Test: ");
+
+        jdbc.update("""
+                INSERT INTO places (name_vi, category_id, lat, lng, source, status, created_by)
+                VALUES (?, 'food', 35.7, 139.7, 'TEAM', 'ACTIVE', ?)""", "Quán " + author, author);
+        long place = jdbc.queryForObject("SELECT id FROM places WHERE name_vi = ?", Long.class, "Quán " + author);
+        jdbc.update("INSERT INTO reviews (author_id, place_id, rating, content, status) VALUES (?, ?, 1, 'Lời riêng tư', 'PUBLISHED')",
+                author, place);
+        long review = jdbc.queryForObject("SELECT id FROM reviews WHERE author_id = ?", Long.class, author);
+        act(report("REVIEW", review, "NORMAL"), "remove", "{\"reasonId\":" + reason + "}").andExpect(status().isOk());
+        assertThat((String) lastLog().get("description")).startsWith("Gỡ review của Báo Cáo Test về “Quán " + author + "”: ");
+
+        List<Map<String, Object>> all = jdbc.queryForList(
+                "SELECT description, old_value, new_value FROM activity_logs WHERE actor_id = ?", moderator);
+        assertThat(all).hasSize(7);
+        assertThat(all.toString()).doesNotContain("Lời riêng tư", "Nội dung.");
+    }
+
+    private Map<String, Object> lastLog() {
+        return jdbc.queryForMap("SELECT action, actor_role, target_type, target_id, description, old_value, new_value "
+                + "FROM activity_logs WHERE actor_id = ? ORDER BY id DESC LIMIT 1", moderator);
+    }
+
+    @Test
     void removedContentIsDeletedOnceItsTimeIsUp() {
         long post = blog("POST", "REMOVED");
         Timestamp past = Timestamp.from(Instant.now().minus(Duration.ofDays(1)));

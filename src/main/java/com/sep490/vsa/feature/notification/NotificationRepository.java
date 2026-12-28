@@ -1,5 +1,6 @@
 package com.sep490.vsa.feature.notification;
 
+import com.sep490.vsa.feature.moderation.ModerationSchema;
 import com.sep490.vsa.feature.notification.NotificationDtos.NotificationItem;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -44,9 +45,11 @@ public class NotificationRepository {
     };
 
     private final JdbcTemplate jdbc;
+    private final ModerationSchema schema;
 
-    public NotificationRepository(JdbcTemplate jdbc) {
+    public NotificationRepository(JdbcTemplate jdbc, ModerationSchema schema) {
         this.jdbc = jdbc;
+        this.schema = schema;
     }
 
     /** {@code limit} notifications from {@code offset}, newest first; only the unread ones when {@code unreadOnly}. */
@@ -92,9 +95,24 @@ public class NotificationRepository {
         return id == null ? 0 : id;
     }
 
-    /** The user's own posts, questions and reviews (place and event) still waiting for their media scan. */
+    /**
+     * The user's own content whose result comes within seconds: posts, questions and reviews (place and event) waiting
+     * for their media scan or for the AI to read a suspicious word, and comments waiting for the AI. Content held for a
+     * Moderator does not count: it can wait for hours, and the header asks every few seconds while this is not 0.
+     */
     public int processing(long userId) {
-        Integer n = jdbc.queryForObject("""
+        Integer n = schema.ready() ? jdbc.queryForObject("""
+                SELECT (SELECT COUNT(*) FROM blogs b WHERE b.author_id = ? AND b.status = 'PROCESSING'
+                          AND NOT EXISTS (SELECT 1 FROM moderation_scans h
+                              WHERE h.open_hold = CONCAT('BLOG:', b.id) AND h.hold_state = 'WAIT_MOD'))
+                     + (SELECT COUNT(*) FROM reviews r WHERE r.author_id = ? AND r.status = 'PROCESSING'
+                          AND NOT EXISTS (SELECT 1 FROM moderation_scans h
+                              WHERE h.open_hold = CONCAT('REVIEW:', r.id) AND h.hold_state = 'WAIT_MOD'))
+                     + (SELECT COUNT(*) FROM comments c WHERE c.author_id = ? AND c.status = 'PROCESSING'
+                          AND EXISTS (SELECT 1 FROM moderation_scans h
+                              WHERE h.open_hold = CONCAT('COMMENT:', c.id) AND h.hold_state = 'WAIT_AI'))""",
+                Integer.class, userId, userId, userId)
+                : jdbc.queryForObject("""
                 SELECT (SELECT COUNT(*) FROM blogs WHERE author_id = ? AND status = 'PROCESSING')
                      + (SELECT COUNT(*) FROM reviews WHERE author_id = ? AND status = 'PROCESSING')""",
                 Integer.class, userId, userId);

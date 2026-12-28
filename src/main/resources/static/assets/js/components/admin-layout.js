@@ -97,17 +97,28 @@ export function toast(message, type = "info") {
     }, 3500);
 }
 
+/** Phần tử có con trỏ bàn phím trước khi mở hộp thoại: đóng xong thì trả con trỏ về đó. */
+let modalOpener = null;
+
+function removeModal(backdrop) {
+    const focusInside = backdrop.contains(document.activeElement);
+    backdrop.remove();
+    if (focusInside && modalOpener?.isConnected) modalOpener.focus();
+}
+
 /**
- * Hiển thị hộp thoại Modal xác nhận hoặc thao tác nhập liệu.
+ * Hiển thị hộp thoại Modal xác nhận hoặc thao tác nhập liệu. Con trỏ bàn phím vào hộp thoại khi mở; phím Esc đóng như
+ * nút "Hủy" (lịch hay đồng hồ đang mở trong hộp thoại nhận phím Esc trước).
  */
 export function showModal({ title, bodyHtml, confirmText = "Lưu", confirmClass = "pri", onConfirm }) {
     closeModal(); // Đóng modal cũ nếu có
+    modalOpener = document.activeElement;
 
     const backdrop = document.createElement("div");
     backdrop.className = "admin-modal-backdrop";
     backdrop.id = "activeAdminModal";
     backdrop.innerHTML = `
-        <div class="admin-modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+        <div class="admin-modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle" tabindex="-1">
             <div class="modal-header">
                 <h3 id="modalTitle">${esc(title)}</h3>
                 <button type="button" class="modal-close-btn" id="modalCloseBtn" aria-label="Đóng">${ic("close")}</button>
@@ -123,11 +134,16 @@ export function showModal({ title, bodyHtml, confirmText = "Lưu", confirmClass 
     `;
 
     document.body.appendChild(backdrop);
+    const dialog = backdrop.querySelector(".admin-modal");
+    dialog.focus();
 
     let confirming = false;
     const close = () => {
-        if (!confirming) backdrop.remove();
+        if (!confirming) removeModal(backdrop);
     };
+    backdrop.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing) close();
+    });
     const closeBtn = backdrop.querySelector("#modalCloseBtn");
     const cancelBtn = backdrop.querySelector("#modalCancelBtn");
     closeBtn?.addEventListener("click", close);
@@ -141,12 +157,13 @@ export function showModal({ title, bodyHtml, confirmText = "Lưu", confirmClass 
         confirmBtn.addEventListener("click", async () => {
             if (confirming) return;
             confirming = true;
+            dialog.focus({ preventScroll: true }); // nút đang có con trỏ sắp bị tắt: không để con trỏ rơi ra ngoài hộp thoại
             confirmBtn.setAttribute("disabled", "true");
             closeBtn?.setAttribute("disabled", "true");
             cancelBtn?.setAttribute("disabled", "true");
             try {
                 const keepOpen = await onConfirm();
-                if (!keepOpen) backdrop.remove();
+                if (!keepOpen) removeModal(backdrop);
             } catch (err) {
                 toast(err.message || "Đã xảy ra lỗi", "error");
             } finally {
@@ -164,7 +181,7 @@ export function showModal({ title, bodyHtml, confirmText = "Lưu", confirmClass 
  */
 export function closeModal() {
     const modal = document.getElementById("activeAdminModal");
-    if (modal) modal.remove();
+    if (modal) removeModal(modal);
 }
 
 /**

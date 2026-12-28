@@ -2,6 +2,7 @@ package com.sep490.vsa.feature.event;
 
 import com.sep490.vsa.common.dto.ApiResponse;
 import com.sep490.vsa.common.security.AppUserPrincipal;
+import com.sep490.vsa.feature.moderation.hold.HoldGate;
 import com.sep490.vsa.feature.event.EventDtos.EventCard;
 import com.sep490.vsa.feature.event.EventDtos.EventDetail;
 import com.sep490.vsa.feature.event.EventDtos.EventPage;
@@ -134,13 +135,24 @@ public class EventController {
         return ApiResponse.ok("Cảm ơn bạn. Báo cáo đã được gửi.", null);                    // MSG38
     }
 
+    /** "Review có từ “X” nên cần được duyệt trước khi mọi người thấy. Bạn sẽ nhận thông báo khi có kết quả." */
+    private static String held(ReviewSaved saved) {
+        return HoldGate.waits("Review", saved.held()) + " Bạn sẽ nhận thông báo khi có kết quả.";
+    }
+
     private static String createdMessage(ReviewSaved saved) {
+        if (saved.held() != null) {
+            return "Đã gửi. " + held(saved);
+        }
         return "PROCESSING".equals(saved.status())
                 ? "Đã gửi. Ảnh và video đang được quét, trong lúc này chỉ bạn thấy review."
                 : "Đã đăng review. +10 điểm.";
     }
 
     private static String updatedMessage(ReviewSaved saved) {
+        if (saved.held() != null) {
+            return "Đã lưu thay đổi. " + held(saved);
+        }
         return "PROCESSING".equals(saved.status())
                 ? "Đã lưu thay đổi. Ảnh và video đang được quét, trong lúc này chỉ bạn thấy review."
                 : "Đã lưu thay đổi.";

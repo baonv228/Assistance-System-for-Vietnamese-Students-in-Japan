@@ -260,7 +260,7 @@ class PlaceFlowTest {
     @Test
     void aPostSavesItsNewMapPlacesAndReusesThemNextTime() throws Exception {
         // Refused for a banned keyword, then sent again fixed: the map is asked only the first time
-        send(body("Visa nhanh tháp " + word, List.of(), List.of(towerId, cafeId))).andExpect(status().isBadRequest());
+        send(body("Soi kèo tháp " + word, List.of(), List.of(towerId, cafeId))).andExpect(status().isBadRequest());
         long id = created(send(body("Tháp và quán cà phê " + word, List.of(), List.of(towerId, cafeId, knownId))));
         verify(map, times(1)).lookup(anyCollection());
 
@@ -351,7 +351,7 @@ class PlaceFlowTest {
                 .andExpect(jsonPath("$.data.placeIds").value(PlaceService.INVALID));
 
         // A later check fails (banned keyword): the map was asked, but the place is not added
-        send(body("Visa nhanh " + word, List.of(), List.of(towerId))).andExpect(status().isBadRequest());
+        send(body("Soi kèo " + word, List.of(), List.of(towerId))).andExpect(status().isBadRequest());
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM places WHERE osm_id = ?", Integer.class, towerId)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM blogs WHERE title LIKE ?", Integer.class, "%" + word + "%"))
                 .isZero();

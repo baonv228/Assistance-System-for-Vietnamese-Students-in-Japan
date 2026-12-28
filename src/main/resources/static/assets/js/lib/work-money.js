@@ -141,7 +141,8 @@ export function hoursLine(money) {
 
 /**
  * The 12 months of GET /income as rows: label, the forecast's components as stacked segments (% of the largest
- * figure of the year, recorded pay included), the actual gross as a marker, texts for each figure.
+ * figure of the year, recorded pay included), the actual gross as a marker, texts for each figure. `empty` = a month
+ * without a shift and without a pay record; shifts without a wage make no money but are no empty month.
  */
 export function incomeMonthsModel(months = []) {
     const list = Array.isArray(months) ? months : [];
@@ -159,7 +160,8 @@ export function incomeMonthsModel(months = []) {
             actual: formatYen(actual),
             actualPct: pct(actual),
             hasActual: actual > 0,
-            empty: forecast <= 0 && actual <= 0 && !recorded,
+            empty: forecast <= 0 && actual <= 0 && !recorded && !(Number(m.forecast?.shifts) > 0)
+                && !(Number(m.forecast?.minutesWithoutWage) > 0),
             recorded: recorded ? formatYen(recorded.grossYen) : "",
             recordedPct: recorded ? pct(Number(recorded.grossYen)) : null,
             withoutWage: Number(m.forecast?.minutesWithoutWage) > 0 ? formatMinutes(m.forecast.minutesWithoutWage) : ""

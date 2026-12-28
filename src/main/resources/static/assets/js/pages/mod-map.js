@@ -1008,7 +1008,7 @@ function pinHtml() {
         <h4>Review đầu tiên</h4>
         ${r ? `<div class="mod-review">
                 <div class="row"><span class="stars" aria-label="${r.rating} sao">${stars(r.rating)}</span>
-                    ${r.status !== "PUBLISHED" ? `<span class="badge ${r.status === "REJECTED" ? "crit" : "lan"}">${r.status === "REJECTED" ? "Ảnh vi phạm, đã bị từ chối" : "Đang quét ảnh"}</span>` : ""}</div>
+                    ${r.status !== "PUBLISHED" ? `<span class="badge ${r.status === "REJECTED" ? "crit" : "lan"}">${r.status === "REJECTED" ? "Review không được đăng" : "Đang kiểm duyệt"}</span>` : ""}</div>
                 <p>${esc(r.content)}</p>
                 ${r.media.length ? `<div class="mod-media">${r.media.map((m) => m.type === "VIDEO"
                     ? `<video src="${esc(m.url)}" controls preload="metadata"></video>`
@@ -1028,7 +1028,10 @@ function pinHtml() {
             <div class="field"><label for="a-cat">Danh mục</label>
                 <select class="input" id="a-cat">${d.categories.map((c) => `<option value="${esc(c.id)}" ${c.id === d.category.id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></div>
             <button class="btn pri" type="button" data-act="approve" ${d.scanning ? "disabled" : ""}>${ic("check")}Duyệt</button>
-            ${d.scanning ? `<p class="note">${ic("hourglass_top")} Ảnh đang được quét. Duyệt được khi có kết quả.</p>` : ""}
+            ${d.scanning ? `<p class="note">${ic("hourglass_top")} ${r?.held
+                ? `Review đầu tiên có từ “${esc(r.held)}” nên đang chờ ở mục`
+                : "Review đầu tiên chưa kiểm duyệt xong: ảnh đang được quét, hoặc có từ nghi ngờ nên đang chờ ở mục"}
+                <a class="link" href="/moderator/held?kind=REVIEW">Chờ duyệt</a>. Duyệt ghim được khi có kết quả.</p>` : ""}
         </div>
         ${d.nearby.length ? `<div class="mod-act">
             <h4>Gộp vào địa điểm có sẵn</h4>

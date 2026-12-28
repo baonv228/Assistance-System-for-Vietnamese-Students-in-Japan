@@ -177,22 +177,25 @@ public class ReportCaseRepository {
                 cut(note), moderatorId, Timestamp.from(now), caseId);
     }
 
-    public void restoreRemovedBlog(long id) {
+    /** @param status PUBLISHED, or PROCESSING / REJECTED when what it says was not to be shown ({@code HoldGate}) */
+    public void restoreRemovedBlog(long id, String status) {
         jdbc.update("""
-                UPDATE blogs SET status = 'PUBLISHED', removed_reason = NULL, removed_at = NULL, purge_at = NULL,
-                                 updated_at = updated_at WHERE id = ? AND status = 'REMOVED'""", id);
+                UPDATE blogs SET status = ?, removed_reason = NULL, removed_at = NULL, purge_at = NULL,
+                                 updated_at = updated_at WHERE id = ? AND status = 'REMOVED'""", status, id);
     }
 
-    public void restoreRemovedReview(long id) {
+    /** {@code status} as for {@link #restoreRemovedBlog}. */
+    public void restoreRemovedReview(long id, String status) {
         jdbc.update("""
-                UPDATE reviews SET status = 'PUBLISHED', removed_reason = NULL, removed_at = NULL, purge_at = NULL,
-                                   updated_at = updated_at WHERE id = ? AND status = 'REMOVED'""", id);
+                UPDATE reviews SET status = ?, removed_reason = NULL, removed_at = NULL, purge_at = NULL,
+                                   updated_at = updated_at WHERE id = ? AND status = 'REMOVED'""", status, id);
     }
 
-    public void restoreRemovedComment(long id) {
+    /** {@code status} as for {@link #restoreRemovedBlog}. */
+    public void restoreRemovedComment(long id, String status) {
         jdbc.update("""
-                UPDATE comments SET status = 'PUBLISHED', removed_at = NULL, purge_at = NULL, updated_at = updated_at
-                WHERE id = ? AND status = 'REMOVED'""", id);
+                UPDATE comments SET status = ?, removed_at = NULL, purge_at = NULL, updated_at = updated_at
+                WHERE id = ? AND status = 'REMOVED'""", status, id);
     }
 
     public boolean lockReview(long reviewId) {

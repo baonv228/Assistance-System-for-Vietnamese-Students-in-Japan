@@ -110,10 +110,11 @@ test("incomeMonthsModel scales the 12 months to the largest figure (recorded pay
         { month: "2026-01", forecast: { baseYen: 80000, nightYen: 0, overtimeYen: 0, transportYen: 20000, grossYen: 100000 },
             actual: { grossYen: 50000 }, recorded: { grossYen: 200000 } },
         { month: "2026-02", forecast: { grossYen: 0, minutesWithoutWage: 0 }, actual: { grossYen: 0 }, recorded: null },
-        { month: "2026-03", forecast: { baseYen: 40000, grossYen: 40000, minutesWithoutWage: 90 }, actual: {}, recorded: null }
+        { month: "2026-03", forecast: { baseYen: 40000, grossYen: 40000, minutesWithoutWage: 90 }, actual: {}, recorded: null },
+        { month: "2026-04", forecast: { shifts: 1, grossYen: 0, minutesWithoutWage: 240 }, actual: { shifts: 0, grossYen: 0 }, recorded: null }
     ];
     const rows = M.incomeMonthsModel(months);
-    assert.equal(rows.length, 3);
+    assert.equal(rows.length, 4);
     assert.deepEqual(rows[0].segments.map((s) => [s.key, s.pct]), [["base", 40], ["transport", 10]]);
     assert.equal(rows[0].actualPct, 25);
     assert.equal(rows[0].recordedPct, 100);
@@ -124,6 +125,10 @@ test("incomeMonthsModel scales the 12 months to the largest figure (recorded pay
     assert.equal(rows[1].recordedPct, null);
     assert.equal(rows[2].withoutWage, "1 giờ 30 phút");
     assert.equal(rows[2].label, "Tháng 3");
+    // A shift without a wage makes no money, but its month is not "Chưa có ca" (found on the page, 26/12/2026)
+    assert.equal(rows[3].empty, false);
+    assert.equal(rows[3].forecast, "0 yên");
+    assert.equal(rows[3].withoutWage, "4 giờ");
     assert.deepEqual(M.incomeMonthsModel(undefined), []);
 });
 

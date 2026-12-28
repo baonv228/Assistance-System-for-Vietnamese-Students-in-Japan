@@ -5,6 +5,7 @@
 import { apiClient } from "../api/client.js";
 import { checkNotificationsSoon, mountSiteHeader } from "../components/site-header.js";
 import { avatar, esc, googleDirectionsUrl, ic, stars, tagChips, timeAgo } from "../lib/ui.js";
+import { editNote, heldNote, heldPinReview, heldToast, noticeTime } from "../lib/held-view.js";
 import { countStars, placeMatches, placeStars, STAR_CHOICES, starLabel, starRange } from "../lib/star-filter.js";
 import {
     BASEMAPS, distance, formatDistance, glOf, knownPlaceFor, poiAt, poiInfo, poisAround, rememberBasemap, setBaseLayer,
@@ -830,7 +831,8 @@ function reviewHtml(r) {
         <div class="review-head">${avatar(a)}<div class="who">${who}<div class="badges">${badgesHtml}</div></div></div>
         <div class="row"><span class="stars" aria-label="${r.rating} trên 5 sao">${stars(r.rating)}</span>${freshness(r.createdAt)}
             ${r.helpful ? `<span class="badge lan">${ic("verified")}Hữu ích</span>` : ""}
-            ${r.status === "PROCESSING" ? `<span class="badge warn">Đang xử lý ảnh/video</span>` : ""}</div>
+            ${r.status === "PROCESSING" ? `<span class="badge warn">${r.held ? "Chờ duyệt, chỉ bạn thấy" : "Đang xử lý ảnh/video"}</span>` : ""}</div>
+        ${r.held && r.status === "PROCESSING" ? `<p class="note">${esc(heldNote("REVIEW", r.held))}</p>` : ""}
         <p>${esc(r.content)}</p>
         ${media}
         <div class="foot"><span class="note" title="${esc(new Date(r.createdAt).toLocaleString("vi-VN"))}">${esc(timeAgo(r.createdAt))}${r.edited ? " · đã sửa" : ""}</span>
@@ -1238,7 +1240,8 @@ async function openEdit(reviewId) {
         return;
     }
     startWrite({ mode: "edit", reviewId, placeId: data.placeId, placeName: data.placeName, rating: data.rating,
-        content: data.content, keep: data.media, status: data.status, limits: data.limits, quota: data.quota });
+        content: data.content, keep: data.media, status: data.status, limits: data.limits, quota: data.quota,
+        held: data.held ?? state.reviews?.items.find((r) => r.id === reviewId)?.held });
 }
 
 function startWrite(form) {
@@ -1262,6 +1265,7 @@ function renderWrite() {
     const imagesNow = w.keep.filter((m) => m.type === "IMAGE").length + w.images.length;
     const hasVideo = w.keep.some((m) => m.type === "VIDEO") || w.video;
     const err = (field) => w.errors[field] ? `<p class="field-error" role="alert">${esc(w.errors[field])}</p>` : "";
+    const notPublic = w.mode === "edit" ? editNote("REVIEW", w.status, w.held) : "";
     const kept = w.keep.map((m) => `<span class="thumb">${m.type === "VIDEO" ? `<span class="vid">${ic("movie")}Video</span>` : `<img src="${esc(m.url)}" alt="">`}
             ${m.scanStatus === "PROCESSING" ? `<small>Đang quét</small>` : ""}
             <button type="button" class="x" data-act="remove-kept" data-id="${m.id}" aria-label="Bỏ ${m.type === "VIDEO" ? "video" : "ảnh"} này">${ic("close")}</button></span>`).join("");
@@ -1273,7 +1277,7 @@ function renderWrite() {
         <div class="panel-head"><div class="grow"><p class="note">${w.mode === "edit" ? "Sửa review" : "Viết review"}</p>
             <h2 class="place-title">${esc(w.placeName)}</h2></div>
             <button class="btn sm" type="button" data-act="cancel-write">${ic("arrow_back")}Quay lại</button></div>
-        ${w.mode === "edit" && w.status === "REJECTED" ? `<p class="alert error">Review chưa được đăng vì ảnh hoặc video vi phạm Quy tắc cộng đồng. Hãy sửa rồi lưu lại.</p>` : ""}
+        ${notPublic ? `<p class="${w.status === "REJECTED" ? "alert error" : "info"}">${esc(notPublic)}</p>` : ""}
         ${quotaNote(w)}
         <form class="rv-form" id="rv-form" novalidate>
             <fieldset class="field star-field">
@@ -1418,7 +1422,7 @@ async function submitWrite() {
         els.panel.classList.remove("full");
         toast(saved.changed === false ? "Không có thay đổi nào."
             : saved.status === "PROCESSING"
-                ? "Đã gửi. Ảnh/video đang được quét, review hiện cho mọi người sau khi đạt."
+                ? saved.held ? heldToast("REVIEW", saved.held, { edited: w.mode === "edit" }) : "Đã gửi. Ảnh/video đang được quét, review hiện cho mọi người sau khi đạt."
                 : w.mode === "edit" ? "Đã lưu thay đổi." : "Đã đăng review. +10 điểm.");
         if (saved.status === "PROCESSING") checkNotificationsSoon();
         await refreshPlaces();
@@ -1787,7 +1791,8 @@ async function submitPin(force) {
     try {
         const saved = await apiClient.createPin(form);
         leavePin();
-        toast(saved.approved ? "Ghim đã lên bản đồ. +15 điểm." : "Đã gửi ghim kèm review. Chờ Moderator duyệt.");
+        toast((saved.approved ? "Ghim đã lên bản đồ. +15 điểm." : "Đã gửi ghim kèm review. Chờ Moderator duyệt.")
+            + (saved.held ? ` ${heldPinReview(saved.held)}` : ""));
         if (saved.reviewStatus === "PROCESSING") checkNotificationsSoon();
         await refreshPlaces();
         openPlace(saved.placeId, { fly: true });
@@ -2010,5 +2015,5 @@ function toast(message, kind = "ok") {
     els.toast.className = `toast ${kind}`;
     els.toast.hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { els.toast.hidden = true; }, 3500);
+    toastTimer = setTimeout(() => { els.toast.hidden = true; }, noticeTime(message));
 }

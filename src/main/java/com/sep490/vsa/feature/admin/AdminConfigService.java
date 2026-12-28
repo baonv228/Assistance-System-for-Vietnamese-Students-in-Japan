@@ -2,10 +2,16 @@ package com.sep490.vsa.feature.admin;
 
 import com.sep490.vsa.common.exception.ApiException;
 import com.sep490.vsa.common.security.AppUserPrincipal;
+import com.sep490.vsa.common.settings.SystemSettings;
 import com.sep490.vsa.common.text.VietnameseText;
 import com.sep490.vsa.feature.admin.AdminDtos.BannedKeywordItem;
 import com.sep490.vsa.feature.admin.AdminDtos.SystemSettingItem;
 import com.sep490.vsa.feature.moderation.ContentFilter;
+import com.sep490.vsa.feature.moderation.ContentFilter.Level;
+import com.sep490.vsa.feature.moderation.KeywordCheck;
+import com.sep490.vsa.feature.moderation.KeywordHits;
+import com.sep490.vsa.feature.moderation.KeywordHits.Hits;
+import com.sep490.vsa.feature.moderation.ModerationSchema;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -43,6 +49,9 @@ public class AdminConfigService {
     private static final Set<Character.UnicodeScript> CJK_SCRIPTS = EnumSet.of(Character.UnicodeScript.HAN,
             Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA);
     static final int KEYWORD_MAX_LENGTH = 100;
+    static final String INVALID_LEVEL = "Mức xử lý không hợp lệ.";
+    static final String LEVEL_NOT_READY =
+            "Chưa đổi được mức xử lý vì cơ sở dữ liệu của máy chủ chưa được cập nhật.";
     /** Chỉ chữ số ASCII; 9 chữ số luôn nằm trong kiểu int. */
     private static final Pattern WHOLE_NUMBER = Pattern.compile("[0-9]{1,9}");
 
@@ -52,6 +61,16 @@ public class AdminConfigService {
     private final JdbcTemplate jdbc;
     /** Bộ lọc nội dung giữ danh sách từ khóa cấm trong bộ nhớ: báo cho nó khi danh sách đổi. */
     private final ContentFilter contentFilter;
+    /** Cột mức xử lý có từ V46: khi chưa có, không câu SQL nào được nhắc tới nó và mọi từ khóa đều là BLOCK. */
+    private final ModerationSchema schema;
+    /** Số lần mỗi từ khóa đã chặn và giữ nội dung. */
+    private final KeywordHits keywordHits;
+
+    /**
+     * Dòng có trong cơ sở dữ liệu nhưng không hiện cho Admin và không sửa được: bộ lọc từ khóa không dùng AI
+     * (app.moderation.judge.enabled=false), mọi nội dung chờ duyệt do Moderator quyết định.
+     */
+    private static final Set<String> HIDDEN_SETTINGS = Set.of(SystemSettings.KEYWORD_AI_DECIDE);
 
     /** Bảng mô tả thông tin tham số cấu hình hiển thị tiếng Việt */
     private static final Map<String, SettingMeta> SETTING_METADATA = new LinkedHashMap<>();
@@ -230,12 +249,16 @@ public class AdminConfigService {
                               BannedKeywordRepository keywordRepository,
                               ActivityLogService logService,
                               JdbcTemplate jdbc,
-                              ContentFilter contentFilter) {
+                              ContentFilter contentFilter,
+                              ModerationSchema schema,
+                              KeywordHits keywordHits) {
         this.settingRepository = settingRepository;
         this.keywordRepository = keywordRepository;
         this.logService = logService;
         this.jdbc = jdbc;
         this.contentFilter = contentFilter;
+        this.schema = schema;
+        this.keywordHits = keywordHits;
     }
 
     /**
@@ -251,7 +274,7 @@ public class AdminConfigService {
     }
 
     /**
-     * Lấy toàn bộ danh sách cấu hình hệ thống kèm thông tin nhóm, mô tả chi tiết và trạng thái áp dụng.
+     * Lấy danh sách cấu hình hệ thống (trừ {@link #HIDDEN_SETTINGS}) kèm nhóm, mô tả chi tiết và trạng thái áp dụng.
      */
     @Transactional(readOnly = true)
     public List<SystemSettingItem> getAllSettings() {
@@ -260,6 +283,9 @@ public class AdminConfigService {
 
         for (SystemSetting setting : list) {
             String key = setting.getSettingKey();
+            if (HIDDEN_SETTINGS.contains(key)) {
+                continue;
+            }
             SettingMeta meta = SETTING_METADATA.get(key);
             String label = meta != null ? meta.label() : key;
             String group = meta != null ? meta.group() : "Khác";
@@ -356,24 +382,35 @@ public class AdminConfigService {
      */
     @Transactional(readOnly = true)
     public List<BannedKeywordItem> getBannedKeywords(String search) {
-        String sql = """
-            SELECT bk.id, bk.keyword, u.display_name AS creator_name, bk.created_at
-            FROM banned_keywords bk
-            LEFT JOIN users u ON u.id = bk.created_by
-        """;
-        List<Object> params = new ArrayList<>();
-        if (search != null && !search.isBlank()) {
-            sql += " WHERE bk.keyword LIKE ? ";
-            params.add("%" + AdminUserService.escapeLike(search.trim().toLowerCase(Locale.ROOT)) + "%");
+        if (search == null || search.isBlank()) {
+            return keywordItems("");
         }
-        sql += " ORDER BY bk.created_at DESC, bk.id DESC ";
+        return keywordItems(" WHERE bk.keyword LIKE ?",
+                "%" + AdminUserService.escapeLike(search.trim().toLowerCase(Locale.ROOT)) + "%");
+    }
 
-        return jdbc.query(sql, (rs, rowNum) -> new BannedKeywordItem(
-                rs.getLong("id"),
-                rs.getString("keyword"),
-                rs.getString("creator_name") != null ? rs.getString("creator_name") : "Hệ thống",
-                toInstant(rs.getTimestamp("created_at"))
-        ), params.toArray());
+    /** Các từ khóa thỏa điều kiện (mới nhất trước) cùng mức xử lý và số lần chặn, giữ trong 30 ngày qua. */
+    private List<BannedKeywordItem> keywordItems(String where, Object... args) {
+        Map<Long, Hits> hits = keywordHits.last30Days();
+        return jdbc.query("SELECT bk.id, bk.keyword, u.display_name AS creator_name, bk.created_at, "
+                + levelColumn(schema.ready(), "bk.") + " AS level FROM banned_keywords bk"
+                + " LEFT JOIN users u ON u.id = bk.created_by" + where
+                + " ORDER BY bk.created_at DESC, bk.id DESC", (rs, rowNum) -> {
+            Hits counted = hits.getOrDefault(rs.getLong("id"), new Hits(0, 0));
+            return new BannedKeywordItem(
+                    rs.getLong("id"),
+                    rs.getString("keyword"),
+                    rs.getString("creator_name") != null ? rs.getString("creator_name") : "Hệ thống",
+                    toInstant(rs.getTimestamp("created_at")),
+                    rs.getString("level"),
+                    counted.blocked(),
+                    counted.held());
+        }, args);
+    }
+
+    /** Cột mức xử lý trong câu SELECT; cơ sở dữ liệu chưa có V46 thì mọi từ khóa đều là BLOCK. */
+    private static String levelColumn(boolean ready, String alias) {
+        return ready ? alias + "level" : "'" + Level.BLOCK + "'";
     }
 
     /**
@@ -384,11 +421,19 @@ public class AdminConfigService {
      * "vay nóng"; "vậy nóng" và "vay nong" là từ khác), như bộ lọc phân biệt chúng.
      * Cột keyword là UNIQUE theo utf8mb4_0900_as_ci (không phân biệt hoa/thường, có phân biệt dấu); kiểm tra trong Java
      * bổ sung quy tắc bỏ khoảng trắng/ký hiệu trước khi lưu.
+     *
+     * @param rawLevel BLOCK hoặc REVIEW; null = BLOCK
      */
     @Transactional
-    public BannedKeywordItem addBannedKeyword(String rawKeyword, AppUserPrincipal me) {
+    public BannedKeywordItem addBannedKeyword(String rawKeyword, String rawLevel, AppUserPrincipal me) {
+        Level level = rawLevel == null ? Level.BLOCK : checkedLevel(rawLevel);
         String cleanKeyword = checkedKeyword(rawKeyword);
         assertKeywordNotDuplicate(cleanKeyword, null);
+        assertKeywordCanBeFound(cleanKeyword);
+        boolean ready = schema.ready();
+        if (!ready && level != Level.BLOCK) {
+            throw levelNotReady();
+        }
 
         Long creatorId = me != null ? me.id() : null;
         BannedKeyword saved;
@@ -398,6 +443,9 @@ public class AdminConfigService {
             // Một Admin khác vừa thêm đúng từ này
             throw duplicateKeyword(cleanKeyword);
         }
+        if (level != Level.BLOCK) {        // cột có mặc định BLOCK; entity không khai báo cột này vì có thể chưa có
+            jdbc.update("UPDATE banned_keywords SET level = ? WHERE id = ?", level.name(), saved.getId());
+        }
         contentFilter.keywordsChanged();   // bộ lọc đọc lại danh sách ngay ở bài đăng sau
 
         logService.recordLog(
@@ -406,12 +454,13 @@ public class AdminConfigService {
                 "BANNED_KEYWORD",
                 saved.getId(),
                 null,
-                Map.of("keyword", cleanKeyword),
-                "Thêm từ khóa cấm mới: \"" + cleanKeyword + "\""
+                logValue(cleanKeyword, level, ready),
+                "Thêm từ khóa cấm mới: \"" + cleanKeyword + "\"" + (ready ? ", mức " + levelName(level) : "")
         );
 
         String creatorName = me != null ? me.displayName() : "Hệ thống";
-        return new BannedKeywordItem(saved.getId(), saved.getKeyword(), creatorName, saved.getCreatedAt());
+        return new BannedKeywordItem(saved.getId(), saved.getKeyword(), creatorName, saved.getCreatedAt(),
+                level.name(), 0, 0);
     }
 
     /**
@@ -445,45 +494,106 @@ public class AdminConfigService {
     }
 
     /**
-     * Sửa chữ của một từ khóa cấm. Dùng đúng các kiểm tra của việc thêm (độ dài, số chữ tối thiểu, không trùng từ khóa
-     * khác); từ khóa được sửa không tính là trùng với chính nó. Dòng bị khóa trước khi đọc, nên hai Admin sửa cùng
-     * một từ khóa chạy lần lượt.
+     * Sửa chữ, mức xử lý của một từ khóa cấm. Chữ mới dùng đúng các kiểm tra của việc thêm (độ dài, số chữ tối thiểu,
+     * không trùng từ khóa khác, bộ lọc tìm được); từ khóa được sửa không tính là trùng với chính nó. Chữ như cũ thì
+     * không kiểm tra lại, để đổi được mức của cả từ có từ trước các kiểm tra này. Dòng bị khóa trước khi đọc, nên hai
+     * Admin sửa cùng một từ khóa chạy lần lượt.
      *
-     * @return từ khóa sau khi sửa, hoặc null nếu chữ mới giống hệt chữ cũ (không ghi gì)
+     * @param rawLevel BLOCK hoặc REVIEW; null = giữ mức cũ
+     * @return từ khóa sau khi sửa, hoặc null nếu chữ và mức đều như cũ (không ghi gì)
      */
     @Transactional
-    public BannedKeywordItem updateBannedKeyword(Long id, String rawKeyword, AppUserPrincipal me) {
+    public BannedKeywordItem updateBannedKeyword(Long id, String rawKeyword, String rawLevel, AppUserPrincipal me) {
         if (id == null) {
             throw ApiException.badRequest("ID từ khóa không hợp lệ.");
         }
-        List<String> current = jdbc.query("SELECT keyword FROM banned_keywords WHERE id = ? FOR UPDATE",
-                (rs, rowNum) -> rs.getString(1), id);
+        Level wanted = rawLevel == null ? null : checkedLevel(rawLevel);
+        boolean ready = schema.ready();
+        List<StoredKeyword> current = jdbc.query("SELECT keyword, " + levelColumn(ready, "")
+                        + " FROM banned_keywords WHERE id = ? FOR UPDATE",
+                (rs, rowNum) -> new StoredKeyword(rs.getString(1), Level.valueOf(rs.getString(2))), id);
         if (current.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND,
                     "Không tìm thấy từ khóa cấm với ID: " + id);
         }
-        String cleanKeyword = checkedKeyword(rawKeyword);
-        String oldKeyword = current.get(0);
-        if (oldKeyword.equals(cleanKeyword)) {
+        String oldKeyword = current.get(0).keyword();
+        Level oldLevel = current.get(0).level();
+        boolean sameKeyword = rawKeyword != null && (rawKeyword.trim().equals(oldKeyword)
+                || rawKeyword.trim().toLowerCase(Locale.ROOT).equals(oldKeyword));
+        String newKeyword = sameKeyword ? oldKeyword : checkedKeyword(rawKeyword);
+        Level newLevel = wanted == null ? oldLevel : wanted;
+        if (sameKeyword && newLevel == oldLevel) {
             return null;
         }
-        assertKeywordNotDuplicate(cleanKeyword, id);
+        if (!sameKeyword) {
+            assertKeywordNotDuplicate(newKeyword, id);
+            assertKeywordCanBeFound(newKeyword);
+        }
+        if (newLevel != oldLevel && !ready) {
+            throw levelNotReady();
+        }
 
-        jdbc.update("UPDATE banned_keywords SET keyword = ? WHERE id = ?", cleanKeyword, id);
+        if (!sameKeyword) {
+            jdbc.update("UPDATE banned_keywords SET keyword = ? WHERE id = ?", newKeyword, id);
+        }
+        if (newLevel != oldLevel) {
+            jdbc.update("UPDATE banned_keywords SET level = ? WHERE id = ?", newLevel.name(), id);
+        }
         contentFilter.keywordsChanged();
 
-        Long actorId = me != null ? me.id() : null;
-        logService.recordLog(actorId, "KEYWORD_UPDATE", "BANNED_KEYWORD", id,
-                Map.of("keyword", oldKeyword), Map.of("keyword", cleanKeyword),
-                "Sửa từ khóa cấm từ \"" + oldKeyword + "\" thành \"" + cleanKeyword + "\"");
+        String levelChange = "từ " + levelName(oldLevel) + " thành " + levelName(newLevel);
+        String description = sameKeyword
+                ? "Đổi mức xử lý của từ khóa cấm \"" + oldKeyword + "\" " + levelChange
+                : "Sửa từ khóa cấm từ \"" + oldKeyword + "\" thành \"" + newKeyword + "\""
+                        + (newLevel == oldLevel ? "" : ", đổi mức xử lý " + levelChange);
+        logService.recordLog(me != null ? me.id() : null, "KEYWORD_UPDATE", "BANNED_KEYWORD", id,
+                logValue(oldKeyword, oldLevel, ready), logValue(newKeyword, newLevel, ready), description);
 
-        List<BannedKeywordItem> rows = jdbc.query("""
-                SELECT bk.id, bk.keyword, u.display_name AS creator_name, bk.created_at
-                FROM banned_keywords bk LEFT JOIN users u ON u.id = bk.created_by WHERE bk.id = ?""",
-                (rs, rowNum) -> new BannedKeywordItem(rs.getLong("id"), rs.getString("keyword"),
-                        rs.getString("creator_name") != null ? rs.getString("creator_name") : "Hệ thống",
-                        toInstant(rs.getTimestamp("created_at"))), id);
-        return rows.get(0);
+        return keywordItems(" WHERE bk.id = ?", id).get(0);
+    }
+
+    /** Một dòng của banned_keywords trước khi sửa. */
+    private record StoredKeyword(String keyword, Level level) {
+    }
+
+    /** Mức xử lý trong yêu cầu: đúng BLOCK hoặc REVIEW, khác thì 400. */
+    private static Level checkedLevel(String rawLevel) {
+        for (Level level : Level.values()) {
+            if (level.name().equals(rawLevel)) {
+                return level;
+            }
+        }
+        throw ApiException.badRequest(INVALID_LEVEL);
+    }
+
+    private static ApiException levelNotReady() {
+        return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, LEVEL_NOT_READY);
+    }
+
+    /** Tên mức như trên trang quản trị. */
+    private static String levelName(Level level) {
+        return level == Level.BLOCK ? "Chặn" : "Chờ duyệt";
+    }
+
+    /** Giá trị cũ/mới của nhật ký; cơ sở dữ liệu chưa có mức xử lý thì không ghi mức. */
+    private static Map<String, String> logValue(String keyword, Level level, boolean ready) {
+        Map<String, String> value = new LinkedHashMap<>();
+        value.put("keyword", keyword);
+        if (ready) {
+            value.put("level", level.name());
+        }
+        return value;
+    }
+
+    /**
+     * 400 khi chính bộ lọc không tìm thấy từ khóa này trong câu chỉ gồm từ khóa: nó là, hoặc nằm trong, một cụm từ
+     * thông thường mà bộ lọc luôn bỏ qua ("nhà thờ"), nên lưu vào danh sách cũng không bao giờ có tác dụng.
+     */
+    private static void assertKeywordCanBeFound(String cleanKeyword) {
+        if (!KeywordCheck.findsItself(cleanKeyword)) {
+            throw ApiException.badRequest("Từ khóa “" + cleanKeyword + "” sẽ không bao giờ có tác dụng vì bộ lọc coi đó"
+                    + " là cụm từ thông thường và luôn bỏ qua. Hãy nhập cụm từ cụ thể hơn.");
+        }
     }
 
     /**
@@ -543,7 +653,7 @@ public class AdminConfigService {
     }
 
     /** Nhãn tiếng Việt của một tham số (khóa nếu không có mô tả). */
-    static String labelOf(String settingKey) {
+    public static String labelOf(String settingKey) {
         SettingMeta meta = SETTING_METADATA.get(settingKey);
         return meta == null ? settingKey : meta.label();
     }

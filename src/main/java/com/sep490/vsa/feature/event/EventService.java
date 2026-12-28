@@ -25,11 +25,13 @@ import com.sep490.vsa.feature.event.EventRules.CleanEvent;
 import com.sep490.vsa.feature.media.InvalidMediaException;
 import com.sep490.vsa.feature.media.MediaService;
 import com.sep490.vsa.feature.media.MediaService.Prepared;
+import com.sep490.vsa.feature.moderation.hold.HoldGate;
 import com.sep490.vsa.feature.report.ContentReportService;
 import com.sep490.vsa.feature.user.Ranks;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
@@ -72,15 +74,18 @@ public class EventService {
     private final ContentReportService reports;
     private final MediaService media;
     private final ActivityLogService activityLog;
+    private final HoldGate gate;
     private final TransactionTemplate tx;
     private final Clock clock;
 
     public EventService(EventRepository repository, ContentReportService reports, MediaService media,
-                        ActivityLogService activityLog, PlatformTransactionManager transactionManager, Clock clock) {
+                        ActivityLogService activityLog, HoldGate gate, PlatformTransactionManager transactionManager,
+                        Clock clock) {
         this.repository = repository;
         this.reports = reports;
         this.media = media;
         this.activityLog = activityLog;
+        this.gate = gate;
         this.tx = new TransactionTemplate(transactionManager);
         this.clock = clock;
     }
@@ -159,12 +164,14 @@ public class EventService {
         Map<Long, List<Media>> mediaByReview = repository.mediaOf(rows.stream().map(ReviewRow::id).toList(), viewerId);
         Map<Long, List<Tag>> tags = repository.tagsOf(rows.stream().map(ReviewRow::authorId).distinct().toList());
         Set<Long> liked = viewerId == null ? Set.of() : repository.likedReviews(eventId, viewerId);
+        Map<Long, String> held = gate.keywords(HoldGate.REVIEW, rows.stream()
+                .filter(r -> "PROCESSING".equals(r.status())).map(ReviewRow::id).toList());
         List<ReviewItem> reviews = rows.stream().map(r -> new ReviewItem(r.id(),
                 new Author(r.authorId(), r.authorName(), r.avatarUrl(), tags.getOrDefault(r.authorId(), List.of()),
                         rankName(r.authorPoints())),
                 r.rating(), r.content(), r.year(), r.status(), r.edited(), r.createdAt(), r.likeCount(),
                 mediaByReview.getOrDefault(r.id(), List.of()), viewerId != null && viewerId.equals(r.authorId()),
-                liked.contains(r.id()))).toList();
+                liked.contains(r.id()), held.get(r.id()))).toList();
 
         OwnRow own = viewerId == null ? null : repository.ownReviewId(eventId, card.reviewYear(), viewerId)
                 .flatMap(repository::ownReview).orElse(null);
@@ -229,11 +236,13 @@ public class EventService {
      * photos are no longer served), but no row is removed. Open report cases about its reviews are closed: no points
      * taken, no false report counted, nobody notified.
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void delete(long moderatorId, long eventId) {
         EventRow event = repository.lockEvent(eventId).orElseThrow(EventService::notFound);
         repository.softDelete(eventId, clock.instant());
-        reports.closeCasesOf("REVIEW", repository.reviewIds(eventId), "Sự kiện đã bị xóa.");
+        List<Long> reviewIds = repository.reviewIds(eventId);
+        reports.closeCasesOf("REVIEW", reviewIds, "Sự kiện đã bị xóa.");
+        gate.close(HoldGate.REVIEW, reviewIds);
         activityLog.recordLog(moderatorId, "EVENT_DELETED", "EVENT", eventId, values(event), null,
                 "Xóa sự kiện \"" + event.title() + "\"");
     }

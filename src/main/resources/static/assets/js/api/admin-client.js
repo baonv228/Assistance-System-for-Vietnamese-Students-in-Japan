@@ -132,13 +132,15 @@ export const adminClient = {
         const query = search ? `?search=${encodeURIComponent(search)}` : "";
         return adminRequest(`/keywords${query}`);
     },
-    addKeyword: (keyword) => adminRequest("/keywords", {
+    // level: "BLOCK" (chặn ngay) | "REVIEW" (chờ duyệt); mỗi dòng còn có blocked30, held30
+    addKeyword: (keyword, level = "BLOCK") => adminRequest("/keywords", {
         method: "POST",
-        body: JSON.stringify({ keyword })
+        body: JSON.stringify({ keyword, level })
     }),
-    updateKeyword: (id, keyword) => adminRequest(`/keywords/${id}`, {
+    // Không truyền level thì mức giữ nguyên; trả về null khi không có gì thay đổi
+    updateKeyword: (id, keyword, level) => adminRequest(`/keywords/${id}`, {
         method: "PUT",
-        body: JSON.stringify({ keyword })
+        body: JSON.stringify({ keyword, level })
     }),
     deleteKeyword: (id) => adminRequest(`/keywords/${id}`, {
         method: "DELETE"

@@ -8,6 +8,7 @@ import com.sep490.vsa.feature.blog.BlogDetailRepository.BlogRow;
 import com.sep490.vsa.feature.blog.BlogDetailRepository.Member;
 import com.sep490.vsa.feature.media.MediaService;
 import com.sep490.vsa.feature.moderation.ContentFilter;
+import com.sep490.vsa.feature.moderation.hold.HoldGates;
 import com.sep490.vsa.feature.notification.NotificationService;
 import com.sep490.vsa.feature.report.ContentReportService;
 import com.sep490.vsa.feature.user.PointService;
@@ -95,7 +96,8 @@ class BlogActionServiceSaveTest {
         media = mock(MediaService.class);
         filter = mock(ContentFilter.class);
         service = new BlogActionService(repository, filter, reports, points, notifications, media,
-                mock(SystemSettings.class), Clock.fixed(NOW, ZoneOffset.UTC));
+                mock(SystemSettings.class),
+                HoldGates.off(filter), mock(CommentPublishService.class), Clock.fixed(NOW, ZoneOffset.UTC));
 
         account(MEMBER_ID, "USER", "ACTIVE");
         post(POST_ID, "POST", "PUBLISHED", "ACTIVE");

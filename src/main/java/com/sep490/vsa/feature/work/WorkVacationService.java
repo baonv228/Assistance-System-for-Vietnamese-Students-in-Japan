@@ -112,7 +112,7 @@ public class WorkVacationService {
         List<DateRange> ranges = List.of(DateRange.affected(row.startDate(), row.endDate()));
         State before = load(userId, ranges, now);
         Evaluation after = evaluator.requireConfirmation(before, before.withoutVacation(id), ranges,
-                confirmToken == null ? "" : confirmToken.strip());
+                confirmToken == null ? "" : confirmToken.strip(), WorkException.ASK_TO_DELETE_VACATION);
         vacations.delete(userId, id);
         return new VacationDeleted(true, after.warnings());
     }

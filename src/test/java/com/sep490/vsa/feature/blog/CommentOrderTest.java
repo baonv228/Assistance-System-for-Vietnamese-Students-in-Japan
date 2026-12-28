@@ -6,6 +6,8 @@ import com.sep490.vsa.feature.blog.BlogDetailDtos.BlogDetail;
 import com.sep490.vsa.feature.blog.BlogDetailDtos.CommentNode;
 import com.sep490.vsa.feature.blog.BlogDetailRepository.BlogRow;
 import com.sep490.vsa.feature.blog.BlogDetailRepository.CommentRow;
+import com.sep490.vsa.feature.moderation.ContentFilter;
+import com.sep490.vsa.feature.moderation.hold.HoldGates;
 import com.sep490.vsa.feature.report.ContentReportService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.ClassOrderer;
@@ -310,7 +312,8 @@ class CommentOrderTest {
             repository = mock(BlogDetailRepository.class);
             feed = mock(BlogFeedRepository.class);
             ContentReportService reports = mock(ContentReportService.class);
-            service = new BlogDetailService(repository, feed, reports, "/media/");
+            service = new BlogDetailService(repository, feed, reports,
+                    HoldGates.off(mock(ContentFilter.class)), "/media/");
             when(reports.reasons()).thenReturn(List.of());
             when(feed.ratingMinCount()).thenReturn(MIN);
         }

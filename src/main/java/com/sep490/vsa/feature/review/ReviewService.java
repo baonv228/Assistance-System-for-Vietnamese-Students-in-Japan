@@ -7,6 +7,8 @@ import com.sep490.vsa.feature.media.InvalidMediaException;
 import com.sep490.vsa.feature.media.MediaService;
 import com.sep490.vsa.feature.media.MediaService.Prepared;
 import com.sep490.vsa.feature.moderation.ContentFilter;
+import com.sep490.vsa.feature.moderation.hold.HoldGate;
+import com.sep490.vsa.feature.moderation.hold.HoldGate.Suspicion;
 import com.sep490.vsa.feature.place.PlaceService;
 import com.sep490.vsa.feature.place.PlaceService.PlacePicks;
 import com.sep490.vsa.feature.report.ContentReportService;
@@ -29,9 +31,9 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -45,6 +47,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -55,7 +58,8 @@ import java.util.Set;
  *   <li>Checks in the order of Write Post: fields and files, links (identity tag needed), new-account daily limit
  *       (posts and reviews share it; edits do not count, only a newly added video), banned keywords.</li>
  *   <li>Without media the review is published at once (+10 points); with media it waits for the scan
- *       ({@link ReviewPublishService}), and an edit with new media hides it again until the scan passes.</li>
+ *       ({@link ReviewPublishService}), and an edit with new media hides it again until the scan passes. A review with a
+ *       suspicious word waits for approval ({@link HoldGate}).</li>
  *   <li>Deleting one's own review deletes it for good, takes back its points and closes its open reports.</li>
  * </ul>
  */
@@ -82,14 +86,15 @@ public class ReviewService {
     private final PointService points;
     private final ContentReportService reports;
     private final SystemSettings settings;
+    private final HoldGate gate;
     private final TransactionTemplate tx;
     private final Clock clock;
     private final String mediaBaseUrl;
 
     public ReviewService(ReviewRepository repository, ReviewPublishService publisher, MediaService media,
                          ContentFilter filter, PlaceService places, PointService points, ContentReportService reports,
-                         SystemSettings settings, PlatformTransactionManager transactionManager, Clock clock,
-                         @Value("${app.media.public-base-url:/media/}") String mediaBaseUrl) {
+                         SystemSettings settings, HoldGate gate, PlatformTransactionManager transactionManager,
+                         Clock clock, @Value("${app.media.public-base-url:/media/}") String mediaBaseUrl) {
         this.repository = repository;
         this.publisher = publisher;
         this.media = media;
@@ -98,7 +103,10 @@ public class ReviewService {
         this.points = points;
         this.reports = reports;
         this.settings = settings;
+        this.gate = gate;
         this.tx = new TransactionTemplate(transactionManager);
+        // What is read after waiting for the review's lock is what the others saved (a Moderator's decision)
+        this.tx.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
         this.clock = clock;
         this.mediaBaseUrl = mediaBaseUrl;
     }
@@ -125,7 +133,7 @@ public class ReviewService {
                 .map(m -> new EditMedia(m.id(), m.type(), mediaBaseUrl + m.storageKey(), m.scanStatus()))
                 .toList();
         return new EditData(review.id(), place.id(), place.name(), review.rating(), review.content(),
-                review.status(), attached, limits(), quota(account));
+                review.status(), attached, limits(), quota(account), held(review));
     }
 
     // ---------------------------------------------------------------- create (UC-U16)
@@ -163,9 +171,13 @@ public class ReviewService {
         Instant now = clock.instant();
         LocalDate today = LocalDate.ofInstant(now, JAPAN);
         checkDailyLimit(account, today, true, withVideo, now);
-        filter.checkKeywords(content);
+        Optional<Suspicion> suspicion = gate.screen(HoldGate.REVIEW, null, authorId, List.of(), content);
         filter.checkQrKeywords(MediaService.qrCodesOfPhotos(files));
 
+        boolean waiting = !files.isEmpty() || suspicion.isPresent();
+        if (!waiting) {
+            points.lockAccounts(authorId);               // paid at the end: before any row that refers to the author
+        }
         long target = placeId != null ? activePlace(placeId) : activePlace(places.save(picks, authorId).get(0));
         if (repository.outsideJapan(target)) {           // the transaction rolls back a place added just now
             throw ApiException.invalid(ONLY_JAPAN, Map.of("place", ONLY_JAPAN));
@@ -173,10 +185,10 @@ public class ReviewService {
         if (repository.anyReviewOf(target, authorId)) {
             throw ApiException.conflict(ALREADY);
         }
-        boolean withMedia = !files.isEmpty();
+        String status = waiting ? "PROCESSING" : "PUBLISHED";
         long reviewId;
         try {
-            reviewId = repository.insert(authorId, target, rating, content, withMedia ? "PROCESSING" : "PUBLISHED", now);
+            reviewId = repository.insert(authorId, target, rating, content, status, now);
         } catch (DuplicateKeyException e) {
             throw ApiException.conflict(ALREADY);
         }
@@ -185,8 +197,9 @@ public class ReviewService {
             repository.linkMedia(reviewId, media.save(authorId, "review", file), order++);
         }
         repository.addUsage(authorId, today, 1, withVideo ? 1 : 0);
-        afterSave(authorId, reviewId, withMedia);
-        return new Saved(reviewId, target, withMedia ? "PROCESSING" : "PUBLISHED");
+        suspicion.ifPresent(s -> gate.hold(HoldGate.REVIEW, reviewId, s, false));
+        afterSave(authorId, reviewId, waiting);
+        return new Saved(reviewId, target, status, true, suspicion.map(Suspicion::keyword).orElse(null));
     }
 
     // ---------------------------------------------------------------- edit (UC-U17)
@@ -211,7 +224,7 @@ public class ReviewService {
         List<Long> keptIds = keep.stream().map(AttachedMedia::id).toList();
         if (files.isEmpty() && r.rating() == before.rating() && content.equals(before.content())
                 && keptIds.equals(attached.stream().map(AttachedMedia::id).toList())) {
-            return new Saved(reviewId, before.placeId(), before.status(), false);
+            return new Saved(reviewId, before.placeId(), before.status(), false, held(before));
         }
         boolean countVideo = videoFile != null && attached.stream().noneMatch(m -> "VIDEO".equals(m.type()));
         return tx.execute(s -> saveEdit(account, reviewId, r.rating(), content, keep, files, countVideo));
@@ -228,7 +241,8 @@ public class ReviewService {
         if (countVideo) {
             checkDailyLimit(account, today, false, true, now);
         }
-        filter.checkKeywords(content);
+        Optional<Suspicion> suspicion = gate.screen(HoldGate.REVIEW, reviewId, authorId,
+                keep.stream().map(AttachedMedia::id).toList(), content);
         filter.checkQrKeywords(MediaService.qrCodesOfPhotos(files));
         // The first review of the author's own pin waiting for approval can be edited too
         PlaceRef place = repository.place(review.placeId()).orElseThrow(() -> notFound(PLACE_GONE));
@@ -251,32 +265,41 @@ public class ReviewService {
         for (Prepared file : files) {
             repository.linkMedia(reviewId, media.save(authorId, "review", file), order++);
         }
-        boolean waiting = !files.isEmpty() || remaining.stream().anyMatch(m -> !"PASSED".equals(m.scanStatus()));
+        boolean waiting = !files.isEmpty() || suspicion.isPresent()
+                || remaining.stream().anyMatch(m -> !"PASSED".equals(m.scanStatus()));
         String status = waiting ? "PROCESSING" : "PUBLISHED";
         repository.update(reviewId, rating, content, status, now);
         if (countVideo) {
             repository.addUsage(authorId, today, 0, 1);
         }
+        suspicion.ifPresentOrElse(s -> gate.hold(HoldGate.REVIEW, reviewId, s, false),
+                () -> gate.close(HoldGate.REVIEW, reviewId));
         afterSave(authorId, reviewId, waiting);
-        return new Saved(reviewId, review.placeId(), status);
+        return new Saved(reviewId, review.placeId(), status, true, suspicion.map(Suspicion::keyword).orElse(null));
+    }
+
+    /** The suspicious word this review waits for approval because of, or null. */
+    private String held(ReviewRow review) {
+        return "PROCESSING".equals(review.status()) ? gate.keyword(HoldGate.REVIEW, review.id()).orElse(null) : null;
     }
 
     // ---------------------------------------------------------------- delete (UC-U18)
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void delete(AppUserPrincipal me, long reviewId) {
         Account account = member(me);
         ReviewRow review = repository.review(reviewId, true)
                 .filter(rv -> !"REMOVED".equals(rv.status()) && rv.placeId() != null)
                 .orElseThrow(() -> notFound(NOT_FOUND));
         if (review.authorId() != account.id()) {
-            throw new ApiException(HttpStatus.FORBIDDEN, NO_PERMISSION);
+            throw notTheirs(review);
         }
         if (repository.place(review.placeId()).filter(p -> "PENDING".equals(p.status())).isPresent()) {
             throw ApiException.badRequest("Đây là review đầu tiên của ghim đang chờ duyệt, chưa xóa riêng được. "
                     + "Bạn có thể sửa review trong lúc chờ Moderator.");
         }
         reports.closeCasesOf("REVIEW", List.of(reviewId));
+        gate.close(HoldGate.REVIEW, reviewId);
         points.withdrawAll(account.id(), "REVIEW", reviewId, "CONTENT_DELETED");
         media.discard(repository.allMediaIds(reviewId));
         repository.delete(reviewId);
@@ -348,19 +371,22 @@ public class ReviewService {
                 .filter(rv -> EDITABLE.contains(rv.status()) && rv.placeId() != null)
                 .orElseThrow(() -> notFound(NOT_FOUND));
         if (review.authorId() != account.id()) {
-            throw new ApiException(HttpStatus.FORBIDDEN, NO_PERMISSION);
+            throw notTheirs(review);
         }
         return review;
     }
 
+    /** Someone else's review: MSG18 when this member can read it on the Map, else the answer of a missing one. */
+    private ApiException notTheirs(ReviewRow review) {
+        boolean shown = "PUBLISHED".equals(review.status())
+                && repository.account(review.authorId()).filter(a -> "ACTIVE".equals(a.status())).isPresent()
+                && repository.place(review.placeId()).filter(p -> "ACTIVE".equals(p.status())).isPresent();
+        return shown ? new ApiException(HttpStatus.FORBIDDEN, NO_PERMISSION) : notFound(NOT_FOUND);
+    }
+
     void afterSave(long authorId, long reviewId, boolean waiting) {
         if (waiting) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    publisher.scanSoon(reviewId);
-                }
-            });
+            HoldGate.afterCommit(() -> publisher.scanSoon(reviewId));
         } else {
             publisher.awardOnce(authorId, reviewId);
         }

@@ -2,6 +2,7 @@ package com.sep490.vsa.feature.faq;
 import com.sep490.vsa.common.db.OldTopicCodeMirror;
 import com.sep490.vsa.common.exception.ApiException;
 import com.sep490.vsa.common.security.AppUserPrincipal;
+import com.sep490.vsa.feature.admin.ActivityLogService;
 import com.sep490.vsa.feature.blog.ActiveAuthors;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -10,6 +11,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import java.net.URI;
 import java.sql.*;
@@ -20,7 +22,8 @@ import static com.sep490.vsa.feature.faq.FaqDtos.*;
 public class FaqService {
  private final JdbcTemplate jdbc;
  private final ObjectMapper json;
- public FaqService(JdbcTemplate jdbc,ObjectMapper json){this.jdbc=jdbc;this.json=json;}
+ private final ActivityLogService activityLog;
+ public FaqService(JdbcTemplate jdbc,ObjectMapper json,ActivityLogService activityLog){this.jdbc=jdbc;this.json=json;this.activityLog=activityLog;}
  /**
   * The columns {@link #map} reads, listed (it reads the links from f.resources, JSON): the topic is a FAQ_TOPIC row of
   * catalog_items found by f.topic_id, and its code is the catalogue's.
@@ -98,7 +101,8 @@ public class FaqService {
  }
  private static boolean validUrl(String value){try{URI u=URI.create(value==null?"":value);return ("https".equalsIgnoreCase(u.getScheme())||"http".equalsIgnoreCase(u.getScheme()))&&u.getHost()!=null&&u.getUserInfo()==null;}catch(IllegalArgumentException e){return false;}}
  private void moderator(AppUserPrincipal me){if(me==null||!"MODERATOR".equals(me.role()))throw new ApiException(HttpStatus.FORBIDDEN,"Chỉ Moderator được quản lý FAQ.");}
- @Transactional public Entry save(Long id,Write request,AppUserPrincipal me){
+ /** READ COMMITTED: the entry is read again after its row is locked, so the log compares with what is there now. */
+ @Transactional(isolation=Isolation.READ_COMMITTED) public Entry save(Long id,Write request,AppUserPrincipal me){
   moderator(me);
   final long topicId=jdbc.query(TOPIC_ID,(r,n)->r.getLong(1),request.topicCode()).stream().findFirst().orElseThrow(()->bad("Chủ đề không hợp lệ."));
   var links=request.resources()==null?List.<Resource>of():request.resources();
@@ -114,12 +118,12 @@ public class FaqService {
   }
   final String baseAnswer=sourceContent==null?request.answer().trim():"";
   if(sourceContent==null&&request.answer().isBlank()&&(id==null||jdbc.queryForObject("SELECT COUNT(*) FROM faq_sources WHERE faq_id=? AND status='USED' AND content IS NOT NULL",Integer.class,id)==0))throw bad("Vui lòng nhập câu trả lời.");
-  long entryId;
+  long entryId;Entry before=null;
   // The links (faq_entries.resources) are written with a new entry, and replaced by an edit without a source; an
   // edit that adds a source keeps them, as before
   final String linksJson=resourcesJson(links);
   if(id==null){var key=new GeneratedKeyHolder();jdbc.update(c->{var ps=c.prepareStatement("INSERT INTO faq_entries(question,answer,resources,topic_id,published,created_by,updated_by) VALUES (?,?,?,?,?,?,?)",Statement.RETURN_GENERATED_KEYS);ps.setString(1,request.question().trim());ps.setString(2,baseAnswer);ps.setString(3,linksJson);ps.setLong(4,topicId);ps.setBoolean(5,request.published());ps.setLong(6,me.id());ps.setLong(7,me.id());return ps;},key);entryId=Objects.requireNonNull(key.getKey()).longValue();}
-  else{var found=jdbc.query("SELECT answer FROM faq_entries WHERE id=? FOR UPDATE",(r,n)->r.getString(1),id);if(found.isEmpty())throw new ApiException(HttpStatus.NOT_FOUND,"Không tìm thấy FAQ.");entryId=id;
+  else{var found=jdbc.query("SELECT answer FROM faq_entries WHERE id=? FOR UPDATE",(r,n)->r.getString(1),id);if(found.isEmpty())throw new ApiException(HttpStatus.NOT_FOUND,"Không tìm thấy FAQ.");entryId=id;before=detail(id,true);
    if(sourceContent==null)jdbc.update("UPDATE faq_entries SET question=?,answer=?,resources=?,topic_id=?,published=?,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",request.question().trim(),request.answer().trim(),linksJson,topicId,request.published(),me.id(),id);
    else jdbc.update("UPDATE faq_entries SET question=?,answer=?,topic_id=?,published=?,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",request.question().trim(),found.get(0),topicId,request.published(),me.id(),id);}
   // until the K7 contract: the FAQ pages of the code of before find an entry by the old topic column (OldTopicCodeMirror)
@@ -129,9 +133,38 @@ public class FaqService {
    jdbc.update("DELETE FROM faq_sources WHERE question_id=? AND answer_id=? AND status='SKIPPED'",request.sourceQuestionId(),request.sourceAnswerId());
    jdbc.update("INSERT INTO faq_sources(question_id,answer_id,status,faq_id,content,processed_by) VALUES (?,?,'USED',?,?,?)",request.sourceQuestionId(),request.sourceAnswerId(),entryId,sourceContent,me.id());
   }
-  return detail(entryId,true);
+  var saved=detail(entryId,true);
+  if(before==null)activityLog.recordLog(me.id(),"FAQ_CREATED","FAQ",entryId,null,logValues(saved),"Thêm FAQ “"+saved.question()+"”"+(saved.published()?"":" (đang ẩn)"));
+  else{var changes=changes(before,saved);if(!changes.isEmpty())activityLog.recordLog(me.id(),"FAQ_UPDATED","FAQ",entryId,logValues(before),logValues(saved),"Sửa FAQ “"+saved.question()+"”: "+String.join(", ",changes));}
+  return saved;
  }
- @Transactional public Entry visibility(long id,boolean published,AppUserPrincipal me){moderator(me);if(jdbc.update("UPDATE faq_entries SET published=?,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",published,me.id(),id)==0)throw new ApiException(HttpStatus.NOT_FOUND,"Không tìm thấy FAQ.");return detail(id,true);}
+ @Transactional(isolation=Isolation.READ_COMMITTED) public Entry visibility(long id,boolean published,AppUserPrincipal me){
+  moderator(me);
+  if(jdbc.query("SELECT id FROM faq_entries WHERE id=? FOR UPDATE",(r,n)->r.getLong(1),id).isEmpty())throw new ApiException(HttpStatus.NOT_FOUND,"Không tìm thấy FAQ.");
+  var before=detail(id,true);
+  jdbc.update("UPDATE faq_entries SET published=?,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",published,me.id(),id);
+  var saved=detail(id,true);
+  if(before.published()!=published)activityLog.recordLog(me.id(),published?"FAQ_SHOWN":"FAQ_HIDDEN","FAQ",id,Map.of("status",status(before)),Map.of("status",status(saved)),(published?"Hiện FAQ “":"Ẩn FAQ “")+saved.question()+"”");
+  return saved;
+ }
+ private static String status(Entry e){return e.published()?"PUBLISHED":"HIDDEN";}
+ /** What the activity log keeps of an entry: how much it holds, never its answers. */
+ private static Map<String,Object> logValues(Entry e){
+  var values=new LinkedHashMap<String,Object>();
+  values.put("question",e.question());values.put("topic",e.topicName());values.put("status",status(e));values.put("links",e.resources().size());values.put("communityAnswers",e.answers().size());
+  return values;
+ }
+ /** The parts a save changed, in the order of the form; empty when it changed nothing (then the log gets no row). */
+ private static List<String> changes(Entry before,Entry after){
+  var parts=new ArrayList<String>();
+  if(!before.question().equals(after.question()))parts.add("câu hỏi");
+  if(!before.answer().equals(after.answer()))parts.add("câu trả lời");
+  if(!Objects.equals(before.topicCode(),after.topicCode()))parts.add("chủ đề");
+  if(!before.resources().equals(after.resources()))parts.add("liên kết");
+  if(before.answers().size()!=after.answers().size())parts.add("thêm câu trả lời từ cộng đồng");
+  if(before.published()!=after.published())parts.add(after.published()?"hiện":"ẩn");
+  return parts;
+ }
  private String sourceVisible(){return "b.blog_type='QA' AND b.status='PUBLISHED' AND c.status='PUBLISHED' AND c.parent_id IS NULL AND "+ActiveAuthors.of("b")+" AND "+ActiveAuthors.of("c");}
  public Page<Suggestion> suggestions(String q,boolean processed,int page,int size){
   paging(page,size);String search=query(q);
@@ -140,14 +173,16 @@ public class FaqService {
   var items=jdbc.query("SELECT b.id,c.id,b.title,c.content,c.like_count,c.updated_at,fs.faq_id"+from+" ORDER BY c.like_count DESC,c.updated_at DESC,c.id DESC LIMIT ? OFFSET ?",(r,n)->new Suggestion(r.getLong(1),r.getLong(2),r.getString(3),r.getString(4),r.getInt(5),r.getTimestamp(6).toInstant(),r.getObject(7,Long.class)),processed,search,search,size,(long)current*size);
   return new Page<>(items,total,current,size,pages);
  }
- @Transactional public void skip(Source source,AppUserPrincipal me){
+ @Transactional(isolation=Isolation.READ_COMMITTED) public void skip(Source source,AppUserPrincipal me){
   moderator(me);
-  var valid=jdbc.query("SELECT b.id FROM blogs b JOIN comments c ON c.id=b.best_comment_id AND c.blog_id=b.id WHERE b.id=? AND c.id=? AND "+sourceVisible()+" FOR UPDATE",(r,n)->r.getLong(1),source.questionId(),source.answerId());
+  var valid=jdbc.query("SELECT b.title FROM blogs b JOIN comments c ON c.id=b.best_comment_id AND c.blog_id=b.id WHERE b.id=? AND c.id=? AND "+sourceVisible()+" FOR UPDATE",(r,n)->r.getString(1),source.questionId(),source.answerId());
   if(valid.isEmpty())throw new ApiException(HttpStatus.CONFLICT,"Đề xuất đã thay đổi. Hãy tải lại.");
   if(jdbc.queryForObject("SELECT COUNT(*) FROM faq_sources WHERE question_id=? AND answer_id=? AND status='USED'",Integer.class,source.questionId(),source.answerId())>0)throw new ApiException(HttpStatus.CONFLICT,"Đề xuất đã được xử lý.");
+  boolean skippedBefore=jdbc.queryForObject("SELECT COUNT(*) FROM faq_sources WHERE question_id=? AND answer_id=? AND status='SKIPPED'",Integer.class,source.questionId(),source.answerId())>0;
   // Skipping again keeps one SKIPPED row and records the last Moderator (never its time, as before); never turns a
   // USED row back
   jdbc.update("INSERT INTO faq_sources(question_id,answer_id,status,processed_by) VALUES (?,?,'SKIPPED',?) ON DUPLICATE KEY UPDATE processed_by=IF(status='SKIPPED',VALUES(processed_by),processed_by)",source.questionId(),source.answerId(),me.id());
+  if(!skippedBefore)activityLog.recordLog(me.id(),"FAQ_SUGGESTION_SKIPPED","QUESTION",source.questionId(),null,Map.of("answerId",source.answerId()),"Bỏ qua đề xuất FAQ từ câu hỏi “"+valid.get(0)+"”");
  }
  private static ApiException bad(String message){return new ApiException(HttpStatus.BAD_REQUEST,message);}
 }

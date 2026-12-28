@@ -77,8 +77,37 @@ class LoginFlowTest {
         changedSettings.forEach((key, value) ->
                 jdbc.update("UPDATE system_settings SET setting_value = ? WHERE setting_key = ?", value, key));
         for (long id : created) {
+            jdbc.update("DELETE FROM activity_logs WHERE actor_id = ?", id);
             jdbc.update("DELETE FROM users WHERE id = ?", id);
         }
+    }
+
+    @Test
+    void aStaffSignInLeavesOneRowInTheActivityLogAndAMembersNone() throws Exception {
+        for (String role : List.of("ADMIN", "MODERATOR", "ACADEMIC_MANAGER")) {
+            long id = user("ACTIVE", HASH);
+            jdbc.update("UPDATE users SET role = ? WHERE id = ?", role, id);
+            login(email(id), WRONG_PASSWORD).andExpect(status().isUnauthorized());
+            assertThat(signIns(id)).as(role + ", wrong password").isEmpty();
+            login(email(id), PASSWORD).andExpect(status().isOk());
+            assertThat(signIns(id)).as(role).singleElement().satisfies(row -> {
+                assertThat(row).containsEntry("actor_role", role).containsEntry("target_type", "USER")
+                        .containsEntry("target_id", id).containsEntry("description", "Đăng nhập bằng mật khẩu");
+                assertThat((String) row.get("new_value")).isEqualTo("{\"method\": \"PASSWORD\"}");
+                assertThat(row.get("old_value")).isNull();
+            });
+            jdbc.update("UPDATE users SET status = 'LOCKED' WHERE id = ?", id);
+            login(email(id), PASSWORD).andExpect(jsonPath("$.message").value(BLOCKED));
+            assertThat(signIns(id)).as(role + ", locked").hasSize(1);
+        }
+        long member = user("ACTIVE", HASH);
+        login(email(member), PASSWORD).andExpect(status().isOk());
+        assertThat(signIns(member)).isEmpty();
+    }
+
+    private List<Map<String, Object>> signIns(long id) {
+        return jdbc.queryForList("SELECT actor_role, target_type, target_id, old_value, new_value, description "
+                + "FROM activity_logs WHERE actor_id = ? AND action = 'SIGN_IN'", id);
     }
 
     @Test
