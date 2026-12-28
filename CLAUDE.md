@@ -846,6 +846,11 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
     `common/security/PageAccountCheck`): when another account signed in in another tab meanwhile → 409, nothing saved,
     the text stays. Without the header (mobile app, other pages) nothing is checked; the author always comes from the
     session.
+- Links (`ContentFilter.links`): since 28/12/2026 also .win, .bet, .tk, .be…, addresses in numbers ("192.168.1.5/login",
+  not "1.250.100.200 đồng" nor "mục 1.2.3.4"), "hxxps://" and, only before a path, `PATH_TLDS` ("abc.ai/x"). Not links:
+  "ASP.NET" (`NAMES_WITH_A_DOT`) and a sentence missing its space ("Tokyo.co ai biết", `missingSpace`; the price:
+  "vay.me nhé" passes). A number right after the label of a code ("Mã hồ sơ 0351234567", MST, 受付番号; `CODE_LABEL`,
+  digits together) is no telephone; "mã số 09…" still is.
 - Edit ("Sửa bài" / "Sửa câu hỏi", `BlogWriteService.update`): `GET /api/blogs/{id}/edit` (and `/api/questions/{id}/edit`)
   returns the post, its media and the compose options (author only; PUBLISHED, PROCESSING or REJECTED, else 404);
   `PUT /api/blogs/{id}` (and `/api/questions/{id}`) takes the create fields + `keepMediaIds` (attached media to keep,

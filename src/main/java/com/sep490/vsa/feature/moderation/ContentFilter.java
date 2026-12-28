@@ -330,13 +330,30 @@ public class ContentFilter {
             "com", "net", "org", "info", "biz", "vn", "jp", "xyz", "icu", "io", "co", "me", "ly", "gl", "to", "gg",
             "cc", "id", "at", "so", "ee", "in", "tv", "ws", "pw", "cn", "ru", "kr", "th", "ph", "my", "sg", "tw",
             "hk", "us", "uk", "de", "fr", "eu", "site", "link", "click", "shop", "top", "vip", "online", "store",
-            "app", "dev", "club", "live", "fun", "work", "asia", "pro", "mobi");
+            "app", "dev", "club", "live", "fun", "work", "asia", "pro", "mobi",
+            // Cheap endings of betting and phishing sites, and youtu.be
+            "win", "bet", "bid", "buzz", "cyou", "cfd", "sbs", "loan", "loans", "website", "space", "cloud", "digital",
+            "tk", "be");
+    /**
+     * Endings that make a link only before a path and in lower case ("abc.ai/x", "abc.gd/x"): alone they are words or
+     * abbreviations more often than addresses ("ở Tokyo.ai biết", "vui.la", "500.ml"). Left out: "tr", "ng", "ca",
+     * "hn", "mm" ("20.tr/tháng", "2.ng/phòng", "8h.ca/tuần", "tp.hn/tp.hcm", "dd.mm/yyyy"). Cần chốt.
+     */
+    static final Set<String> PATH_TLDS = Set.of(
+            "ac", "ae", "ag", "ai", "am", "ar", "au", "bg", "br", "bz", "cf", "ch", "cl", "cx", "cz", "dk", "es", "fi",
+            "fm", "ga", "gd", "gq", "gr", "gs", "hu", "ie", "il", "im", "ir", "is", "it", "la", "li", "lt", "lu", "lv",
+            "ml", "mn", "ms", "mu", "mx", "nl", "no", "nu", "nz", "pe", "pk", "pl", "pt", "ro", "rs", "sc", "se", "sh",
+            "si", "sk", "st", "su", "tc", "ua", "vc", "za", "art", "blog", "book", "page", "life", "world", "today",
+            "news", "media", "team", "group", "game", "games", "chat", "email", "zone", "run", "lol", "finance", "money",
+            "cash", "credit", "trade", "best", "casino", "poker");
+    /** Names with the shape of a domain that are no address when they stand alone. */
+    static final Set<String> NAMES_WITH_A_DOT = Set.of("asp.net", "vb.net", "ado.net", "ml.net");
     /**
      * Endings that are never an ordinary word or abbreviation, so they make a link whatever their case ("ABC.COM").
      * The other endings make a link only in lower case or before a path ("abc.in", "abc.IN/x"), so a sentence that
      * misses a space ("ga Ueno.In vé…", "ngon.Top 1") or an abbreviation ("T7.CN", "hàng Nhật.VN") is not one. Cần chốt.
      */
-    static final Set<String> ANY_CASE_TLDS = Set.of("com", "net", "org", "biz", "xyz", "icu");
+    static final Set<String> ANY_CASE_TLDS = Set.of("com", "net", "org", "biz", "xyz", "icu", "bet", "cyou");
     /** Shortened links hide where they lead: nobody may post them. youtu.be is not one (it only opens YouTube). */
     static final Set<String> SHORTENERS = Set.of(
             "bit.ly", "tinyurl.com", "goo.gl", "t.co", "ow.ly", "is.gd", "cutt.ly", "rb.gy", "shorturl.at",
@@ -359,7 +376,19 @@ public class ContentFilter {
     static final Set<String> WORD_ENDINGS = Set.of(
             "so", "to", "in", "my", "me", "co", "ly", "ru", "de", "top", "shop", "live", "fun", "pro",
             "app", "link", "online", "tv", "vip", "club", "store", "click", "site", "work",
-            "th", "ph", "cn", "id", "at", "us", "gg", "cc");
+            "th", "ph", "cn", "id", "at", "us", "gg", "cc", "tk", "be", "space");
+    /**
+     * Endings that are Vietnamese words typed without accents ("có", "to", "in", "so", "mẹ", "Mỹ", "để", "bé") or
+     * "tk" (tài khoản). After a Vietnamese syllable or a Japanese name and before another word they start the next
+     * sentence: "Mình ở Tokyo.co ai biết", "hay lam.co ai di", but "nhanvisa.co", "abc.co nhé" are links
+     * ({@link #missingSpace}). Cần chốt.
+     */
+    static final Set<String> SENTENCE_STARTS = Set.of("co", "to", "in", "so", "me", "my", "de", "be", "tk");
+    /** A name in Japanese syllables, as "Tokyo", "Shinjuku", "Nippori" (compared in lower case). */
+    private static final Pattern ROMAJI = Pattern.compile(
+            "(?:(?:[kgnhbpmr]y|sh|ch|t?ts|tch|kk|pp|ss|tt|[kgsztdnhbpmrjfwy])?[aiueo]|n)+");
+    /** Longest syllable or name compared with the patterns above (no recursion on a long run of letters). */
+    private static final int NAME_MAX = 20;
     /**
      * A bare domain (no "http(s)://" or "www.") is a link only when its labels are ASCII letters, digits and hyphens
      * once {@link #unmask} has undone fullwidth and look-alike letters: "nhà.me", "chợ.to", "hỏi.in" are sentences
@@ -388,9 +417,17 @@ public class ContentFilter {
      * at most 21 labels, so a domain at its end is still found.
      */
     private static final Pattern URL_OR_HOST = Pattern.compile(
-            "(?<url>(?<![\\p{L}\\p{N}])(?:https?://|www\\.)\\S+)"
+            "(?<url>(?<![\\p{L}\\p{N}])(?:h(?:tt|xx)ps?://|www\\.)\\S+)"
                     + "|(?<host>(?<![\\p{L}\\p{N}-])[\\p{L}\\p{N}-]++(?:\\.[\\p{L}\\p{N}-]++){1,20}+)",
             Pattern.CASE_INSENSITIVE);
+
+    private static final String OCTET = "(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)";
+    /**
+     * An address in numbers: "192.168.1.5/login", "103.140.249.78:8080". The numbers of a full "https://…" are part of
+     * that link. See {@link #numericHost} for what is a price or a chapter number instead.
+     */
+    private static final Pattern NUMERIC_HOST = Pattern.compile("(?<![\\p{L}\\p{N}./@:-])(?<ip>" + OCTET + "(?:\\."
+            + OCTET + "){3})(?!\\p{L}|\\p{N}|\\.\\p{N})(?<rest>(?::\\d{2,5})?(?:/\\S*)?)");
 
     // ---------------------------------------------------------------- contact details (BR-22)
 
@@ -416,6 +453,17 @@ public class ContentFilter {
             "(?!0\\d0" + HYPHEN + ")0\\d{1,4}" + HYPHEN + "\\d{1,4}" + HYPHEN + "\\d{4}");
     /** Japanese service numbers that look like Vietnamese mobiles: navi-dial 0570 (immigration, Japan Post…). */
     private static final List<String> JP_SERVICE_PREFIXES = List.of("0570");
+    /**
+     * Words right before a number that say it is the code of a paper, a parcel or a taxpayer, not a telephone:
+     * "Mã hồ sơ 0351234567", "MST: 0312345678", "受付番号 …" ("電話番号" is a telephone). Read on the folded text; the
+     * digits must stand together, as a code is written. Cần chốt.
+     */
+    private static final Pattern CODE_LABEL = Pattern.compile("(?:(?<![\\p{L}\\p{N}])(?:ma (?:so )?(?:ho so|don(?: hang)?|van don"
+            + "|buu kien|buu pham|tra cuu|tham chieu|dat cho|thue|sinh vien|hoc vien)|so (?:ho so|van don|don hang"
+            + "|tham chieu|hoa don)|mst|tracking(?: number)?)|(?<!電話|携帯|連絡先)番号)(?: cua (?:minh|em|toi))?(?: la)?"
+            + "[\\s:：#=]*$");
+    /** How far before a number its label is looked for. */
+    private static final int CODE_LABEL_WINDOW = 40;
     /** Chat apps people move a conversation to, to scam out of sight. Cần chốt. */
     private static final String MESSENGERS = "zalo|line|telegram|tele|tg|wechat|viber|kakao(?:talk)?|whatsapp";
     private static final String CHAT_SEP = "[\\s:=\\-\\u2013\\u2014]";
@@ -2175,7 +2223,28 @@ public class ContentFilter {
                 bareHosts(copy, m.start("host"), m.end("host"), found);
             }
         }
+        m = NUMERIC_HOST.matcher(copy);
+        while (m.find()) {
+            if (numericHost(m.group("ip"), m.group("rest"))) {
+                found.add(m.group());
+            }
+        }
         return found;
+    }
+
+    /**
+     * Whether four numbers with dots are an address: with a port or a path when the first has two digits or more
+     * ("10.0.0.1/admin", not chapter "1.2.3.4/5"); alone when the first two have two digits or more and one has three
+     * ("192.168.1.5"), and not grouped like a price ("1.250.100.200").
+     */
+    private static boolean numericHost(String ip, String rest) {
+        String[] parts = ip.split("\\.");
+        if (!rest.isEmpty()) {
+            return parts[0].length() >= 2;
+        }
+        boolean price = parts[1].length() == 3 && parts[2].length() == 3 && parts[3].length() == 3;
+        return !price && parts[0].length() >= 2 && parts[1].length() >= 2
+                && Arrays.stream(parts).anyMatch(p -> p.length() == 3);
     }
 
     /**
@@ -2202,7 +2271,9 @@ public class ContentFilter {
         boolean pathFollows = end >= 0 && end < copy.length() && copy.charAt(end) == '/';
         int last = -1;
         for (int i = 1; i < labels.length; i++) {
-            if (endsLink(labels[i], pathFollows && i == labels.length - 1)) {
+            boolean beforePath = pathFollows && i == labels.length - 1;
+            if (endsLink(labels[i], beforePath) || beforePath && PATH_TLDS.contains(labels[i])
+                    && labels[i - 1].chars().anyMatch(Character::isLetter)) {
                 last = i;
             }
         }
@@ -2215,6 +2286,10 @@ public class ContentFilter {
             return Optional.empty();
         }
         String link = String.join(".", Arrays.copyOf(labels, last + 1));
+        if (!pathFollows && (NAMES_WITH_A_DOT.contains(link.toLowerCase(Locale.ROOT))
+                || last == 1 && last == labels.length - 1 && end >= 0 && missingSpace(labels[0], labels[1], copy, end))) {
+            return Optional.empty();
+        }
         if (last == labels.length - 1 && pathFollows) {
             int stop = end;
             while (stop < copy.length() && !Character.isWhitespace(copy.charAt(stop))) {
@@ -2223,6 +2298,21 @@ public class ContentFilter {
             link += copy.substring(end, stop);
         }
         return Optional.of(link);
+    }
+
+    /**
+     * "Tokyo.co ai biết": a sentence that misses the space after its full stop, not the domain "tokyo.co". The word
+     * after the dot is one that starts a sentence ({@link #SENTENCE_STARTS}), another word follows, and before the dot
+     * stands a Vietnamese syllable ("lam") or a name in Japanese syllables with its capital ("Tokyo").
+     */
+    private static boolean missingSpace(String before, String after, String copy, int end) {
+        if (!SENTENCE_STARTS.contains(after) || before.length() > NAME_MAX || end + 1 >= copy.length()
+                || !Character.isWhitespace(copy.charAt(end)) || !Character.isLetter(copy.charAt(end + 1))) {
+            return false;
+        }
+        String word = before.toLowerCase(Locale.ROOT);
+        return SYLLABLE.matcher(word).matches()
+                || Character.isUpperCase(before.charAt(0)) && ROMAJI.matcher(word).matches();
     }
 
     private static boolean endsLink(String label, boolean beforePath) {
@@ -2272,17 +2362,31 @@ public class ContentFilter {
         List<String> found = new ArrayList<>();
         Matcher m = VN_MOBILE.matcher(copy);
         while (m.find()) {
-            if (!landlineOrService(m.group("number"))) {
+            if (!landlineOrService(m.group("number")) && !codeNumber(copy, m)) {
                 found.add(m.group());
             }
         }
-        for (Pattern pattern : List.of(JP_MOBILE, CHAT_ID)) {
-            m = pattern.matcher(copy);
-            while (m.find()) {
+        m = JP_MOBILE.matcher(copy);
+        while (m.find()) {
+            if (!codeNumber(copy, m)) {
                 found.add(m.group());
             }
+        }
+        m = CHAT_ID.matcher(copy);
+        while (m.find()) {
+            found.add(m.group());
         }
         return found;
+    }
+
+    /** The digits stand together right after the label of a code ({@link #CODE_LABEL}). */
+    private static boolean codeNumber(String copy, Matcher number) {
+        String text = number.group();
+        if (!text.chars().allMatch(c -> c >= '0' && c <= '9')) {
+            return false;
+        }
+        int from = Math.max(0, number.start() - CODE_LABEL_WINDOW);
+        return CODE_LABEL.matcher(VietnameseText.fold(copy.substring(from, number.start()))).find();
     }
 
     /** A number shaped like a Vietnamese mobile that is a Japanese landline or service number instead. */
