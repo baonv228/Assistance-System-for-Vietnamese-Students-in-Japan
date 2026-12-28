@@ -424,7 +424,12 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   "Lịch sử điểm" = `GET /api/me/points?page=` (`feature/user/PointHistoryService`, 20 a page, newest first: delta, reason
   label, the content's title and a link only while it can still be seen; plain SQL over `point_transactions`). The
   points on the member Home link to `/profile#points`. `PointService.add` keeps `users.points` ≥ 0 (`GREATEST`), the
-  history keeps every point taken. Sample data sets `users.points` without history lines ("Chưa có lần cộng hoặc trừ
+  history keeps every point taken. Locks of points (28/12/2026, after a deadlock between a new post and the end of an
+  earlier post's scan): the member's users row for writing first, then the lines (a line's foreign key only shares that
+  row, and MySQL before 8.0.29 cannot turn the shared lock into the other one while somebody waits). Two members →
+  `PointService.lockAccounts` (id order) before the first change; a new post, review, pin or event review that is
+  published and paid at once locks its author's row after DAY and before its first insert, never while files are
+  uploaded. Test: `PointLocksFlowTest`. Sample data sets `users.points` without history lines ("Chưa có lần cộng hoặc trừ
   điểm nào được ghi lại."). Rank badges next to names elsewhere (reviews, posts, comments) are not done yet.
 - "Báo cáo nội dung" (UC-M03, UC-M04; `feature/report`: `ReportCaseService`, `ReportCaseRepository`, `ReportCaseController`,
   `ReportCaseDtos`; page `/moderator/reports`, `mod-reports.js`). `GET /api/moderator/reports?tab=URGENT|NORMAL|REMOVED&kind=POST|QA|

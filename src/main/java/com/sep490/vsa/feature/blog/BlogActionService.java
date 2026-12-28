@@ -231,8 +231,11 @@ public class BlogActionService {
             return;
         }
         if (blog.bestCommentId() != null) {
-            repository.findComment(blog.bestCommentId()).ifPresent(previous ->
-                    points.withdrawAll(previous.authorId(), "COMMENT", previous.id(), "BEST_ANSWER_CHANGED"));
+            repository.findComment(blog.bestCommentId()).ifPresent(previous -> {
+                // Both writers at once: another asker may be moving the points the other way at this moment
+                points.lockAccounts(previous.authorId(), answer.authorId());
+                points.withdrawAll(previous.authorId(), "COMMENT", previous.id(), "BEST_ANSWER_CHANGED");
+            });
         }
         repository.setBestComment(blogId, commentId);
         points.add(answer.authorId(), PointService.BEST_ANSWER, "BEST_ANSWER", "COMMENT", commentId);

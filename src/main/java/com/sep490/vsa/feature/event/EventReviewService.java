@@ -181,6 +181,9 @@ public class EventReviewService {
 
         // Save
         boolean waits = !files.isEmpty() || suspicion.isPresent();
+        if (!waits) {
+            points.lockAccounts(authorId);               // paid at the end: before any row that refers to the author
+        }
         String status = waits ? "PROCESSING" : "PUBLISHED";
         long reviewId = repository.insertReview(authorId, eventId, event.reviewYear(), rating, content, status, now);
         int order = 0;

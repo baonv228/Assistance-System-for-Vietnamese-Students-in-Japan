@@ -246,8 +246,11 @@ public class BlogWriteService {
 
         // 6. Save. The topics are read again and kept FOR SHARE (a Moderator may have hidden or deleted one since
         // step 1). New map places are added first; then every place must still be on the map (a Moderator may
-        // have removed one since step 1)
+        // have removed one since step 1). A post published now is paid at the end: its author's row is locked first
         boolean waits = !files.isEmpty() || suspicion.isPresent();
+        if (!waits) {
+            repository.lockAuthor(authorId);
+        }
         checkTopicsStillOffered(d.topicIds());
         Set<Long> placeSet = new LinkedHashSet<>(d.placeIds());
         placeSet.addAll(places.save(picks, authorId));

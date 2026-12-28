@@ -8,6 +8,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.temporal.ChronoUnit;
+import java.util.stream.Stream;
 
 /**
  * Adds and withdraws points. Every change is a row in {@code point_transactions};
@@ -15,6 +16,11 @@ import java.time.temporal.ChronoUnit;
  * every point taken).
  * Point rules (SRS 1.1 (8)): review +10, approved pin +15, best answer +5, removed content −20, and a user
  * who deletes their own content loses the points that content earned.
+ *
+ * <p>Locks: the member's {@code users} row first, for writing, then the lines. A line inserted first only shares that
+ * row (its foreign key), and two transactions sharing it can never both go on to change it: MySQL ends one of them
+ * (a post saved while the scan of an earlier one of its author ended). A transaction that changes the points of two
+ * members takes both rows with {@link #lockAccounts} before the first change.
  */
 @Service
 @Transactional(propagation = Propagation.MANDATORY)
@@ -46,13 +52,20 @@ public class PointService {
         if (delta == 0) {
             return;
         }
+        // The total first: it takes the users row for writing at once (see the class comment)
+        jdbc.update("UPDATE users SET points = GREATEST(0, points + ?) WHERE id = ?", delta, userId);
         jdbc.update("""
                 INSERT INTO point_transactions (user_id, delta, reason, ref_type, ref_id, created_at)
                 VALUES (?, ?, ?, ?, ?, ?)""", userId, delta, reason, refType, refId,
                 // created_at is DATETIME in seconds: cut, so MySQL never rounds 23:59:59.6 of a month's last day into the
                 // next month (the monthly cap of the quest points, QuestPoints, reads these lines by Japan month)
                 Timestamp.from(clock.instant().truncatedTo(ChronoUnit.SECONDS)));
-        jdbc.update("UPDATE users SET points = GREATEST(0, points + ?) WHERE id = ?", delta, userId);
+    }
+
+    /** The members' {@code users} rows, locked for writing until the transaction ends, always in id order. */
+    public void lockAccounts(Long... userIds) {
+        Stream.of(userIds).distinct().sorted().forEach(id ->
+                jdbc.queryForList("SELECT id FROM users WHERE id = ? FOR UPDATE", Long.class, id));
     }
 
     /**
@@ -69,6 +82,7 @@ public class PointService {
 
     /** Takes back whatever the content still gives this user (nothing happens when the balance is 0 or less). */
     public void withdrawAll(long userId, String refType, long refId, String reason) {
+        lockAccounts(userId);
         int balance = balanceFor(userId, refType, refId);
         if (balance > 0) {
             add(userId, -balance, reason, refType, refId);

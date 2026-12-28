@@ -210,6 +210,9 @@ public class PinService {
         }
 
         boolean waiting = !files.isEmpty() || suspicion.isPresent();
+        if (!waiting) {
+            points.lockAccounts(userId);                 // paid at the end: before any row that refers to the author
+        }
         long placeId = repository.insertPin(userId, nameVi, nameJa, nameEn, r.categoryId(), address, r.lat(), r.lng(),
                 areaId, now);
         Map<String, Object> created = new LinkedHashMap<>();

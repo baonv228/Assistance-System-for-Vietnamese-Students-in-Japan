@@ -175,6 +175,9 @@ public class ReviewService {
         filter.checkQrKeywords(MediaService.qrCodesOfPhotos(files));
 
         boolean waiting = !files.isEmpty() || suspicion.isPresent();
+        if (!waiting) {
+            points.lockAccounts(authorId);               // paid at the end: before any row that refers to the author
+        }
         long target = placeId != null ? activePlace(placeId) : activePlace(places.save(picks, authorId).get(0));
         if (repository.outsideJapan(target)) {           // the transaction rolls back a place added just now
             throw ApiException.invalid(ONLY_JAPAN, Map.of("place", ONLY_JAPAN));

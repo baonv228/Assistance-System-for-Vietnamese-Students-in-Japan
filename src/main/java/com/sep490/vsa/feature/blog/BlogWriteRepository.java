@@ -72,6 +72,15 @@ public class BlogWriteRepository {
                 UsageCounters.VIDEOS));
     }
 
+    /**
+     * The author's users row, locked for writing until the transaction ends. For a post that earns its points in the
+     * same transaction: taken before the first row that refers to the author, whose foreign key would only share the
+     * row ({@link com.sep490.vsa.feature.user.PointService}: a shared row changed at the end can deadlock).
+     */
+    public void lockAuthor(long authorId) {
+        jdbc.queryForList("SELECT id FROM users WHERE id = ? FOR UPDATE", Long.class, authorId);
+    }
+
     /** Counts a new post (or review) and a video; 0 adds nothing. After {@link #lockUsage} in the same transaction. */
     public void addUsage(long userId, LocalDate day, int posts, int videos) {
         UsageCounters.add(jdbc, userId, day, UsageCounters.POSTS, posts);
