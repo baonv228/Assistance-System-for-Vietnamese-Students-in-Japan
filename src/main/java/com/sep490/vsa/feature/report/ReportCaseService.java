@@ -189,8 +189,8 @@ public class ReportCaseService {
             notifications.send(r.id(), REPORT_RESOLVED,
                     "Cảm ơn bạn đã báo cáo. Moderator đã gỡ nội dung vi phạm.", null, null);
         }
-        activityLog.recordLog(moderatorId, "REPORT_REMOVED", c.targetType(), c.targetId(), Map.of("caseId", caseId),
-                Map.of("reason", because), "Gỡ " + label(c) + ": " + because);
+        activityLog.recordLog(moderatorId, "REPORT_REMOVED", c.targetType(), c.targetId(), logValues(c),
+                Map.of("status", "REMOVED", "reason", because), "Gỡ " + logged(c) + ": " + because);
         return new Done("Đã gỡ nội dung và trừ " + Math.abs(PointService.CONTENT_REMOVED) + " điểm của tác giả.");
     }
 
@@ -225,8 +225,9 @@ public class ReportCaseService {
                         + DAY.format(until.atZone(JAPAN)) + " vì có quá nhiều báo cáo sai.", null, null);
             }
         }
-        activityLog.recordLog(moderatorId, "REPORT_DISMISSED", c.targetType(), c.targetId(), Map.of("caseId", caseId),
-                Map.of("restored", wasHidden), "Báo cáo sai: " + label(c));
+        activityLog.recordLog(moderatorId, "REPORT_DISMISSED", c.targetType(), c.targetId(), logValues(c),
+                Map.of("restored", wasHidden), "Bỏ qua báo cáo sai về " + logged(c)
+                        + (wasHidden ? ", nội dung được hiện lại" : ""));
         return new Done(wasHidden ? "Đã khôi phục nội dung và đóng hồ sơ." : "Đã bỏ qua báo cáo và đóng hồ sơ.");
     }
 
@@ -260,8 +261,8 @@ public class ReportCaseService {
         points.add(c.authorId(), back, "CONTENT_RESTORED", pointRef(c), c.targetId());
         notifications.send(c.authorId(), CONTENT_RESTORED, what(c) + " đã được Moderator khôi phục. Bạn được hoàn "
                 + back + " điểm.", restoredRef(c), restoredId(c));
-        activityLog.recordLog(moderatorId, "REPORT_RESTORED", c.targetType(), c.targetId(), Map.of("caseId", caseId),
-                Map.of("status", "PUBLISHED"), "Khôi phục " + label(c));
+        activityLog.recordLog(moderatorId, "REPORT_RESTORED", c.targetType(), c.targetId(), logValues(c),
+                Map.of("status", "PUBLISHED"), "Khôi phục " + logged(c));
         return new Done("Đã khôi phục nội dung và hoàn " + back + " điểm cho tác giả.");
     }
 
@@ -395,6 +396,31 @@ public class ReportCaseService {
             case "REVIEW" -> "Review của bạn về “" + c.title() + "”";
             default -> "Một tin nhắn của bạn";
         };
+    }
+
+    /**
+     * The content as the Admin's activity log names it: its kind, its writer and the title it stands under, never the
+     * text of a comment, review or message.
+     */
+    private static String logged(CaseRow c) {
+        String writer = " của " + c.authorName();
+        return switch (c.kind()) {
+            case "POST" -> "bài viết “" + c.title() + "”" + writer;
+            case "QA" -> "câu hỏi “" + c.title() + "”" + writer;
+            case "ANSWER" -> "câu trả lời" + writer + " ở “" + c.title() + "”";
+            case "COMMENT" -> "bình luận" + writer + " ở “" + c.title() + "”";
+            case "REVIEW" -> "review" + writer + " về “" + c.title() + "”";
+            default -> "tin nhắn" + writer;
+        };
+    }
+
+    /** The state before the decision, for the activity log. */
+    private static Map<String, Object> logValues(CaseRow c) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        values.put("caseId", c.id());
+        values.put("authorId", c.authorId());
+        values.put("status", c.contentStatus());
+        return values;
     }
 
     private static String authorText(CaseRow c, String because) {

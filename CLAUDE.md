@@ -253,6 +253,16 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   The column is UNIQUE under utf8mb4_0900_ai_ci (accents ignored), so MySQL still cannot store "vậy nóng" or
   "vay nong" next to "vay nóng"; they are refused as duplicates before the INSERT.
 - Activity log (`ActivityLogService.recordLog` takes maps, written as JSON by Jackson; description cut to 1000).
+  Every staff action has its row; since 26/12/2026 also the guides (GUIDE_CREATED / UPDATED / DELETED, target GUIDE), the
+  FAQ (FAQ_CREATED / UPDATED / SHOWN / HIDDEN, target FAQ; FAQ_SUGGESTION_SKIPPED, target QUESTION) and staff sign-ins
+  (`SIGN_IN`, target USER = themselves, `{method}` PASSWORD / GOOGLE / FACEBOOK, written by `SessionSignIn` for every role
+  but USER: a Member's sign-in is not logged, "cần chốt" against SRS GBR-12). A save that changes nothing leaves no row;
+  rows name titles and what changed, never the text of a guide, answer, comment, review or message; report rows name the
+  kind, title and writer. `getRecentLogs` / `getRecentLogsForUser` leave SIGN_IN out. The names of action codes, targets
+  and roles and both filters of the log page are in `assets/js/lib/admin-log-view.js`: a new code or target needs its row
+  there (`admin-log-view.test.mjs` reads the codes from the Java files and fails without it); `newestOnly` draws only the
+  answer to the newest choice of filters. `showModal` of `admin-layout.js` closes on Escape (not while its write runs) and
+  gives the focus back to the button that opened it.
   Pages ordered by created_at, id. Every day 03:30 Japan time `purgeOldLogs` deletes rows older than `log_keep_days`
   (30–3650) **except target PLACE** (the place history, kept for good, see "Moderator place pages") and
   `feature/auth/EmailCodeCleanup` deletes sign-up codes (`user_tokens` rows with an email) older than 7 days that are

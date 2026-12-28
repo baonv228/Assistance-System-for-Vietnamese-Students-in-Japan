@@ -620,6 +620,32 @@ class AdminInsightFlowTest {
     }
 
     @Test
+    void signInsAreInTheLogButNeverPushWorkOutOfTheShortLists() throws Exception {
+        long adminId = user("ADMIN", "ACTIVE", 30);
+        MockHttpSession admin = signIn(adminId);
+        String work = "việc " + UUID.randomUUID();
+        jdbc.update("INSERT INTO activity_logs (actor_id, actor_role, action, target_type, description) "
+                + "VALUES (?, 'ADMIN', 'SETTING_UPDATE', 'SETTING', ?)", adminId, work);
+        for (int i = 0; i < 11; i++) {
+            signIn(adminId);
+        }
+        assertThat(count("activity_logs WHERE action = 'SIGN_IN' AND actor_role = 'ADMIN' AND actor_id = " + adminId)).isEqualTo(12);
+
+        String log = mvc.perform(get("/api/admin/logs").param("action", "SIGN_IN").param("role", "ADMIN").session(admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(JsonPath.<Integer>read(log, "$.data.total")).isGreaterThanOrEqualTo(12);
+        assertThat(JsonPath.<String>read(log, "$.data.items[0].description")).isEqualTo("Đăng nhập bằng mật khẩu");
+
+        String account = mvc.perform(get("/api/admin/accounts/" + adminId).session(admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(JsonPath.<List<String>>read(account, "$.data.safety.recentActivity[*].description")).containsExactly(work);
+        String dashboard = mvc.perform(get("/api/admin/dashboard/stats").session(admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(JsonPath.<List<String>>read(dashboard, "$.data.recentLogs[*].description")).contains(work);
+        assertThat(JsonPath.<List<String>>read(dashboard, "$.data.recentLogs[*].action")).doesNotContain("SIGN_IN");
+    }
+
+    @Test
     void newActivityLogsSnapshotActorRoleEvenIfTheirRoleLaterChanges() throws Exception {
         long actorId = user("ADMIN", "ACTIVE", 30);
         long readerId = user("ADMIN", "ACTIVE", 30);

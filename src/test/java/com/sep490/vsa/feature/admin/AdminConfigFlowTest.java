@@ -434,7 +434,7 @@ class AdminConfigFlowTest {
         assertThat(jsonOf(locked.get("old_value"))).containsExactly(Map.entry("status", "ACTIVE"));
         // (MySQL's JSON type keeps the keys in its own order)
         assertThat(jsonOf(locked.get("new_value"))).containsOnly(Map.entry("status", "LOCKED"), Map.entry("reason", kept));
-        assertThat((String) locked.get("description")).endsWith(". Lý do: " + kept).contains("thành LOCKED.");
+        assertThat((String) locked.get("description")).endsWith(". Lý do: " + kept).contains("thành “Đã khóa”.");
 
         mvc.perform(withCsrf(put("/api/admin/users/" + target + "/status"), admin)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -600,8 +600,10 @@ class AdminConfigFlowTest {
         return jdbc.queryForObject("SELECT setting_value FROM system_settings WHERE setting_key = ?", String.class, key);
     }
 
+    /** What the Admin changed: the row of the sign-in every test starts with is not one of them. */
     private long logsBy(long adminId) {
-        return jdbc.queryForObject("SELECT COUNT(*) FROM activity_logs WHERE actor_id = ?", Long.class, adminId);
+        return jdbc.queryForObject("SELECT COUNT(*) FROM activity_logs WHERE actor_id = ? AND action <> 'SIGN_IN'",
+                Long.class, adminId);
     }
 
     private Map<String, Object> logRow(long actorId, String action) {

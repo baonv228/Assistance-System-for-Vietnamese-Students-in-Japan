@@ -20,8 +20,11 @@ public class SocialAppLoginService {
     static final String EXPIRED = "Lần đăng nhập bằng Google hoặc Facebook này đã hết hạn. Vui lòng thử lại.";
     static final String LOCKED = "Tài khoản này đã bị khóa. Vui lòng liên hệ quản trị viên.";
 
-    /** Either the ACTIVE account to sign in, or the profile of a new person who still has to finish sign-up. */
-    public record Outcome(User user, PendingSocialSignup pending) {
+    /**
+     * Either the ACTIVE account to sign in, or the profile of a new person who still has to finish sign-up; and the
+     * provider that vouched for them (GOOGLE, FACEBOOK).
+     */
+    public record Outcome(User user, PendingSocialSignup pending, String provider) {
     }
 
     private final SocialAppCodes codes;
@@ -52,11 +55,11 @@ public class SocialAppLoginService {
             existing = socialLoginService.findOrLink(profile);
         }
         if (existing.isEmpty()) {
-            return new Outcome(null, profile);
+            return new Outcome(null, profile, profile.provider());
         }
         if (existing.get().getStatus() != UserStatus.ACTIVE) {
             throw ApiException.forbidden(LOCKED);
         }
-        return new Outcome(existing.get(), null);
+        return new Outcome(existing.get(), null, profile.provider());
     }
 }

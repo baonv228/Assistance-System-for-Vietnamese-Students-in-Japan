@@ -2,8 +2,8 @@
 // activity_logs, and filters them by the role of who did it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { actionLabel, actionBadgeClass } from "../../main/resources/static/assets/js/lib/admin-ui.js";
+import { actionFilterOptions, roleFilterOptions } from "../../main/resources/static/assets/js/lib/admin-log-view.js";
 import { adminClient } from "../../main/resources/static/assets/js/api/admin-client.js";
 
 // PlaceModerationRepository.HISTORY_WORDS keys + the "Vẫn mở cửa" row, which has no history line
@@ -14,7 +14,7 @@ const PLACE_CODES = ["PIN_CREATED", "PLACE_CREATED", "PIN_APPROVED", "PIN_REJECT
 // ActivityLogService.getLogs: "" = everyone, STAFF, then ROLE_FILTERS
 const SERVER_ROLES = ["", "STAFF", "ADMIN", "MODERATOR", "ACADEMIC_MANAGER", "USER"];
 
-const pageText = readFileSync(new URL("../../main/resources/static/assets/js/pages/adminLogs.js", import.meta.url), "utf8");
+const values = (options) => [...options.matchAll(/<option value="([^"]*)"/g)].map((m) => m[1]);
 
 test("every place event code has a Vietnamese label and a badge", () => {
     for (const code of PLACE_CODES) {
@@ -48,17 +48,12 @@ test("getLogs sends the role only when one is chosen", async () => {
 });
 
 test("the role filter offers exactly the roles the server filters by", () => {
-    const select = pageText.match(/<select id="logRoleFilter"[\s\S]*?<\/select>/);
-    assert.ok(select, "the page has the role filter");
-    const values = [...select[0].matchAll(/<option value="([^"]*)"/g)].map((m) => m[1]);
-    assert.deepEqual(values, SERVER_ROLES);
+    assert.deepEqual(values(roleFilterOptions()), SERVER_ROLES);
 });
 
 test("the action filter lists every place event code", () => {
-    const select = pageText.match(/<select id="logActionFilter"[\s\S]*?<\/select>/);
-    assert.ok(select, "the page has the action filter");
-    const values = new Set([...select[0].matchAll(/<option value="([^"]*)"/g)].map((m) => m[1]));
+    const offered = new Set(values(actionFilterOptions()));
     for (const code of PLACE_CODES) {
-        assert.ok(values.has(code), code);
+        assert.ok(offered.has(code), code);
     }
 });

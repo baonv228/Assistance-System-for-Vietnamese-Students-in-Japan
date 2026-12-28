@@ -296,6 +296,11 @@ class SocialAppLoginFlowTest {
                 .andExpect(jsonPath("$.data.user.role").value("ACADEMIC_MANAGER"))
                 .andExpect(jsonPath("$.data.user.homePath").value("/academic"));
         mvc.perform(get("/api/auth/me").session(app)).andExpect(jsonPath("$.data.role").value("ACADEMIC_MANAGER"));
+        // once, for the app's session: the browser that carried the round was never signed in
+        assertThat(jdbc.queryForList("SELECT CONCAT(actor_role, ' ', description) FROM activity_logs "
+                + "WHERE actor_id = ? AND action = 'SIGN_IN'", String.class, id))
+                .containsExactly("ACADEMIC_MANAGER Đăng nhập bằng Google");
+        jdbc.update("DELETE FROM activity_logs WHERE actor_id = ?", id);
     }
 
     @Test

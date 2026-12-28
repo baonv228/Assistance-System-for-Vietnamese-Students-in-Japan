@@ -543,7 +543,7 @@ public class AdminConfigService {
     }
 
     /** Nhãn tiếng Việt của một tham số (khóa nếu không có mô tả). */
-    static String labelOf(String settingKey) {
+    public static String labelOf(String settingKey) {
         SettingMeta meta = SETTING_METADATA.get(settingKey);
         return meta == null ? settingKey : meta.label();
     }

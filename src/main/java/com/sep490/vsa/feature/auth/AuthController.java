@@ -111,7 +111,7 @@ public class AuthController {
     public ApiResponse<CurrentUserResponse> login(@Valid @RequestBody LoginRequest body,
                                                   HttpServletRequest request, HttpServletResponse response) {
         User user = authService.login(body.email(), body.password());
-        sessionSignIn.signIn(user, request, response);
+        sessionSignIn.signIn(user, SessionSignIn.PASSWORD, request, response);
         return ApiResponse.ok("Đăng nhập thành công.", CurrentUserResponse.of(user));
     }
 
@@ -139,7 +139,7 @@ public class AuthController {
         PendingSocialSignup pending = pending(session);
         User user = socialLoginService.completeSignup(pending, body.displayName());
         session.removeAttribute(PendingSocialSignup.SESSION_KEY);
-        sessionSignIn.signIn(user, request, response);
+        sessionSignIn.signIn(user, pending.provider(), request, response);
         return ApiResponse.ok("Đăng ký thành công.", CurrentUserResponse.of(user));
     }
 
@@ -160,7 +160,7 @@ public class AuthController {
             if (session != null) {
                 session.removeAttribute(PendingSocialSignup.SESSION_KEY);   // a sign-up left unfinished before
             }
-            sessionSignIn.signIn(outcome.user(), request, response);
+            sessionSignIn.signIn(outcome.user(), outcome.provider(), request, response);
             return ApiResponse.ok("Đăng nhập thành công.",
                     SocialAppExchangeResponse.signedIn(CurrentUserResponse.of(outcome.user())));
         }

@@ -3,6 +3,7 @@ package com.sep490.vsa.feature.place;
 import com.sep490.vsa.common.exception.ApiException;
 import com.sep490.vsa.common.settings.SystemSettings;
 import com.sep490.vsa.feature.admin.ActivityLogService;
+import com.sep490.vsa.feature.admin.AdminConfigService;
 import com.sep490.vsa.feature.review.PinService;
 import com.sep490.vsa.feature.user.Ranks;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -101,7 +102,8 @@ public class PinSettingsService {
             oldValue.put("value", before);
             activityLog.recordLog(moderatorId, "SETTING_UPDATE", "SETTING", null, oldValue,
                     Map.of("value", e.getValue()),
-                    "Moderator đổi “" + e.getKey() + "”: " + before + " → " + e.getValue());
+                    "Đổi cài đặt “" + AdminConfigService.labelOf(e.getKey()) + "”: "
+                            + (before == null ? "chưa đặt" : before) + " → " + e.getValue());
         }
         return get();
     }
