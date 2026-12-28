@@ -97,6 +97,11 @@
 .comment.best { background: var(--ok-soft); border-radius: 12px; padding: 12px; border-top: 0; margin-bottom: 4px; }
 .best-badge { justify-self: start; }
 .comment.removed > .note { font-style: italic; }
+/* one's own comment waiting for approval, or refused (lib/held-view.js): nobody else sees it */
+.comment.held > .comment-body { padding-left: 10px; border-left: 3px dashed var(--line); }
+.comment-hold { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.comment-hold .badge { white-space: normal; }
+.comment-hold .note { overflow-wrap: anywhere; }
 .comment-body { font-size: 15px; overflow-wrap: anywhere; }
 .comment-body p + p { margin-top: 8px; }
 .comment-actions { gap: 2px; }

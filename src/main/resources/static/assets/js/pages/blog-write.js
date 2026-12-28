@@ -10,6 +10,7 @@
 import { apiClient, ApiError } from "../api/client.js";
 import { mountSiteHeader } from "../components/site-header.js";
 import { faqItem } from "../lib/faq-ui.js";
+import { editNote } from "../lib/held-view.js";
 import { isImageFile, isVideoFile, MB, shrinkToJpeg, unreadableImage, videoLength } from "../lib/media-files.js";
 import { esc, ic, loginUrl } from "../lib/ui.js";
 
@@ -185,7 +186,7 @@ async function loadOptions() {
     setupForm();
     if (!post && els.title.value) suggestFaqSoon();
     if (post) {
-        renderEditStatus(post.status);
+        renderEditStatus(post);
         initial = snapshot();
     }
 }
@@ -212,12 +213,8 @@ function fillForm(post) {
 }
 
 /** Editing a post that is not public yet: say why and what saving does. */
-function renderEditStatus(status) {
-    const note = {
-        PROCESSING: `Ảnh và video đang được quét; trong lúc này chỉ bạn thấy ${QUESTION ? "câu hỏi" : "bài"}.`,
-        REJECTED: `${QUESTION ? "Câu hỏi" : "Bài"} chưa được đăng vì ảnh hoặc video vi phạm Quy tắc cộng đồng `
-            + "(đã được gỡ). Sửa xong bấm “Lưu thay đổi” để đăng lại."
-    }[status];
+function renderEditStatus({ status, held }) {
+    const note = editNote(QUESTION ? "QA" : "POST", status, held);
     if (!note) return;
     els.quota.className = `alert quota ${status === "REJECTED" ? "full" : ""}`;
     els.quota.innerHTML = `${ic(status === "REJECTED" ? "block" : "hourglass_top")}<span>${esc(note)}</span>`;

@@ -35,6 +35,7 @@ async function csrfHeader(force = false) {
     return { [csrf.headerName]: csrf.token };
 }
 
+/** @param options fetch options, plus `whole`: answer { data, message } instead of the data alone */
 async function request(path, options = {}, retried = false) {
     const method = (options.method || "GET").toUpperCase();
     // FormData (file uploads): the browser sets multipart/form-data with its boundary itself
@@ -68,10 +69,12 @@ async function request(path, options = {}, retried = false) {
             || (response.status === 401 ? "Bạn chưa đăng nhập." : "Có lỗi xảy ra, vui lòng thử lại.");
         throw new ApiError(message, response.status, payload?.data || {});
     }
-    return payload?.data;
+    return options.whole ? { data: payload?.data, message: payload?.message } : payload?.data;
 }
 
 const post = (path, body) => request(path, { method: "POST", body: JSON.stringify(body ?? {}) });
+/** Sending or editing a comment: { data: the refreshed post, message }; the message names the word when it is held. */
+const sendComment = (path, method, body) => request(path, { method, body: JSON.stringify(body), whole: true });
 /** PUT {stars} to give or change a rating, DELETE (stars null) to remove it. */
 const rate = (path, stars) => stars == null ? request(path, { method: "DELETE" })
     : request(path, { method: "PUT", body: JSON.stringify({ stars }) });
@@ -285,13 +288,13 @@ export const apiClient = {
     blogs: (params = {}) => request(`/blogs?${toQuery(params)}`),
     blogOverview: () => request("/blogs/overview"),
 
-    // Post Detail (UC-10). Calls that change comments return the refreshed post.
+    // Post Detail (UC-10). Calls that change comments return the refreshed post (sending and editing: sendComment).
     blog: (id) => request(`/blogs/${id}`),
     likeBlog: (id, on) => request(`/blogs/${id}/like`, { method: on ? "POST" : "DELETE" }),
     saveBlog: (id, on) => request(`/blogs/${id}/save`, { method: on ? "POST" : "DELETE" }),
     deleteBlog: (id) => request(`/blogs/${id}`, { method: "DELETE" }),
     reportBlog: (id, body) => post(`/blogs/${id}/report`, body),
-    commentBlog: (id, body) => post(`/blogs/${id}/comments`, body),
+    commentBlog: (id, body) => sendComment(`/blogs/${id}/comments`, "POST", body),
     likeComment: (id, on) => request(`/comments/${id}/like`, { method: on ? "POST" : "DELETE" }),
     // "Đánh giá từ cộng đồng" of posts and of comments, answers and replies (questions are not rated): stars 1–5 gives
     // or changes the rating, null removes it; the answer is the new `rating`
@@ -299,7 +302,7 @@ export const apiClient = {
     rateComment: (id, stars) => rate(`/comments/${id}/rating`, stars),
     reportComment: (id, body) => post(`/comments/${id}/report`, body),
     deleteComment: (id) => request(`/comments/${id}`, { method: "DELETE" }),
-    updateComment: (id, content) => request(`/comments/${id}`, { method: "PUT", body: JSON.stringify({ content }) }),
+    updateComment: (id, content) => sendComment(`/comments/${id}`, "PUT", { content }),
 
     // Write Post (UC-11). createBlog takes FormData: part "post" (JSON {title, content, topicIds, placeIds,
     // externalPlaceIds}) + "images" (≤ 5) + "video" (≤ 1).
@@ -353,7 +356,7 @@ export const apiClient = {
     saveQuestion: (id, on) => request(`/questions/${id}/save`, { method: on ? "POST" : "DELETE" }),
     deleteQuestion: (id) => request(`/questions/${id}`, { method: "DELETE" }),
     reportQuestion: (id, body) => post(`/questions/${id}/report`, body),
-    answerQuestion: (id, body) => post(`/questions/${id}/answers`, body),
+    answerQuestion: (id, body) => sendComment(`/questions/${id}/answers`, "POST", body),
     chooseBestAnswer: (id, answerId) =>
         request(`/questions/${id}/best-answer`, { method: "PUT", body: JSON.stringify({ answerId }) }),
 
@@ -545,7 +548,16 @@ export const apiClient = {
     modReport: (id) => request(`/moderator/reports/${id}`),
     modRemoveReported: (id, body) => post(`/moderator/reports/${id}/remove`, body),
     modDismissReport: (id) => post(`/moderator/reports/${id}/dismiss`),
-    modRestoreReported: (id) => post(`/moderator/reports/${id}/restore`)
+    modRestoreReported: (id) => post(`/moderator/reports/${id}/restore`),
+    // "Chờ duyệt": content holding a suspicious word. params: { tab: WAITING|DONE, kind: POST|QA|ANSWER|COMMENT|REVIEW|
+    // EVENT_REVIEW, page } → { ready, items, page, size, total, waitingCount } (ready false: the server's database has
+    // no such content yet); an item adds { text, context, media, author, refuseReasons, version }. The decisions send
+    // that version back: 409 when the author changed the text meanwhile or somebody else decided
+    modHeld: (params = {}) => request(`/moderator/held?${toQuery(params)}`),
+    modHeldItem: (id) => request(`/moderator/held/${encodeURIComponent(id)}`),
+    modApproveHeld: (id, version) => post(`/moderator/held/${encodeURIComponent(id)}/approve`, { version }),
+    modRefuseHeld: (id, { version, reason, note }) =>
+        post(`/moderator/held/${encodeURIComponent(id)}/refuse`, { version, reason, note })
 };
 
 /** { q: "rác", topicIds: [1, 2] } → "q=r%C3%A1c&topicIds=1%2C2" (empty values are left out). */

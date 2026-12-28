@@ -17,13 +17,13 @@ const KINDS = {
         path: "/blog", get: (id) => apiClient.blog(id), like: (id, on) => apiClient.likeBlog(id, on), word: "bài viết",
         save: (id, on) => apiClient.saveBlog(id, on), report: (id, body) => apiClient.reportBlog(id, body),
         replies: (p) => p.commentCount, repliesWord: "bình luận", reply: "Bình luận", replyIcon: "chat_bubble",
-        processing: "Chỉ bạn thấy bài này cho đến khi quét xong"
+        processing: "Chỉ bạn thấy bài này cho đến khi kiểm duyệt xong"
     },
     QA: {
         path: "/qa", get: (id) => apiClient.question(id), like: (id, on) => apiClient.likeQuestion(id, on), word: "câu hỏi",
         save: (id, on) => apiClient.saveQuestion(id, on), report: (id, body) => apiClient.reportQuestion(id, body),
         replies: (p) => p.answerCount, repliesWord: "câu trả lời", reply: "Trả lời", replyIcon: "rate_review",
-        processing: "Chỉ bạn thấy câu hỏi này cho đến khi quét xong"
+        processing: "Chỉ bạn thấy câu hỏi này cho đến khi kiểm duyệt xong"
     }
 };
 
@@ -50,7 +50,7 @@ export function feedCard(p, kind, user, { top = "", topicHref = null, mark = esc
         p.pinned ? `<span class="badge">${ic("keep")}Đã ghim</span>` : "",
         kind === "QA" && p.solved ? `<span class="badge ok">${ic("check_circle")}Đã giải quyết</span>` : "",
         kind === "QA" && !p.solved && p.unanswered ? `<span class="badge lan">${ic("hourglass_empty")}Chưa ai trả lời</span>` : "",
-        p.status === "PROCESSING" ? `<span class="badge warn" title="${esc(k.processing)}">${ic("hourglass_top")}Đang quét ảnh/video</span>` : ""
+        p.status === "PROCESSING" ? `<span class="badge warn" title="${esc(k.processing)}">${ic("hourglass_top")}Đang kiểm duyệt</span>` : ""
     ].join("");
     const tags = topics.map((t) => {
         if (t.id == null) return `<span class="badge topic">${esc(t.name)}</span>`;

@@ -3,6 +3,7 @@
 import { apiClient } from "../api/client.js";
 import { mountSiteHeader } from "../components/site-header.js";
 import { coverHtml } from "../lib/fest-art.js";
+import { heldLabel, heldNote, heldToast, noticeTime } from "../lib/held-view.js";
 import { loadLeaflet, OSM_CREDIT, OSM_TILES } from "../lib/map.js";
 import {
     avatar, esc, eventRange, eventStateClass, eventStateLabel, fullDate, googleDirectionsUrl, ic, loginUrl, osmUrl,
@@ -18,7 +19,7 @@ const MSG = {
 /** What the author sees on their own review that others do not see yet (or any more). */
 const STATUS_NOTE = {
     PROCESSING: ["hourglass_top", "Ảnh và video đang được quét. Trong lúc này chỉ bạn thấy review."],
-    REJECTED: ["block", "Review chưa được đăng vì nội dung hoặc ảnh vi phạm Quy tắc cộng đồng. Bạn có thể sửa rồi gửi lại."],
+    REJECTED: ["block", "Review chưa được đăng vì chưa hợp với Quy tắc cộng đồng. Lý do có trong thông báo gửi cho bạn; bạn có thể sửa rồi gửi lại."],
     HIDDEN: ["visibility_off", "Review đang bị ẩn vì có nhiều báo cáo, chờ Moderator xem xét."]
 };
 
@@ -136,7 +137,8 @@ function placeHtml() {
 }
 
 function reviewHtml(r) {
-    const status = STATUS_NOTE[r.status];
+    const status = r.held && r.status === "PROCESSING"
+        ? [STATUS_NOTE.PROCESSING[0], heldNote("REVIEW", r.held)] : STATUS_NOTE[r.status];
     const published = r.status === "PUBLISHED";
     // Members like and report others' published reviews; guests see the buttons and are sent to sign in
     const canAct = published && !r.mine && (data.viewer.member || !data.viewer.signedIn);
@@ -147,6 +149,7 @@ function reviewHtml(r) {
             ${tagChips(r.author.tags)}
             ${r.author.rankName ? `<span class="badge rank">${ic("workspace_premium")}${esc(r.author.rankName)}</span>` : ""}
             <span class="badge lan">Năm ${r.year}</span>
+            ${heldLabel(r) ? `<span class="badge warn">${ic("hourglass_top")}${heldLabel(r)}</span>` : ""}
         </div>
         <div class="row">
             <span class="stars" aria-label="${r.rating} trên 5 sao">${stars(r.rating)}</span>
@@ -400,7 +403,7 @@ function toast(message, kind = "ok") {
     toastBox.className = `toast ${kind}`;
     toastBox.hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { toastBox.hidden = true; }, 3500);
+    toastTimer = setTimeout(() => { toastBox.hidden = true; }, noticeTime(message));
 }
 
 // ---------------------------------------------------------------- start
@@ -428,7 +431,7 @@ function announceSaved() {
     history.replaceState(null, "", `${location.pathname}${params.size ? `?${params}` : ""}`);
     const mine = data.reviews.find((r) => r.mine && r.year === data.event.reviewYear);
     if (mine?.status === "PROCESSING") {
-        toast(`${edited ? "Đã lưu thay đổi" : "Đã gửi"}. Ảnh và video đang được quét, trong lúc này chỉ bạn thấy review.`);
+        toast(mine.held ? heldToast("REVIEW", mine.held, { edited }) : `${edited ? "Đã lưu thay đổi" : "Đã gửi"}. Ảnh và video đang được quét, trong lúc này chỉ bạn thấy review.`);
     } else {
         toast(edited ? "Đã lưu thay đổi." : "Đã đăng review. +10 điểm.");
     }
