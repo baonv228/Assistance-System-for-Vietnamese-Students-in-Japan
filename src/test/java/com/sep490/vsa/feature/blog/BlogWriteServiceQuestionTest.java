@@ -1594,7 +1594,7 @@ class BlogWriteServiceQuestionTest {
         @Test
         @DisplayName("UTC-095 Form \"Đặt câu hỏi\" dùng chung dữ liệu form với \"Viết bài\"")
         void utc095_composeReturnsTheSharedForm() {
-            ComposeOptions options = new ComposeOptions(TOPICS, null, null, false);
+            ComposeOptions options = new ComposeOptions(TOPICS, null, null, false, null);
             when(writeService.compose(MEMBER)).thenReturn(options);
 
             ApiResponse<ComposeOptions> response = controller.compose(MEMBER);

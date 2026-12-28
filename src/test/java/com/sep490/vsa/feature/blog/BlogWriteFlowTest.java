@@ -246,7 +246,7 @@ class BlogWriteFlowTest {
     // ---------------------------------------------------------------- step 3: new-account limit (MSG44)
 
     @Test
-    void newAccountPostsAtMostThreeTimesADayOlderAccountsAreNotLimited() throws Exception {
+    void newAccountPostsAtMostThreeTimesADayOlderAccountsFiveTimes() throws Exception {
         for (int i = 1; i <= 3; i++) {
             send(newbie, post("POST", "Bài " + i, "nội dung", List.of(experience), List.of())).andExpect(status().isOk());
         }
@@ -255,9 +255,96 @@ class BlogWriteFlowTest {
                 .andExpect(jsonPath("$.message").value(containsString("giới hạn đăng bài trong ngày của tài khoản mới")));
         assertThat(postsBy(newbie)).isEqualTo(3);
 
-        for (int i = 1; i <= 4; i++) {
-            send(veteran, post("POST", "Bài " + i, "nội dung", List.of(experience), List.of())).andExpect(status().isOk());
+        // Every post earns points, so an older account has a limit too: posts and questions together
+        mvc.perform(get("/api/blogs/compose").session(session(veteran, "USER")))
+                .andExpect(jsonPath("$.data.dailyPosts.used").value(0))
+                .andExpect(jsonPath("$.data.dailyPosts.limit").value(5));
+        long last = 0;
+        for (int i = 1; i <= 5; i++) {
+            last = created(send(veteran, post(i % 2 == 0 ? "QA" : "POST", "Bài " + i, "nội dung", List.of(experience),
+                    List.of())));
         }
+        send(veteran, post("POST", "Bài 6", "nội dung", List.of(experience), List.of()))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.message").value(containsString("đăng đủ 5 bài viết và câu hỏi")));
+        assertThat(postsBy(veteran)).isEqualTo(5);
+        assertThat(points(veteran)).isEqualTo(5 * PointService.BLOG_POST);
+        mvc.perform(get("/api/blogs/compose").session(session(veteran, "USER")))
+                .andExpect(jsonPath("$.data.dailyPosts.used").value(5));
+
+        // Posts of an earlier day do not count
+        jdbc.update("UPDATE blogs SET created_at = created_at - INTERVAL 1 DAY WHERE id = ?", last);
+        send(veteran, post("POST", "Bài 6", "nội dung", List.of(experience), List.of())).andExpect(status().isOk());
+    }
+
+    @Test
+    void theSamePostIsNotPublishedTwice() throws Exception {
+        String text = "Tuần đầu ở Tokyo mình cần làm thẻ cư trú, mở ngân hàng và mua SIM.";
+        long first = created(send(veteran, post("POST", "Tuần đầu ở Tokyo", text, List.of(experience), List.of())));
+        send(veteran, post("POST", "Tuần đầu ở Tokyo", text, List.of(experience), List.of()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value(containsString("ở bài viết “Tuần đầu ở Tokyo”")));
+        // Another title or the other section does not make it another post
+        send(veteran, post("QA", "Tuần đầu của mình", text + "!", List.of(experience), List.of()))
+                .andExpect(status().isConflict());
+        assertThat(postsBy(veteran)).isEqualTo(1);
+        assertThat(points(veteran)).isEqualTo(PointService.BLOG_POST);
+
+        // Someone else may write the same; its author may save the post again, and send a refused one again
+        send(tagged, post("POST", "Tuần đầu ở Tokyo", text, List.of(experience), List.of())).andExpect(status().isOk());
+        mvc.perform(multipart(org.springframework.http.HttpMethod.PUT, "/api/blogs/" + first)
+                        .file(json(post("POST", "Tuần đầu ở Tokyo", text, List.of(scam), List.of())))
+                        .session(session(veteran, "USER")).cookie(new Cookie("XSRF-TOKEN", CSRF))
+                        .header("X-XSRF-TOKEN", CSRF))
+                .andExpect(status().isOk());
+        jdbc.update("UPDATE blogs SET status = 'REJECTED' WHERE id = ?", first);
+        send(veteran, post("POST", "Tuần đầu ở Tokyo", text, List.of(experience), List.of())).andExpect(status().isOk());
+    }
+
+    @Test
+    void theSamePostSentTwiceAtOnceIsPublishedOnce() throws Exception {
+        String text = "Mình kể lại chuyến đi Nikko cuối tuần rồi, đường đi và chi phí ở dưới nhé.";
+        java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+        try (var pool = new AutoClosingPool(4)) {
+            List<java.util.concurrent.Future<Integer>> answers = new ArrayList<>();
+            for (int i = 0; i < 4; i++) {
+                answers.add(pool.executor().submit(() -> {
+                    start.await();
+                    return send(veteran, post("POST", "Đi Nikko", text, List.of(experience), List.of()))
+                            .andReturn().getResponse().getStatus();
+                }));
+            }
+            start.countDown();
+            List<Integer> statuses = new ArrayList<>();
+            for (var answer : answers) {
+                statuses.add(answer.get(30, java.util.concurrent.TimeUnit.SECONDS));
+            }
+            assertThat(statuses).containsExactlyInAnyOrder(200, 409, 409, 409);
+        }
+        assertThat(postsBy(veteran)).isEqualTo(1);
+        assertThat(points(veteran)).isEqualTo(PointService.BLOG_POST);
+    }
+
+    private record AutoClosingPool(java.util.concurrent.ExecutorService executor) implements AutoCloseable {
+        AutoClosingPool(int threads) {
+            this(java.util.concurrent.Executors.newFixedThreadPool(threads));
+        }
+
+        @Override
+        public void close() {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void invisibleCharactersAreNotAPost() throws Exception {
+        send(veteran, post("POST", "\u200B\u3164", "\u2060\u200B", List.of(experience), List.of()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(BlogWriteRules.MSG37))
+                .andExpect(jsonPath("$.data.title").value("Hãy nhập tiêu đề."))
+                .andExpect(jsonPath("$.data.content").value("Hãy nhập nội dung bài viết."));
+        assertThat(postsBy(veteran)).isZero();
+        assertThat(points(veteran)).isZero();
     }
 
     @Test
@@ -310,7 +397,8 @@ class BlogWriteFlowTest {
                             .delete("/api/admin/keywords/" + keywordId).session(session(admin, "ADMIN"))
                             .cookie(new Cookie("XSRF-TOKEN", CSRF)).header("X-XSRF-TOKEN", CSRF))
                     .andExpect(status().isOk());
-            created(send(veteran, text));
+            created(send(veteran, post("POST", "Thử lại từ khóa", "Bài có " + keyword + " nhé", List.of(experience),
+                    List.of())));
             assertThat(postsBy(veteran)).isEqualTo(2);
         } finally {
             jdbc.update("DELETE FROM banned_keywords WHERE keyword = ?", keyword);

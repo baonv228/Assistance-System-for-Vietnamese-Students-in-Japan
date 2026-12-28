@@ -31,6 +31,39 @@ class BlogWriteRulesTest {
     }
 
     @Test
+    void aTextOfInvisibleCharactersOnlyIsNotFilledIn() {
+        for (String nothing : List.of("\u200B\u200B", "\u2060", "\uFEFF", "\u3164 \u3164", "\u2800", "\u115F\u1160",
+                "\uFFA0", "\u00A0\u3000", "\u0301", "\uFE0F", new String(Character.toChars(0xE0041)))) {
+            Draft d = draft("POST", nothing, nothing, List.of(1L), List.of());
+            assertThat(BlogWriteRules.check(d, 0, 0)).as(nothing).containsOnlyKeys("title", "content");
+            assertThat(BlogWriteRules.check(draft("QA", nothing, nothing, List.of(1L), List.of()), 0, 0))
+                    .as(nothing).containsOnlyKeys("title");
+        }
+        // What can be seen stays as typed: signs, emojis with their joiners, other alphabets
+        for (String seen : List.of("!!!", "🎉", "👨\u200D👩\u200D👧", "한국", "日本", "7")) {
+            Draft d = draft("POST", seen, seen, List.of(1L), List.of());
+            assertThat(BlogWriteRules.check(d, 0, 0)).as(seen).isEmpty();
+            assertThat(d.title()).isEqualTo(seen);
+            assertThat(d.content()).isEqualTo(seen);
+        }
+    }
+
+    @Test
+    void theSamePostAgainIsARepeat() {
+        String longText = "Tuần đầu ở Tokyo mình cần làm thẻ cư trú, mở ngân hàng và mua SIM.";
+        BlogWriteRules.Text earlier = BlogWriteRules.Text.of("Năm điều nên biết", longText);
+        // Same content under another title, also with other spaces, signs or case
+        assertThat(BlogWriteRules.Text.of("Năm điều nên biết", longText).repeats(earlier)).isTrue();
+        assertThat(BlogWriteRules.Text.of("Bài 2", "  " + longText.toUpperCase() + "!!!").repeats(earlier)).isTrue();
+        assertThat(BlogWriteRules.Text.of("Năm điều nên biết", longText + " Nhớ mang hộ chiếu.").repeats(earlier)).isFalse();
+        // A short content is a repeat only with the same title: a question often has no description at all
+        BlogWriteRules.Text question = BlogWriteRules.Text.of("Gia hạn visa cần gì?", "");
+        assertThat(BlogWriteRules.Text.of("Gia hạn visa cần gì", "").repeats(question)).isTrue();
+        assertThat(BlogWriteRules.Text.of("Mua SIM ở đâu?", "").repeats(question)).isFalse();
+        assertThat(BlogWriteRules.Text.of("🎉", "🎉").repeats(BlogWriteRules.Text.of("🌸", "🌸"))).isFalse();
+    }
+
+    @Test
     void questionNeedsOnlyTheQuestionAndATopic() {
         Draft d = draft("qa", "Gia hạn visa cần gì?", "", List.of(4L), List.of());
         assertThat(d.type()).isEqualTo("QA");

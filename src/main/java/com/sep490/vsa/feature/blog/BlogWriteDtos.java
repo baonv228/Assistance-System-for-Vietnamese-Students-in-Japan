@@ -88,8 +88,13 @@ public final class BlogWriteDtos {
                         int pinsUsed, int pinsLimit, int videosUsed, int videosLimit) {
     }
 
+    /** Posts and questions written today against the limit of every member, whatever the age of the account. */
+    public record DailyPosts(int used, int limit) {
+    }
+
     /** @param canPostLinks the author has an identity tag (BR-22) */
-    public record ComposeOptions(List<TopicOption> topics, Limits limits, Quota quota, boolean canPostLinks) {
+    public record ComposeOptions(List<TopicOption> topics, Limits limits, Quota quota, boolean canPostLinks,
+                                 DailyPosts dailyPosts) {
     }
 
     /** A published "Cảnh báo lừa đảo" post (not a question) linked to a place: the Map shows "!" on that pin (BR-13). */

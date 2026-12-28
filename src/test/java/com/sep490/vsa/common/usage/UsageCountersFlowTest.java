@@ -419,6 +419,8 @@ class UsageCountersFlowTest {
                 "SELECT MIN(id) FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND is_active = TRUE AND is_other = FALSE", Long.class);
         for (int i = 0; i < 20; i++) {
             int round = i;
+            // The posts before count as written a day earlier: a member writes 5 a day at most
+            jdbc.update("UPDATE blogs SET created_at = created_at - INTERVAL 1 DAY WHERE author_id = ?", u);
             List<Integer> statuses = together(
                     () -> send(post("/api/me/assistant/ask"), u,
                             "{\"conversationId\":null,\"question\":\"Thủ tục gia hạn visa du học cần giấy tờ gì?\"}"),

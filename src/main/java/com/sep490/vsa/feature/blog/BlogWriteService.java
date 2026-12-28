@@ -6,6 +6,7 @@ import com.sep490.vsa.common.settings.SystemSettings;
 import com.sep490.vsa.feature.blog.BlogWriteDtos.ComposeOptions;
 import com.sep490.vsa.feature.blog.BlogWriteDtos.CreateRequest;
 import com.sep490.vsa.feature.blog.BlogWriteDtos.Created;
+import com.sep490.vsa.feature.blog.BlogWriteDtos.DailyPosts;
 import com.sep490.vsa.feature.blog.BlogWriteDtos.EditData;
 import com.sep490.vsa.feature.blog.BlogWriteDtos.EditMedia;
 import com.sep490.vsa.feature.blog.BlogWriteDtos.Limits;
@@ -55,9 +56,12 @@ import java.util.Set;
  * <ol>
  *   <li>Required fields and lengths, plus the photo/video files themselves (MSG02, MSG08, MSG37).</li>
  *   <li>Links (BR-22): only accounts with an identity tag may post links; nobody may use short links.</li>
- *   <li>New-account limit (BR-07): under 7 days old, at most 3 posts or reviews and 1 video a day (MSG44).</li>
+ *   <li>New-account limit (BR-07): under 7 days old, at most 3 posts or reviews and 1 video a day (MSG44). Then, for
+ *       every account, {@link BlogWriteRules#POSTS_PER_DAY} posts and questions a day, since each one earns points. An
+ *       edit is not a new post.</li>
  *   <li>Banned keywords (MSG36); the page keeps what was typed. A suspicious word does not refuse the post: it waits
  *       for approval ({@link HoldGate}).</li>
+ *   <li>Not a post or question the member already has, sent again ({@link BlogWriteRules.Text}); new posts only.</li>
  * </ol>
  * Places come from ASVSJ ({@code placeIds}) or straight from OpenStreetMap ({@code externalPlaceIds}): step 1 also
  * checks that the map places exist (Nominatim lookup, before the transaction) and the save adds them to ASVSJ
@@ -120,8 +124,13 @@ public class BlogWriteService {
     @Transactional(readOnly = true)
     public ComposeOptions compose(AppUserPrincipal me) {
         Account account = member(me);
+        return composeOptions(account);
+    }
+
+    private ComposeOptions composeOptions(Account account) {
         return new ComposeOptions(repository.activeTopics(), limits(), quota(account),
-                filter.hasIdentityTag(account.id()));
+                filter.hasIdentityTag(account.id()),
+                new DailyPosts(postsOfDay(account.id(), LocalDate.ofInstant(clock.instant(), JAPAN)), postsPerDay()));
     }
 
     @Transactional(readOnly = true)
@@ -133,7 +142,7 @@ public class BlogWriteService {
 
     /**
      * Step 1 runs before the database transaction (decoding photos can take a moment and must not hold a
-     * connection); steps 2 to 5 run in one transaction so the daily-limit lock covers the save.
+     * connection); steps 2 to 6 run in one transaction so the daily-limit lock covers the save.
      */
     public Created create(AppUserPrincipal me, String kind, CreateRequest request, List<MultipartFile> images,
                           MultipartFile video) {
@@ -211,7 +220,7 @@ public class BlogWriteService {
         return files == null ? List.of() : files.stream().filter(f -> f != null && !f.isEmpty()).toList();
     }
 
-    /** Steps 2 to 5, inside one transaction. */
+    /** Steps 2 to 6, inside one transaction. */
     private Created save(Account account, Draft d, List<Prepared> files, boolean withVideo, PlacePicks picks) {
         long authorId = account.id();
 
@@ -220,17 +229,22 @@ public class BlogWriteService {
         filter.checkLinks(d.content(), authorId);
         filter.checkQrCodes(MediaService.qrCodesOfPhotos(files), authorId);
 
-        // 3. New-account daily limit (BR-07, MSG44). The usage row stays locked until the post is saved.
+        // 3. New-account daily limit (BR-07, MSG44), then the limit of every member. The usage row stays locked until the
+        // post is saved, so two posts sent together are checked one after the other.
         Instant now = clock.instant();
         LocalDate today = LocalDate.ofInstant(now, JAPAN);
         checkDailyLimit(account, today, true, withVideo, now);
+        checkPostsOfDay(authorId, today);
 
         // 4. Banned keywords (MSG36), title and content checked separately, then what the photos' QR codes hold
         // A suspicious word does not refuse the post: it waits for approval.
         Optional<Suspicion> suspicion = gate.screen(HoldGate.BLOG, null, authorId, List.of(), d.title(), d.content());
         filter.checkQrKeywords(MediaService.qrCodesOfPhotos(files));
 
-        // 5. Save. The topics are read again and kept FOR SHARE (a Moderator may have hidden or deleted one since
+        // 5. The same post again, also when "Đăng" was sent twice
+        checkNotRepeated(authorId, d, now);
+
+        // 6. Save. The topics are read again and kept FOR SHARE (a Moderator may have hidden or deleted one since
         // step 1). New map places are added first; then every place must still be on the map (a Moderator may
         // have removed one since step 1)
         boolean waits = !files.isEmpty() || suspicion.isPresent();
@@ -279,8 +293,7 @@ public class BlogWriteService {
         return new EditData(blog.id(), blog.type(), blog.status(), blog.title(), blog.content(),
                 repository.topicIds(blogId),
                 feedRepository.placesOf(List.of(blogId)).getOrDefault(blogId, List.of()), attached,
-                new ComposeOptions(repository.activeTopics(), limits(), quota(account),
-                        filter.hasIdentityTag(account.id())),
+                composeOptions(account),
                 "PROCESSING".equals(blog.status()) ? gate.keyword(HoldGate.BLOG, blogId).orElse(null) : null);
     }
 
@@ -432,6 +445,39 @@ public class BlogWriteService {
             throw ApiException.tooManyRequests("Bạn đã đạt giới hạn video trong ngày của tài khoản mới (tối đa "
                     + videosLimit + " video mỗi ngày). Hãy bỏ video hoặc thử lại vào ngày mai.");
         }
+    }
+
+    /** Every post earns points: a member writes a limited number a day, whatever the age of the account. */
+    private void checkPostsOfDay(long authorId, LocalDate today) {
+        int limit = postsPerDay();
+        if (postsOfDay(authorId, today) >= limit) {
+            throw ApiException.tooManyRequests("Hôm nay bạn đã đăng đủ " + limit + " bài viết và câu hỏi (mức tối đa"
+                    + " mỗi ngày). Nội dung vẫn còn trên trang này, bạn hãy đăng vào ngày mai.");
+        }
+    }
+
+    private int postsOfDay(long authorId, LocalDate day) {
+        return repository.countPosts(authorId, day.atStartOfDay(JAPAN).toInstant(),
+                day.plusDays(1).atStartOfDay(JAPAN).toInstant());
+    }
+
+    /** Never fewer than what the Admin allows a new account. */
+    private int postsPerDay() {
+        return Math.max(BlogWriteRules.POSTS_PER_DAY, settings.getInt(SystemSettings.POSTS_PER_DAY, 3));
+    }
+
+    /** The same text again, sent twice or on purpose, in Blog or in Hỏi-Đáp. */
+    private void checkNotRepeated(long authorId, Draft d, Instant now) {
+        BlogWriteRules.Text text = BlogWriteRules.Text.of(d.title(), d.content());
+        repository.ownPostsSince(authorId, now.minus(Duration.ofDays(BlogWriteRules.REPEATED_DAYS)),
+                        BlogWriteRules.REPEATED_SCAN).stream()
+                .filter(p -> text.repeats(BlogWriteRules.Text.of(p.title(), p.content())))
+                .findFirst()
+                .ifPresent(p -> {
+                    throw ApiException.conflict("Bạn đã đăng nội dung này ở " + ("QA".equals(p.type()) ? "câu hỏi"
+                            : "bài viết") + " “" + p.title() + "”. Hãy viết nội dung khác; nếu muốn bổ sung, hãy sửa"
+                            + " bài cũ.");
+                });
     }
 
     static boolean isNewAccount(Account account, int newDays, Instant now) {

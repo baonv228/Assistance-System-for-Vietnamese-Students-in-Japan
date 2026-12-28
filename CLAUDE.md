@@ -71,7 +71,8 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   Home leaves out their reviews too (guest numbers and "Hữu ích" quotes, member "Review mới"; `ActiveAuthors.of("r")`),
   and so do the event pages (reviews, ratings, album) and the Map (place reviews, pin and detail figures, liking or
   reporting them → 404, scam "!" posts; `MapRepository`).
-- New accounts (< 7 days): per day max 3 posts/reviews, 2 pins, 1 video.
+- New accounts (< 7 days): per day max 3 posts/reviews, 2 pins, 1 video. Every account: 5 posts and questions a Japan
+  day and never the same one again (see Write Post).
 - Places: OpenStreetMap places store their `osm_id`, names, address and coordinates (ODbL allows it; credit
   "© OpenStreetMap contributors"); places saved from Google Maps before keep their `google_place_id` (no address or
   coordinates); user pins need Moderator approval, except when the Moderators' "Duyệt ghim tự động" lets them through (on, ≥ 100 points, 3 a day by default); same name within 200 m
@@ -831,6 +832,16 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   notified (`CONTENT_REJECTED`, with the reason); nothing while it waits. `usage_counters` (POSTS,
   VIDEOS; the member's DAY row locked first) counts every new post, in Japan dates. Values still "cần chốt" (title 150, QA description optional, photo rules = review
   rules) are constants in `BlogWriteRules`.
+- Four rules added on 28/12/2026 after a live test of `/blog/new` (posts and questions; every number "cần chốt", in
+  `BlogWriteRules`; tests `BlogWriteFlowTest`, `BlogWriteRulesTest`, `post-text.test.mjs`, `ContentFilterTest`):
+  - A title or content of invisible characters only (`VietnameseText.hasVisibleText`, the same rule in the browser in
+    `lib/post-text.js`) counts as not filled in (MSG37). Comments and reviews do not have this rule yet.
+  - Every account writes at most `POSTS_PER_DAY` 5 posts and questions a Japan day (429; the Admin's `posts_per_day` when
+    higher; counted from `blogs.created_at` under the DAY lock, so a deleted post, whose points are taken back, frees
+    its place). `compose` answers `dailyPosts {used, limit}`; the form says so once they are used up.
+  - The same post again is refused (409, naming the earlier one), after the keyword check: the same content of ≥ 30
+    letters and digits (`VietnameseText.squash`), or a shorter one with the same title, among the member's posts and
+    questions of 30 days, REJECTED ones left out. New posts only, not edits.
 - Edit ("Sửa bài" / "Sửa câu hỏi", `BlogWriteService.update`): `GET /api/blogs/{id}/edit` (and `/api/questions/{id}/edit`)
   returns the post, its media and the compose options (author only; PUBLISHED, PROCESSING or REJECTED, else 404);
   `PUT /api/blogs/{id}` (and `/api/questions/{id}`) takes the create fields + `keepMediaIds` (attached media to keep,

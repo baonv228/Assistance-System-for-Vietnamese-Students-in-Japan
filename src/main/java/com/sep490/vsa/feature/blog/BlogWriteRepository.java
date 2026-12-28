@@ -78,6 +78,28 @@ public class BlogWriteRepository {
         UsageCounters.add(jdbc, userId, day, UsageCounters.VIDEOS, videos);
     }
 
+    /** Posts and questions the member wrote in [from, to) that still exist (one they deleted gave its points back). */
+    public int countPosts(long authorId, Instant from, Instant to) {
+        Integer n = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM blogs WHERE author_id = ? AND created_at >= ? AND created_at < ?",
+                Integer.class, authorId, Timestamp.from(from), Timestamp.from(to));
+        return n == null ? 0 : n;
+    }
+
+    /** @param type POST or QA */
+    public record OwnPost(String type, String title, String content) {
+    }
+
+    /** The member's posts and questions since {@code since}, newest first; refused ones may be sent again. */
+    public List<OwnPost> ownPostsSince(long authorId, Instant since, int limit) {
+        return jdbc.query("""
+                SELECT blog_type, title, content FROM blogs
+                WHERE author_id = ? AND created_at >= ? AND status <> 'REJECTED'
+                ORDER BY id DESC LIMIT ?""",
+                (rs, i) -> new OwnPost(rs.getString(1), rs.getString(2), rs.getString(3)),
+                authorId, Timestamp.from(since), limit);
+    }
+
     private static Usage usage(Map<String, Integer> counters) {
         return new Usage(counters.get(UsageCounters.POSTS), counters.get(UsageCounters.PINS),
                 counters.get(UsageCounters.VIDEOS));

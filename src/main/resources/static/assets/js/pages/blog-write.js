@@ -12,6 +12,7 @@ import { mountSiteHeader } from "../components/site-header.js";
 import { faqItem } from "../lib/faq-ui.js";
 import { editNote } from "../lib/held-view.js";
 import { isImageFile, isVideoFile, MB, shrinkToJpeg, unreadableImage, videoLength } from "../lib/media-files.js";
+import { cleanContent, cleanTitle } from "../lib/post-text.js";
 import { esc, ic, loginUrl } from "../lib/ui.js";
 
 const QUESTION = document.body.dataset.kind === "QA";
@@ -249,16 +250,27 @@ function setupForm() {
         : `${ic("link_off")} Chỉ tài khoản đã có tag định danh mới được chèn link, ghi số điện thoại hoặc tài khoản Zalo, LINE, Telegram, hay đăng ảnh có mã QR.`;
     els.mediaRules.textContent = `Ảnh JPG, PNG hoặc HEIC, tối đa ${limits.imagesMax} ảnh, mỗi ảnh không quá ${limits.imageMaxMb} MB. `
         + `Video MP4 hoặc MOV, tối đa ${limits.videoMaxSeconds} giây và ${limits.videoMaxMb} MB.`;
-    renderQuota(quota);
+    renderQuota(quota, options.dailyPosts);
     renderTopics();
     renderPlaceChips();
     renderMedia();
     updateCounters();
 }
 
-/** "Tài khoản mới, hôm nay: …" (BR-07), only during the first days of the account. */
-function renderQuota(quota) {
+/**
+ * "Tài khoản mới, hôm nay: …" (BR-07) during the first days of the account; later only a note once the posts of the day
+ * are used up, before a whole post is written for nothing.
+ */
+function renderQuota(quota, dailyPosts) {
     // An edit is not a new post: no daily-limit note (a new video is still checked when sent)
+    if (!EDITING && dailyPosts?.used >= dailyPosts?.limit
+        && !(quota.newAccount && quota.postsUsed >= quota.postsLimit)) {
+        els.quota.className = "alert quota full";
+        els.quota.innerHTML = `${ic("block")}<span>Hôm nay bạn đã đăng đủ <b>${dailyPosts.limit}</b> bài viết và câu hỏi,
+            hãy quay lại vào ngày mai.</span>`;
+        els.quota.hidden = false;
+        return;
+    }
     if (!quota.newAccount || EDITING) {
         els.quota.hidden = true;
         return;
@@ -820,8 +832,8 @@ function showErrors(fields, summary) {
 function validate() {
     const L = options.limits;
     const errors = {};
-    const title = els.title.value.replace(/\s+/g, " ").trim();
-    const content = els.content.value.trim();
+    const title = cleanTitle(els.title.value);
+    const content = cleanContent(els.content.value);
     if (!title) {
         errors.title = TEXT.titleMissing;
     } else if (title.length > L.titleMax) {
@@ -868,8 +880,8 @@ els.form.addEventListener("submit", async (event) => {
     }
 
     const body = {
-        title: els.title.value.replace(/\s+/g, " ").trim(),
-        content: els.content.value.trim(),
+        title: cleanTitle(els.title.value),
+        content: cleanContent(els.content.value),
         topicIds: state.topicIds,
         placeIds: state.places.filter((p) => p.id).map((p) => p.id),
         externalPlaceIds: state.places.filter((p) => !p.id).map((p) => p.externalId)
