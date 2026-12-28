@@ -346,7 +346,8 @@ class AdminConfigFlowTest {
                 .andExpect(jsonPath("$.data.keyword").value("vậy nóng"));
         addKeyword(admin, "vay nong").andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.keyword").value("vay nong"));
-        assertThat(contentFilter.bannedKeyword("VAY NONG")).contains("vay nóng");
+        // Both fit a text without accents: the refusing one (new, BLOCK) comes before "vay nóng" (REVIEW since V46)
+        assertThat(contentFilter.bannedKeyword("VAY NONG")).contains("vậy nóng");
         addKeyword(admin, "vậy-nóng").andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("Từ khóa này trùng với “vậy nóng” đã có."));
         for (String sameNoAccent : new String[] {"vay-nong", "vaynong", "v a y n o n g"}) {

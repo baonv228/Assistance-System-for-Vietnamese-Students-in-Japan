@@ -20,7 +20,8 @@ import java.util.TreeSet;
  * <ul>
  *   <li><b>server rows</b> ({@code user_id} NULL, {@code owner_key} {@value #SERVER}): requests sent to an outside
  *       service, counter = the service name ({@code GEMINI_GENERATE}, {@code OSM_PHOTON_SEARCH}…), one upsert per
- *       request outside any transaction ({@link #countServer});</li>
+ *       request outside any transaction ({@link #countServer}); and how often each banned keyword refused or held a
+ *       text ({@code KW_BLOCK_<id>}, {@code KW_HOLD_<id>}, many at once, {@link #addServer});</li>
  *   <li><b>member rows</b> ({@code owner_key} = {@code user_id}): {@value #POSTS}, {@value #PINS}, {@value #VIDEOS}
  *       (posts and reviews, pins, videos counted for the new-account limits), {@value #ASSISTANT_QUESTIONS},
  *       {@value #ASSISTANT_DOCUMENTS} (Trợ lý Senpai) and {@value #DAY}, the member's lock row of the day (amount
@@ -152,6 +153,47 @@ public final class UsageCounters {
                 ON DUPLICATE KEY UPDATE amount = amount + 1""", Date.valueOf(day), counter);
     }
 
+    /** What {@link #addServer} adds to one server counter of one day. */
+    public record ServerAmount(LocalDate day, String counter, long amount) {
+    }
+
+    /**
+     * Adds to many server counters with one upsert (rows made when missing): all of them or, when it fails, none. An
+     * amount stops at the largest INT. Give the rows in key order (day, counter), so that two servers writing the same
+     * ones wait for each other instead of deadlocking.
+     */
+    public static void addServer(JdbcTemplate jdbc, List<ServerAmount> amounts) {
+        if (amounts.isEmpty()) {
+            return;
+        }
+        List<Object> args = new ArrayList<>();
+        for (ServerAmount row : amounts) {
+            serverCounter(row.counter());
+            args.addAll(List.of(Date.valueOf(row.day()), row.counter(), Math.min(row.amount(), Integer.MAX_VALUE)));
+        }
+        jdbc.update("INSERT INTO usage_counters (usage_date, owner_key, user_id, counter, amount) VALUES "
+                + String.join(", ", Collections.nCopies(amounts.size(), "(?, 0, NULL, ?, ?)"))
+                + " ON DUPLICATE KEY UPDATE amount = LEAST(amount + VALUES(amount), " + Integer.MAX_VALUE + ")",
+                args.toArray());
+    }
+
+    /** The server counters whose name begins with {@code prefix}, each summed from {@code from} on, by name. */
+    public static Map<String, Long> serverTotalsSince(JdbcTemplate jdbc, LocalDate from, String prefix) {
+        Map<String, Long> totals = new TreeMap<>();
+        jdbc.query("""
+                SELECT counter, SUM(amount) FROM usage_counters
+                WHERE usage_date >= ? AND owner_key = 0 AND counter LIKE ? GROUP BY counter""",
+                (rs, i) -> Map.entry(rs.getString(1), rs.getLong(2)), Date.valueOf(from), startingWith(prefix))
+                .forEach(row -> totals.put(row.getKey(), row.getValue()));
+        return totals;
+    }
+
+    /** Deletes the server counters whose name begins with {@code prefix} older than {@code before}. */
+    public static int deleteServerBefore(JdbcTemplate jdbc, LocalDate before, String prefix) {
+        return jdbc.update("DELETE FROM usage_counters WHERE usage_date < ? AND owner_key = 0 AND counter LIKE ?",
+                Date.valueOf(before), startingWith(prefix));
+    }
+
     /** A server counter of the day, 0 when missing (the Admin's quota bars). */
     public static double serverAmount(JdbcTemplate jdbc, LocalDate day, String counter) {
         serverCounter(counter);
@@ -247,6 +289,12 @@ public final class UsageCounters {
                 || MEMBER_COUNTERS.stream().anyMatch(counter::equalsIgnoreCase)) {
             throw new IllegalArgumentException("Not a server counter: " + counter);
         }
+    }
+
+    /** The LIKE pattern of the server counters beginning with this text ("_" and "%" stand for themselves). */
+    private static String startingWith(String prefix) {
+        serverCounter(prefix);
+        return prefix.replace("\\", "\\\\").replace("_", "\\_").replace("%", "\\%") + "%";
     }
 
     private static String placeholders(int n) {

@@ -570,10 +570,19 @@ class ContentFilterTest {
         verify(jdbc, times(1)).queryForObject(anyString(), eq(Long.class), eq(2L));
     }
 
+    /** What the query of the keyword list reads, ids from 1. */
+    private static List<ContentFilter.KeywordRow> rows(String... keywords) {
+        List<ContentFilter.KeywordRow> rows = new ArrayList<>();
+        for (String keyword : keywords) {
+            rows.add(new ContentFilter.KeywordRow(rows.size() + 1, keyword, ContentFilter.Level.BLOCK));
+        }
+        return rows;
+    }
+
     @Test
     void aBannedKeywordInWhatAQrCodeHoldsIsRefused() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
-        doReturn(List.of("fb88", "vay nóng")).when(jdbc).query(anyString(), any(RowMapper.class));
+        doReturn(rows("fb88", "vay nóng")).when(jdbc).query(anyString(), any(RowMapper.class));
         ContentFilter filter = new ContentFilter(jdbc, Clock.systemUTC());
 
         assertThatThrownBy(() -> filter.checkQrKeywords(List.of(List.of(), List.of("https://fb88.com/khuyen-mai"))))
@@ -589,7 +598,7 @@ class ContentFilterTest {
     @Test
     void theKeywordListIsReadOnceAMinuteAndRightAfterTheAdminChangesIt() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
-        doReturn(List.of("vay nóng")).when(jdbc).query(anyString(), any(RowMapper.class));
+        doReturn(rows("vay nóng")).when(jdbc).query(anyString(), any(RowMapper.class));
         MovableClock clock = new MovableClock();
         ContentFilter filter = new ContentFilter(jdbc, clock);
 
@@ -607,7 +616,7 @@ class ContentFilterTest {
         verify(jdbc, times(2)).query(anyString(), any(RowMapper.class));
 
         // The Admin adds a keyword: the very next check reads the list again
-        doReturn(List.of("vay nóng", "cá độ")).when(jdbc).query(anyString(), any(RowMapper.class));
+        doReturn(rows("vay nóng", "cá độ")).when(jdbc).query(anyString(), any(RowMapper.class));
         filter.keywordsChanged();
         assertThat(filter.bannedKeyword("ca do bong da")).contains("cá độ");
         verify(jdbc, times(3)).query(anyString(), any(RowMapper.class));

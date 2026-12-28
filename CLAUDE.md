@@ -40,7 +40,9 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   The banned keywords include every prostitution and gambling word the team listed: solicitation and ads in
   `V5__prostitution_gambling_keywords.sql` ("kèo nhà cái", "fb88", "nhận bao nuôi", "パパ活"…) and, decided later, the
   general words in `V6__general_prostitution_gambling_keywords.sql` ("mại dâm", "cờ bạc", "cá cược", "nhà cái",
-  "casino", "pachinko", 賭博, 風俗…), so a warning or a question naming them is refused too. Left out: "gạ tình", lottery,
+  "casino", "pachinko", 賭博, 風俗…). Since V46 each keyword has a level: BLOCK refuses the text at once, REVIEW (the words
+  that only name the thing, so warnings and questions use them too) holds it for approval, see "Từ khóa nghi ngờ và Chờ
+  duyệt" below. Left out: "gạ tình", lottery,
   horse racing, "mãi dâm" (see the V6 header). Posts, questions, comments, answers and display names (both sign-up
   pages, `ContentFilter.checkDisplayName`) are checked. Everyday phrases that hold such a word or look like one without
   accents (`ContentFilter.EVERYDAY_PHRASES`: "co bac nao biet" = "có bác nào biết", "bạn gái gọi điện", "con gái bao
@@ -1907,7 +1909,8 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   thêm) was applied there with Flyway on 16/12/2026, and V33 / V34 (Phase 1b–3) the same day, after a trial on a
   fresh dump of it. V35–V44 (database slimming K1–K10, 18/12/2026) were applied there with Flyway on 19/12/2026, after a
   trial on a fresh dump (senpaioi.com already ran their code), so it is at V44. V45 (`work_payroll_settings`) was applied there with Flyway on 22/12/2026, after a trial on a
-  fresh dump (checksum -364610137: never edit the file), so it is at V45; the next free file is **V46**.
+  fresh dump (checksum -364610137: never edit the file), so it is at V45. V46 (`suspicious_keywords_and_held_content`, 27/12/2026) is
+  **not applied there yet**; the next free file is **V47**.
 - Database slimming K1–K10 (plan `docs/database/rut-gon-50-bang/README.md`; expand → migrate → contract): each block's
   migration only adds tables and columns and copies the data; the code of the block no longer reads the old tables,
   which stay until `docs/database/rut-gon-50-bang/contract/K<k>.sql` is run. A contract file is no Flyway migration and
