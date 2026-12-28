@@ -15,6 +15,7 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
 import java.io.IOException;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayDeque;
@@ -43,7 +44,14 @@ import java.util.regex.Pattern;
  * out of its quota (429: the free tier counts per model), the next model not paused is asked at once, within the
  * same budget, and the failed model rests ({@link #OVERLOAD_PAUSE} after an overload, {@link #FAILURE_PAUSE} after
  * a 429) while the others answer. With no other model to ask, an overloaded model is asked once more after
- * {@link #RETRY_DELAY}. Every failure is an
+ * {@link #RETRY_DELAY}.
+ * <p>
+ * A request with a time limit ({@link LlmRequest#answerWithin()}, the chat) shares it among the models still open: a
+ * model that has not answered in its share, or cannot be reached, hands the question to the next one at once instead of
+ * keeping the member waiting for {@link #READ_TIMEOUT}, and rests ({@link #OVERLOAD_PAUSE} after no answer in time).
+ * Waiting for a slot counts too. Without a limit a timeout or a network failure is never handed on.
+ * <p>
+ * Every failure is an
  * {@link LlmRequestException}: {@code sent} is false only when nothing went out (no slot, the pause, the request could
  * not be written), and {@code truncated} marks an answer cut at {@code maxOutputTokens} ({@code finishReason
  * MAX_TOKENS}, an ERROR), which the caller may ask again more briefly.
@@ -69,7 +77,10 @@ public class GeminiAssistantLlm implements AssistantLlm {
     static final Duration OVERLOAD_PAUSE = Duration.ofSeconds(20);
     /** One answer: a chat answer takes a few seconds, a letter with three photos longer. */
     static final Duration READ_TIMEOUT = Duration.ofSeconds(60);
+    /** With a time limit no request goes out when less than this (or a quarter of a shorter limit) is left. */
+    static final Duration LEAST_ANSWER = Duration.ofSeconds(3);
     static final long WINDOW_MS = 60_000;
+    private static final int CONNECT_TIMEOUT_MS = 5_000;
 
     private static final String KEY_HEADER = "x-goog-api-key";
     /**
@@ -90,6 +101,7 @@ public class GeminiAssistantLlm implements AssistantLlm {
     private final Pacer pacer;
     private final int requestsPerMinute;
     private final long slotWaitMs;
+    private final long readTimeoutMs;
     private final long failurePauseMs;
     private final long overloadPauseMs;
     private final long retryDelayMs;
@@ -157,11 +169,12 @@ public class GeminiAssistantLlm implements AssistantLlm {
         this.usage = usage;
         String base = baseUrl.strip().replaceFirst("/+$", "");
         this.client = RestClient.builder()
-                .requestFactory(WindowsTrust.requestFactory(5_000, (int) readTimeout.toMillis()))
+                .requestFactory(WindowsTrust.requestFactory(CONNECT_TIMEOUT_MS, (int) readTimeout.toMillis()))
                 .baseUrl(base).build();
         this.requestsPerMinute = requestsPerMinute;
         this.pacer = new Pacer(requestsPerMinute);
         this.slotWaitMs = slotWait.toMillis();
+        this.readTimeoutMs = readTimeout.toMillis();
         this.failurePauseMs = failurePause.toMillis();
         this.overloadPauseMs = Math.min(failurePauseMs, OVERLOAD_PAUSE.toMillis());
         this.retryDelayMs = retryDelay.toMillis();
@@ -190,8 +203,9 @@ public class GeminiAssistantLlm implements AssistantLlm {
         } catch (JsonProcessingException e) {
             throw failure(LlmException.Kind.ERROR, "could not write the request", false);
         }
+        TimeLimit limit = TimeLimit.of(request.answerWithin());
         Lane lane = openLane(0);
-        String notNow = lane == null ? pausedAfterFailure(lanes.get(0)) : mayStart(lane);
+        String notNow = lane == null ? pausedAfterFailure(lanes.get(0)) : mayStart(lane, limit);
         if (notNow != null) {
             log.info("Assistant model request not sent: {}", notNow);
             throw failure(LlmException.Kind.BUSY, notNow, false);
@@ -201,7 +215,7 @@ public class GeminiAssistantLlm implements AssistantLlm {
         boolean retried = false;
         while (answer == null) {
             try {
-                answer = client.post().uri("/v1beta/models/{model}:generateContent", lane.model)
+                answer = clientFor(lane, limit).post().uri("/v1beta/models/{model}:generateContent", lane.model)
                         .header(KEY_HEADER, apiKey)
                         .contentType(MediaType.APPLICATION_JSON)
                         .body(payload)
@@ -213,23 +227,23 @@ public class GeminiAssistantLlm implements AssistantLlm {
             } catch (RestClientResponseException e) {
                 int status = e.getStatusCode().value();
                 if (overloaded(status) || status == 429) {
-                    Lane next = openLane(lanes.indexOf(lane) + 1);
+                    Lane next = enough(limit) ? openLane(lanes.indexOf(lane) + 1) : null;
                     if (next != null) {
                         LlmException failed = httpFailure(e, lane);
                         log.info("Assistant model {} unavailable (HTTP {}), asking {} instead", lane.model, status,
                                 next.model);
-                        String again = mayStart(next);
+                        String again = mayStart(next, limit);
                         if (again != null) {
                             throw failure(LlmException.Kind.BUSY, failed.getMessage() + "; " + again, true);
                         }
                         lane = next;
                         continue;
                     }
-                    if (overloaded(status) && !retried) {
+                    if (overloaded(status) && !retried && enough(limit)) {
                         retried = true;
                         log.info("Assistant model {} overloaded (HTTP {}), asked once more in {} ms", lane.model,
                                 status, retryDelayMs);
-                        String again = retryStart(lane);
+                        String again = retryStart(lane, limit);
                         if (again != null) {
                             throw failure(LlmException.Kind.BUSY, "HTTP " + status + "; " + again, true);
                         }
@@ -238,7 +252,17 @@ public class GeminiAssistantLlm implements AssistantLlm {
                 }
                 throw httpFailure(e, lane);
             } catch (RestClientException e) {
-                throw networkFailure(e, lane);
+                LlmException failed = networkFailure(e, lane, limit);
+                Lane next = limit != null && enough(limit) ? openLane(lanes.indexOf(lane) + 1) : null;
+                if (next == null) {
+                    throw failed;
+                }
+                log.info("Assistant model {} gave no answer, asking {} instead", lane.model, next.model);
+                String again = mayStart(next, limit);
+                if (again != null) {
+                    throw failure(LlmException.Kind.BUSY, failed.getMessage() + "; " + again, true);
+                }
+                lane = next;
             } finally {
                 count(request.usageService());
             }
@@ -257,20 +281,58 @@ public class GeminiAssistantLlm implements AssistantLlm {
         return null;
     }
 
+    /**
+     * When a request with a time limit must be over.
+     *
+     * @param endMs   {@link #nowMs()} at that moment
+     * @param leastMs with less left, nothing more is asked
+     */
+    private record TimeLimit(long endMs, long leastMs) {
+
+        static TimeLimit of(Duration within) {
+            return within == null ? null : new TimeLimit(nowMs() + within.toMillis(),
+                    Math.min(LEAST_ANSWER.toMillis(), within.toMillis() / 4));
+        }
+
+        long leftMs() {
+            return endMs - nowMs();
+        }
+    }
+
+    /** True when another request may still be answered in time. */
+    private static boolean enough(TimeLimit limit) {
+        return limit == null || limit.leftMs() >= limit.leastMs();
+    }
+
+    /**
+     * The client for one request to this model: with a time limit, its read timeout is an equal share of the time left
+     * among this model and the open ones after it, so a model that hangs leaves time for the next.
+     */
+    private RestClient clientFor(Lane lane, TimeLimit limit) {
+        if (limit == null) {
+            return client;
+        }
+        long open = 1 + lanes.subList(lanes.indexOf(lane) + 1, lanes.size()).stream()
+                .filter(other -> pausedAfterFailure(other) == null).count();
+        long share = Math.max(1, Math.min(readTimeoutMs, limit.leftMs() / open));
+        return client.mutate().requestFactory(WindowsTrust.requestFactory(
+                (int) Math.min(CONNECT_TIMEOUT_MS, share), (int) share)).build();
+    }
+
     /** HTTP 500, 502, 503, 504: the model is overloaded or restarting, usually for seconds only. */
     private static boolean overloaded(int status) {
         return status == 500 || status == 502 || status == 503 || status == 504;
     }
 
     /** Waits {@link #RETRY_DELAY}, then reserves a request in the budget; null when it may go, otherwise why not. */
-    private String retryStart(Lane lane) {
+    private String retryStart(Lane lane, TimeLimit limit) {
         try {
             Thread.sleep(retryDelayMs);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return "interrupted while waiting to ask again";
         }
-        return mayStart(lane);
+        return mayStart(lane, limit);
     }
 
     // ---------------------------------------------------------------- request and answer
@@ -430,29 +492,35 @@ public class GeminiAssistantLlm implements AssistantLlm {
         return failure(LlmException.Kind.ERROR, what, true);
     }
 
-    /** No answer at all (connection refused or reset, timeout, DNS): a failure of the service. */
-    private LlmException networkFailure(RestClientException e, Lane lane) {
+    /**
+     * No answer at all (connection refused or reset, timeout, DNS): a failure of the service. A model that only did
+     * not answer within its share of a time limit rests as an overloaded one, not for minutes.
+     */
+    private LlmException networkFailure(RestClientException e, Lane lane, TimeLimit limit) {
         Throwable root = e;
         while (root.getCause() != null) {
             root = root.getCause();
         }
-        pause(lane, failurePauseMs);
+        long pause = limit != null && root instanceof SocketTimeoutException ? overloadPauseMs : failurePauseMs;
+        pause(lane, pause);
         String what = root.getClass().getSimpleName() + ": " + cut(scrub(String.valueOf(root.getMessage())), 300);
-        log.warn("Assistant model {} unreachable (paused {} s): {}", lane.model, failurePauseMs / 1000, what);
+        log.warn("Assistant model {} unreachable (paused {} s): {}", lane.model, pause / 1000, what);
         return failure(LlmException.Kind.BUSY, what, true);
     }
 
     // ---------------------------------------------------------------- pacing and pause after failures
 
     /** Null when the request may start now (its start reserved, after waiting for its turn), otherwise why not. */
-    private String mayStart(Lane lane) {
+    private String mayStart(Lane lane, TimeLimit limit) {
         String paused = pausedAfterFailure(lane);
         if (paused != null) {
             return paused;
         }
-        long wait = pacer.reserve(nowMs(), slotWaitMs);
+        long longest = limit == null ? slotWaitMs
+                : Math.max(0, Math.min(slotWaitMs, limit.leftMs() - limit.leastMs()));
+        long wait = pacer.reserve(nowMs(), longest);
         if (wait < 0) {
-            return "no free request in the next " + slotWaitMs + " ms (" + requestsPerMinute + " a minute)";
+            return "no free request in the next " + longest + " ms (" + requestsPerMinute + " a minute)";
         }
         if (wait > 0) {
             try {

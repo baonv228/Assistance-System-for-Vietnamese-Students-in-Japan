@@ -19,7 +19,7 @@ import java.util.Set;
 public final class DatasetValidator {
 
     public static final int MIN_QUESTIONS = 80;
-    public static final int MAX_QUESTIONS = 100;
+    public static final int MAX_QUESTIONS = 120;
     /** Each category needs this many questions for its row of the report to mean something. */
     public static final int MIN_PER_CATEGORY = 5;
     /** {@code AssistantService.QUESTION_MAX}. */

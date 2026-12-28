@@ -42,9 +42,17 @@ class FollowUpSearchTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"Mất bao lâu?", "Cần mang gì?", "Tem mua ở đâu?", "phi bao nhieu"})
+    @ValueSource(strings = {"Tem mua ở đâu?", "Đầy đủ ra", "đau"})
     void shortQuestions(String question) {
         assertThat(FollowUpSearch.kind(question)).as(question).isEqualTo(Kind.SHORT);
+        assertThat(FollowUpSearch.looksLikeFollowUp(question)).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Mất bao lâu?", "Cần mang gì?", "phi bao nhieu", "Cần mang theo những giấy tờ nào?",
+            "Hồ sơ gồm những loại giấy tờ nào và nộp trước hạn bao nhiêu ngày?", "Ở Tokyo thì sao?"})
+    void questionsNamingNoSubjectOfTheirOwn(String question) {
+        assertThat(FollowUpSearch.kind(question)).as(question).isEqualTo(Kind.OPEN);
         assertThat(FollowUpSearch.looksLikeFollowUp(question)).isTrue();
     }
 
@@ -144,7 +152,38 @@ class FollowUpSearchTest {
         assertThat(choice.query()).isEqualTo(PREVIOUS + "\nThế có mất phí không?");
         assertThat(choice.joined()).isTrue();
         assertThat(choice.result().documents()).containsExactly("F8", "F8", "G22");
-        assertThat(search.asked).containsExactly(PREVIOUS + "\nThế có mất phí không?", "có mất phí không?");
+        // It names no subject of its own: what it finds alone does not matter
+        assertThat(search.asked).containsExactly(PREVIOUS + "\nThế có mất phí không?");
+    }
+
+    @Test
+    void aQuestionNamingOnlyAnAspectIsAboutThePreviousOne() {
+        // Retest TC030: alone, sure on the papers to prepare before leaving for Japan
+        String papers = "Cần mang theo những giấy tờ nào?";
+        String lost = "Em bị mất thẻ cư trú.";
+        FakeSearch search = new FakeSearch().on(papers, true, "F2", "F2", "F2").on(lost + "\n" + papers, true, "F8");
+        Choice<Found> choice = search.run(papers, lost);
+        assertThat(choice.joined()).isTrue();
+        assertThat(choice.result().documents()).containsExactly("F8");
+        // Also when it opens with "vậy", and never as a subject of its own
+        FakeSearch opened = new FakeSearch().on("cần mang theo những giấy tờ nào?", true, "F2", "F2", "F2")
+                .on(lost + "\nVậy cần mang theo những giấy tờ nào?", true, "F8");
+        assertThat(opened.run("Vậy cần mang theo những giấy tờ nào?", lost).joined()).isTrue();
+        // Nothing sure together: still never searched alone
+        FakeSearch neither = new FakeSearch();
+        assertThat(neither.run(papers, lost).joined()).isTrue();
+        assertThat(neither.asked).containsExactly(lost + "\n" + papers);
+    }
+
+    @Test
+    void aQuestionNamingAnotherPlaceSearchesThePreviousOneThere() {
+        // Retest TC031
+        String moved = "Em muốn biết cách phân loại rác tại Tokyo.";
+        FakeSearch search = new FakeSearch().on(moved, true, "G25", "F5")
+                .on("ở Tokyo thì sao?", true, "G30", "G30", "G30");
+        Choice<Found> choice = search.run("Vậy ở Tokyo thì sao?", "Em muốn biết cách phân loại rác tại Osaka.");
+        assertThat(choice.joined()).isTrue();
+        assertThat(choice.query()).isEqualTo(moved);
     }
 
     @Test
@@ -169,26 +208,26 @@ class FollowUpSearchTest {
 
     @Test
     void aJoinedSearchThatIsNotSureGivesTheQuestionAlone() {
-        FakeSearch search = new FakeSearch().on("có mất phí không?", false, "G36");
-        Choice<Found> choice = search.run("Thế có mất phí không?", PREVIOUS);
-        assertThat(choice.query()).isEqualTo("có mất phí không?");
+        FakeSearch search = new FakeSearch().on("mua tem ở đâu?", false, "G36");
+        Choice<Found> choice = search.run("Thế mua tem ở đâu?", PREVIOUS);
+        assertThat(choice.query()).isEqualTo("mua tem ở đâu?");
         assertThat(choice.joined()).isFalse();
-        assertThat(search.asked).containsExactly(PREVIOUS + "\nThế có mất phí không?", "có mất phí không?");
+        assertThat(search.asked).containsExactly(PREVIOUS + "\nThế mua tem ở đâu?", "mua tem ở đâu?");
     }
 
     @Test
     void aShortQuestionIsJoinedOnlyWhenAloneItFindsNothingSure() {
-        FakeSearch sure = new FakeSearch().on("Mất bao lâu?", true, "G22");
-        assertThat(sure.run("Mất bao lâu?", PREVIOUS).joined()).isFalse();
-        assertThat(sure.asked).containsExactly("Mất bao lâu?");
+        FakeSearch sure = new FakeSearch().on("Tem mua ở đâu?", true, "G22");
+        assertThat(sure.run("Tem mua ở đâu?", PREVIOUS).joined()).isFalse();
+        assertThat(sure.asked).containsExactly("Tem mua ở đâu?");
 
-        FakeSearch joined = new FakeSearch().on(PREVIOUS + "\nMất bao lâu?", true, "F8");
-        Choice<Found> choice = joined.run("Mất bao lâu?", PREVIOUS);
+        FakeSearch joined = new FakeSearch().on(PREVIOUS + "\nTem mua ở đâu?", true, "F8");
+        Choice<Found> choice = joined.run("Tem mua ở đâu?", PREVIOUS);
         assertThat(choice.joined()).isTrue();
-        assertThat(joined.asked).containsExactly("Mất bao lâu?", PREVIOUS + "\nMất bao lâu?");
+        assertThat(joined.asked).containsExactly("Tem mua ở đâu?", PREVIOUS + "\nTem mua ở đâu?");
 
         FakeSearch neither = new FakeSearch();
-        assertThat(neither.run("Mất bao lâu?", PREVIOUS).query()).isEqualTo("Mất bao lâu?");
+        assertThat(neither.run("Tem mua ở đâu?", PREVIOUS).query()).isEqualTo("Tem mua ở đâu?");
         assertThat(neither.asked).hasSize(2);
     }
 

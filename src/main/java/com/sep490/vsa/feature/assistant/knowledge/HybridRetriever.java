@@ -64,7 +64,9 @@ public class HybridRetriever implements Retriever {
     @Override
     public RetrievalResult retrieve(String query, int topK) {
         long started = System.nanoTime();
+        boolean starting = index.starting(); // before the search: the index may be filled meanwhile
         KnowledgeSearchEngine.Outcome outcome = search(query, topK);
+        String mode = starting && "EMPTY".equals(outcome.mode()) ? STARTING : outcome.mode();
         List<RetrievedChunk> chunks = outcome.hits().stream().map(hit -> {
             Passage p = hit.passage();
             return new RetrievedChunk(p.chunkId(), p.documentId(), p.sourceType(), p.sourceId(), p.title(),
@@ -74,10 +76,10 @@ public class HybridRetriever implements Retriever {
         long millis = (System.nanoTime() - started) / 1_000_000;
         if (log.isDebugEnabled()) {
             log.debug("Retrieval {} in {} ms: {} passages, confident {}, plausible {}, best cosine {}, best coverage {}",
-                    outcome.mode(), millis, chunks.size(), outcome.confident(), outcome.plausible(),
+                    mode, millis, chunks.size(), outcome.confident(), outcome.plausible(),
                     String.format("%.3f", outcome.bestCosine()), String.format("%.2f", outcome.bestCoverage()));
         }
-        return new RetrievalResult(chunks, outcome.confident(), outcome.plausible(), outcome.mode(), millis);
+        return new RetrievalResult(chunks, outcome.confident(), outcome.plausible(), mode, millis);
     }
 
     /**

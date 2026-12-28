@@ -11,7 +11,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 /**
  * "Cài đặt" of "Sổ làm thêm" (contract §8): {@code GET|PUT /api/me/work/settings} — defaults without a row, the
- * reminders switch (upsert), the calendar link's state, field errors, guests 401, staff 403, the module off 404.
+ * reminders switch (upsert), field errors, guests 401, staff 403, the module off 404.
  */
 class WorkSettingsFlowTest extends WorkTestSupport {
 
@@ -25,9 +25,7 @@ class WorkSettingsFlowTest extends WorkTestSupport {
         assertThat(status(result)).as(body(result)).isEqualTo(200);
         JsonNode data = tree(result).path("data");
         assertThat(data.path("alertsEnabled").asBoolean()).isTrue();
-        assertThat(data.at("/calendar/enabled").asBoolean()).isFalse();
-        assertThat(data.at("/calendar/createdAt").isNull()).isTrue();
-        assertThat(data.at("/calendar/lastUsedAt").isNull()).isTrue();
+        assertThat(data.has("calendar")).as("the private calendar link was removed").isFalse();
         assertThat(count("work_member_settings", me)).isZero();
     }
 
@@ -46,21 +44,6 @@ class WorkSettingsFlowTest extends WorkTestSupport {
         ResultActions on = putAs(me, "/api/me/work/settings", "{\"alertsEnabled\":true}");
         assertThat(tree(on).at("/data/alertsEnabled").asBoolean()).isTrue();
         assertThat(count("work_member_settings", me)).isEqualTo(1);
-    }
-
-    @Test
-    void theCalendarLinkShowsInTheSettings() throws Exception {
-        long me = member();
-        assertThat(status(postAs(me, "/api/me/work/calendar-feed", null))).isEqualTo(201);
-        JsonNode calendar = tree(getAs(me, "/api/me/work/settings")).at("/data/calendar");
-        assertThat(calendar.path("enabled").asBoolean()).isTrue();
-        assertThat(calendar.path("createdAt").asText()).isEqualTo("2026-12-16T12:00");
-        assertThat(calendar.path("lastUsedAt").isNull()).isTrue();
-        // the settings never hold the link
-        assertThat(body(getAs(me, "/api/me/work/settings"))).doesNotContain("work-calendar");
-
-        assertThat(status(deleteAs(me, "/api/me/work/calendar-feed"))).isEqualTo(200);
-        assertThat(tree(getAs(me, "/api/me/work/settings")).at("/data/calendar/enabled").asBoolean()).isFalse();
     }
 
     @Test

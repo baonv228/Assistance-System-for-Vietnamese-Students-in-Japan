@@ -396,7 +396,7 @@ Nhật ngữ chỉ còn `phrases`:
 ### 4.15 Sổ làm thêm (6 → 3), Thu nhập làm thêm (giữ 2) và Quy định làm thêm (3 → 1), rủi ro vừa (≈ 17 / 26 file)
 
 - `work_books`: mỗi thành viên một dòng, tạo khi cần. Gồm:
-  - cài đặt nhắc và liên kết lịch, lấy từ `work_member_settings` (giữ UQ `calendar_token_hash`);
+  - cài đặt nhắc, lấy từ `work_member_settings` (các cột `calendar_*` không còn dùng từ 22/12/2026, không cần chuyển);
   - `vacations` JSON, thay `work_vacations`;
   - `alert_marks` JSON, thay `work_alert_marks`.
 

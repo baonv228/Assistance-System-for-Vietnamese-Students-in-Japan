@@ -99,7 +99,6 @@
 .so-count { flex: none; font-size: 12.5px; white-space: nowrap; }
 .star-opt.off { color: var(--muted); cursor: not-allowed; }
 .star-opt.off:hover { background: none; }
-.stars-note { margin: 4px 10px 6px; font-size: 12.5px; line-height: 1.45; }
 
 .chips { gap: 6px; }
 .chip { border: 0; cursor: pointer; font: inherit; font-size: 13px; font-weight: 600; }

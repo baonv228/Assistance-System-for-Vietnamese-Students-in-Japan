@@ -12,7 +12,7 @@ globalThis.location ??= { pathname: "/blog/7", search: "", origin: "https://senp
 
 const {
     commentStars, commentStarsButton, commentStarsMenuHtml, commentStarsSummary, countCommentStars, countMatches,
-    countOf, countStars, filterCommentTree, normalStars, placeMatches, placeStars, ratingStars, ROUNDING_NOTE,
+    countOf, countStars, filterCommentTree, normalStars, placeMatches, placeStars, ratingStars,
     roundedStars, STAR_CHOICES, starLabel, starRange, starsFromMenu
 } = await import("../../main/resources/static/assets/js/lib/star-filter.js");
 
@@ -82,7 +82,6 @@ test("labels and ranges as the pages write them", () => {
     assert.deepEqual(STAR_CHOICES.map(starRange), ["4,5–5,0", "3,5–4,4", "2,5–3,4", "1,5–2,4", "1,0–1,4"]);
     assert.equal(starRange(null), "");
     assert.equal(starRange("x"), "");
-    assert.match(ROUNDING_NOTE, /4,5 là 5 sao, 4,4 là 4 sao/);
 });
 
 test("counts of each number of stars", () => {

@@ -1,0 +1,31 @@
+{
+  "_note": "TEST FIXTURE, not the real table. OFFICIAL rows (令和8年分 月額表, contract §9 and Phase 1 §4.1): 105000, 107000, 149000, 151000, 199000, 201000, 299000, 737000, 740000. In rows 105000-151000 the 甲3..甲7 cells are 0 because 甲2 is 0 (a row never grows from 甲0 to 甲7). The last row is contract §5.1. BRIDGE rows, made up only to keep the rows contiguous and never asserted: 109000-149000, 153000-199000, 203000-299000, 302000-737000. UNKNOWN cells set to 0 and never asserted: 甲3..甲7 of rows 199000, 201000, 299000, 737000.",
+  "format": 1,
+  "taxYear": 2026,
+  "version": "fixture-2026",
+  "titleJa": "令和8年分 源泉徴収税額表 月額表",
+  "labelVi": "Thuế thu nhập và thuế phục hưng",
+  "surtax": ["RECONSTRUCTION"],
+  "paymentsFrom": "2026-01-01",
+  "paymentsTo": "2026-12-31",
+  "sourceUrl": "https://www.nta.go.jp/publication/pamph/gensen/zeigakuhyo2026/data/01-07.pdf",
+  "sheetUrl": "https://www.nta.go.jp/publication/pamph/gensen/zeigakuhyo2026/data/01-07.xls",
+  "legalBasis": "fixture legal basis 2026",
+  "verifiedOn": "2026-12-22",
+  "belowFirstRow": {"kou": [0, 0, 0, 0, 0, 0, 0, 0], "otsuPer100000": 3063, "otsuRounding": "FLOOR"},
+  "rows": [
+    [105000,107000,170,0,0,0,0,0,0,0,3800],
+    [107000,109000,280,0,0,0,0,0,0,0,3800],
+    [109000,149000,280,0,0,0,0,0,0,0,3800],
+    [149000,151000,2420,810,0,0,0,0,0,0,8300],
+    [151000,153000,2520,910,0,0,0,0,0,0,8600],
+    [153000,199000,2520,910,0,0,0,0,0,0,8600],
+    [199000,201000,4340,2730,1100,0,0,0,0,0,19700],
+    [201000,203000,4410,2800,1170,0,0,0,0,0,20400],
+    [203000,299000,4410,2800,1170,0,0,0,0,0,20400],
+    [299000,302000,7930,6320,4700,0,0,0,0,0,53600],
+    [302000,737000,7930,6320,4700,0,0,0,0,0,53600],
+    [737000,740000,71380,64900,58440,0,0,0,0,0,257700],
+    [740000,740001,71680,65210,58750,52290,45810,39350,32890,26410,259200]
+  ]
+}

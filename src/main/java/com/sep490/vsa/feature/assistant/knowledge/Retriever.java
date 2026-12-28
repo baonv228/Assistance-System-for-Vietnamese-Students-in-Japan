@@ -9,6 +9,9 @@ import java.util.List;
  */
 public interface Retriever {
 
+    /** {@link RetrievalResult#mode}: the index has not been filled since the server started ({@link RetrievalResult}). */
+    String STARTING = "STARTING";
+
     /**
      * @param query the Member's question as typed (accents optional)
      * @param topK  at most this many passages, best first
@@ -49,7 +52,8 @@ public interface Retriever {
      * @param plausible true when confident, or when the passages come close (the best cosine a little under the
      *                  threshold and a passage holding part of the question's words): worth asking the model, which
      *                  may still find no answer; never quoted without it
-     * @param mode      HYBRID, KEYWORD (the question could not be embedded: no vector part) or EMPTY (nothing indexed)
+     * @param mode      HYBRID, KEYWORD (the question could not be embedded: no vector part), EMPTY (nothing indexed) or
+     *                  {@link #STARTING} (nothing indexed yet: that nothing was found says nothing, ask again shortly)
      */
     record RetrievalResult(List<RetrievedChunk> chunks, boolean confident, boolean plausible, String mode,
                            long latencyMs) {

@@ -21,10 +21,11 @@ What is built:
 | 2 | 40 h/week reminder LABOR_WEEK, Home card "Giờ làm tuần này", "Theo dõi giờ làm" on Cẩm nang 39 | §5, §6.6, §10 |
 | 3 | Reference income thresholds (BR-W13) | §5, §6.3 |
 | 3 | Actual pay ("bảng lương") vs estimate | §6.5 |
-| 3 | Personal calendar (.ics download, private subscription link) | §8 |
+| 3 | Personal calendar (.ics download; the private subscription link was removed 22/12/2026) | §8 |
 | 3 | Regulatory configuration by effective date (Admin page) | §9 |
 
-Not built: income after tax or deductions (never computed), tax owed, 締め日 (payroll closing dates), the 50 % rate
+Not built: income after tax or deductions (never computed here; later added as an estimate by
+`so-lam-them-hop-dong-luong-sau-thue.md`, V45, 22/12/2026), tax owed, 締め日 (payroll closing dates), the 50 % rate
 past 60 overtime hours a month, holiday-work premium (35 %), reminders by e-mail or Web Push, writing to a calendar.
 
 ## 0. Ground rules (every agent)
@@ -271,8 +272,7 @@ shift starting after now), disclaimer}`. Never money. Without places: `{hasPlace
 All under `/api/me/work` (Phase 1 endpoints unchanged except the additive fields above). New: `GET|POST
 /places/{id}/wages`, `PUT|DELETE /places/{id}/wages/{wageId}`, `GET /income`, `GET|POST /templates`, `PUT|DELETE
 /templates/{id}`, `POST /templates/apply`, `GET|POST /pay-records`, `PUT|DELETE /pay-records/{id}`, `GET /summary` (backend
-member) and `GET|PUT /settings`, `POST|DELETE /calendar-feed`, `GET /calendar.ics` (regulation, §8). Public: `GET
-/api/work-calendar/{token}.ics`. Admin: §9.
+member) and `GET|PUT /settings`, `GET /calendar.ics` (regulation, §8). Admin: §9.
 
 ## 8. Reminders, settings and calendar (regulation agent)
 
@@ -280,7 +280,7 @@ Controllers in the root package (`WorkSettingsController`, `WorkCalendarControll
 helpers; they apply `app.work.enabled`, `MemberGuard`, `WorkException` and `WorkSqlErrors` like `WorkController` (their
 own `@ExceptionHandler`s). Only use accessor methods of `WorkShiftRepository.ShiftRow` (the backend agent adds fields).
 
-- **Settings**: `GET /api/me/work/settings` → `{alertsEnabled, calendar: {enabled, createdAt, lastUsedAt}}`; `PUT`
+- **Settings**: `GET /api/me/work/settings` → `{alertsEnabled}` (`calendar` removed 22/12/2026); `PUT`
   `{alertsEnabled: boolean}` → same (upsert `work_member_settings`, lock order users → settings).
 - **Reminders** (BR-W23, D-24): `WorkAlertJob` `@Scheduled(cron = "0 0 9 * * *", zone = "Asia/Tokyo")`, only when
   `app.work.alerts.enabled` (default true). Tests call `runFor(LocalDate today)` / `runForMember(userId, today)`
@@ -304,19 +304,13 @@ own `@ExceptionHandler`s). Only use accessor methods of `WorkShiftRepository.Shi
   - `GET /api/me/work/calendar.ics?from=&to=` (default today − 30 … today + 90; ≤ 400 dates; read window of Phase 1) →
     `text/calendar; charset=UTF-8`, `Content-Disposition: attachment; filename="so-lam-them.ics"`, `Cache-Control:
     no-store, private`.
-  - `POST /api/me/work/calendar-feed` → 201 `{url, webcalUrl, createdAt}`: a new token (32 random bytes, base64url, 43
-    characters), SHA-256 hex stored, any older link stops working; the URL is shown only in this answer. `url` =
-    `app.public-url` + `/api/work-calendar/{token}.ics` when that is a real address (as `SocialRedirectUri`), else built
-    from the request. `DELETE /api/me/work/calendar-feed` → `{enabled:false}`.
-  - Public `GET /api/work-calendar/{file}` (`{token}.ics`): token form checked first (else 404); hash lookup; account
-    role USER and ACTIVE, module on; else 404 `text/plain` "Liên kết lịch không còn dùng được.". Range today − 60 …
-    today + 180. 30 requests a minute per token in memory → 429. Updates `calendar_used_at` at most once an hour. Headers:
-    `Cache-Control: no-store, private`, `X-Robots-Tag: noindex, nofollow`, `Referrer-Policy: no-referrer`. Log never the
-    token.
+  - **Removed (user decision 22/12/2026)**: the private subscription link (`POST|DELETE /api/me/work/calendar-feed`,
+    public `GET /api/work-calendar/{token}.ics`). Both answer 404, links made before included; the columns
+    `calendar_token_hash`, `calendar_created_at`, `calendar_used_at` of V33 stay, unread.
   - Events: one per non-cancelled shift (`IcsWriter`), UID `work-shift-{id}@senpaioi`, SUMMARY "Làm thêm · {place
     name}", DESCRIPTION "Nghỉ {n} phút" + "\nChờ xác nhận" / "\nĐã làm" when it applies, + "\nTừ Sổ làm thêm, Senpai
     ơi"; never the note, wages or warnings. X-WR-CALNAME "Sổ làm thêm". SEQUENCE = seconds of updated_at / 60.
-  - `ProfileService` deletes the settings row (token gone with the account).
+  - `ProfileService` deletes the settings row.
 
 ## 9. Regulatory configuration (regulation agent, Admin, Phase 3, D-28)
 
@@ -367,22 +361,23 @@ endIso)` (as `NightMinutes.span`), `incomeComponents(money)` → `[{key, label, 
   tính.". The week view marks night minutes ("đêm 3 giờ").
 - **Status card**: one line "Tháng 12: ước tính {forecast} · đã làm {actual}" + link "Thu nhập" when `hasWages`; when
   not, "Thêm lương theo giờ để xem thu nhập ước tính." with a link opening the places dialog.
+- **Removed from the page (user decision 22/12/2026)**: "Ca mẫu" (`#templates`, `work-templates.js` deleted). Its API,
+  tables and data stay. "Kỳ nghỉ dài" (`#vacations`) was removed the same day and put back at the user's request.
 - **Links row**: + "Thu nhập" (`#income`), "Ca mẫu" (`#templates`), "Cài đặt" (`#settings`); the address hash opens
   the dialog (like `#stats`).
 - **Income dialog** (wide, `work-income.js`): year switch; totals of the year (forecast and actual) with the four
   components and gross ("Tổng trước thuế (ước tính)"); a 12-month list or CSS bars (stacked components) with each
   month's actual / forecast and the recorded pay; by place; notices (minimum wage first); thresholds (level badge,
   message, source link, the `basis` text); the pay records section of the year (list with estimate and difference,
-  add/edit/delete form); `incomeDisclaimer` and `disclaimer`. Hours shown with `WorkFormat`-like helpers of
+  add/edit/delete form); `disclaimer` (`incomeDisclaimer` is still sent but no longer drawn since
+  22/12/2026, user decision). Hours shown with `WorkFormat`-like helpers of
   work-view.js.
 - **Templates dialog** (`work-templates.js`): list (weekday chips, time, place colour, active switch), form, "Áp dụng
   ca mẫu" (date range, templates checkboxes, PREVIEW list with statuses and checkboxes for OK items, warnings, the
   WMSG-05 confirm dialog, APPLY) — reuse the copy-week dialog's pieces.
 - **Settings dialog** (`work-settings.js`): "Nhắc trên chuông thông báo" switch (explains what is sent: no hours);
-  calendar: "Tải file lịch (.ics)" (download link with from/to), "Tạo đường dẫn đăng ký lịch" → shows the URL once
-  with "Sao chép", "Mở bằng ứng dụng lịch" (webcal), Google Calendar link
-  (`https://calendar.google.com/calendar/r?cid=` + encoded webcal URL), the warning "Ai có đường dẫn này cũng xem được
-  giờ làm và tên nơi làm của bạn." and "Tắt đường dẫn" (DELETE, ask dialog).
+  "Thông tin thuế chung" (V45). The calendar parts, "Tải file lịch (.ics)" and "Đăng ký lịch" (private subscription
+  link), were removed from the page (user decisions 22/12/2026); only the download's API (§8) stays.
 - **Home card** (`home.js`): side card "Giờ làm tuần này" for Members: after the Home draws, call
   `GET /api/me/work/summary` (client.js `workSummary()`), show only when `hasPlaces`: this week Monday–Sunday (forecast of 28 h,
   status colour), pending count ("{n} ca chờ xác nhận"), next shift, link "Mở Sổ làm thêm" → `/work`; any error →
@@ -414,7 +409,7 @@ half up once per (month, place, component), month = start date · D-20 transport
 and overtime premiums add up · D-22 minimum wage by the place's prefecture, VERIFIED rows only, never blocks · D-23
 templates make ordinary PLANNED shifts with preview and confirmation · D-24 reminders at 9:00 JST on the bell only, on
 by default, no hours in the text, LIMIT_EXCEEDED of the next 14 days, pending shifts at most weekly · D-25 calendar by
-download and a revocable private link (hash stored, no notes or money) · D-26 thresholds compared with forecast (or
+download, no notes or money (the revocable private link was removed 22/12/2026) · D-26 thresholds compared with forecast (or
 recorded pay) minus transport ≤ 150,000 a month; BELOW / NEAR (≥ 90 %) / OVER; never "miễn thuế" · D-27 pay records
 typed by the member replace the estimate for the threshold comparison · D-28 regulation rows are append-only versions,
 only the latest deletable · D-29 the wage given when a place is created applies "từ đầu".
@@ -427,8 +422,8 @@ figures never go unasked; with shifts only the Phase 1 text stays.
 
 WMSG-12 404 "Không tìm thấy mức lương này." · WMSG-13 409 "Nơi làm này đã có mức lương áp dụng từ {dd/MM/yyyy|đầu}."
 (data `{code, wageId}`) · WMSG-14 404 "Không tìm thấy ca mẫu này." · WMSG-15 404 "Không tìm thấy bảng lương này." ·
-WMSG-16 409 "Tháng {MM/yyyy} của “{place}” đã có bảng lương." (data `{code, recordId}`) · WMSG-17 404 (public calendar)
-"Liên kết lịch không còn dùng được." · WMSG-18 404 · WMSG-19 409 · WMSG-20 409 · WMSG-21 409 · WMSG-22 409 (Admin, §9).
+WMSG-16 409 "Tháng {MM/yyyy} của “{place}” đã có bảng lương." (data `{code, recordId}`) · WMSG-17 (public calendar link)
+no longer used · WMSG-18 404 · WMSG-19 409 · WMSG-20 409 · WMSG-21 409 · WMSG-22 409 (Admin, §9).
 Phase 1 codes keep their meaning (WMSG-05 confirmation, WMSG-08 schedule changed, WMSG-11 not migrated).
 
 ## 14. Tests required
@@ -443,12 +438,12 @@ Phase 1 codes keep their meaning (WMSG-05 confirmation, WMSG-08 schedule changed
   table, `WorkSqlErrors` on a database without V33 columns (a scratch database stopped at V32, like
   `WorkBeforeMigrationFlowTest` stops at V31).
 - Regulation: alert job (each kind, once only, weekly pending, reminders off, locked/staff accounts skipped, no hours in
-  content, marks cleaned), notification link `/work`, settings, calendar download and feed (token form, revoked token,
-  locked account, rate limit, headers, no note), Admin API (each table: list, create, conflicts, value kinds, delete
+  content, marks cleaned), notification link `/work`, settings, calendar download (headers, no note; the removed
+  link answers 404), Admin API (each table: list, create, conflicts, value kinds, delete
   rules, activity log rows, member 403, guest 401), Admin page route (`PageAccessFlowTest` style check).
 - Frontend: Node tests of `work-money.js` and the new parts of `work-view.js`; a manual check list in the report.
 - QA: black-box flow tests per feature against this contract (§6–§9) and `work-qa2.test.mjs`; privacy checks (no
-  money/hours in logs or notifications, IDOR on every id, calendar feed of another member).
+  money/hours in logs or notifications, IDOR on every id).
 
 ## 15. Report (every agent, at the end)
 

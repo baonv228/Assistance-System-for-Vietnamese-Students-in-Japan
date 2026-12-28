@@ -2,6 +2,7 @@ package com.sep490.vsa.feature.assistant.ai;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
+import java.time.Duration;
 import java.util.List;
 
 /**
@@ -31,9 +32,17 @@ public interface AssistantLlm {
      * @param usageService    {@code usage_counters.counter} this request is counted under, e.g. "GEMINI_ASSISTANT_CHAT"
      * @param responseSchema  Gemini {@code responseSchema} (OpenAPI subset); the answer is {@code application/json}
      * @param maxOutputTokens upper bound of the answer
+     * @param answerWithin    the longest the caller waits for the answer, every model asked included; null for the
+     *                        client's own timeout per request (letters and long texts)
      */
     record LlmRequest(String usageService, String systemInstruction, List<Turn> turns, JsonNode responseSchema,
-                      double temperature, int maxOutputTokens) {
+                      double temperature, int maxOutputTokens, Duration answerWithin) {
+
+        /** A request without a time limit of its own. */
+        public LlmRequest(String usageService, String systemInstruction, List<Turn> turns, JsonNode responseSchema,
+                          double temperature, int maxOutputTokens) {
+            this(usageService, systemInstruction, turns, responseSchema, temperature, maxOutputTokens, null);
+        }
     }
 
     /** @param role "user" or "model" (Gemini's names) */

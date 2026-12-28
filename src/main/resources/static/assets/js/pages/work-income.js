@@ -1,5 +1,6 @@
 // "Thu nhập" of /work (Phase 2, contract docs/contribution/so-lam-them-hop-dong-phase-2-3.md §6.3 and §6.5): the estimate
-// of a year from the hours and wages the member typed (totals, 12 months as stacked bars, by workplace), the notices
+// of a year from the hours and wages the member typed (12 months as stacked bars, by workplace; "Bảng lương tháng (ước
+// tính)" after tax stands above it, work-payroll.js), the notices
 // (minimum wage first), the reference thresholds with their source, the rules used, and "Bảng lương đã nhận" (pay
 // records of the year compared with the estimate: add, edit, delete). Opened by work.js (link "Thu nhập", #income),
 // which hands over its shared helpers (`ctx`: dialogs, WMSG-05 question, field errors, cards).
@@ -10,6 +11,8 @@ import { showSiteNotice } from "../components/site-header.js";
 import { esc, ic } from "../lib/ui.js";
 import * as V from "../lib/work-view.js";
 import * as M from "../lib/work-money.js";
+import * as P from "../lib/work-payroll.js";
+import { connectIncome, drawDeductionFields, loadPayroll } from "./work-payroll.js";
 
 const $ = (selector, root = document) => root.querySelector(selector);
 
@@ -24,6 +27,7 @@ const state = {
     pay: null,             // GET /pay-records?year=
     payError: "",
     payEditing: null,
+    dedTouched: false,     // the deductions part was typed in: the save sends `deductions` (else the stored ones stay)
     placeList: []          // every workplace (archived too): a pay record may belong to one no longer used
 };
 
@@ -50,11 +54,18 @@ export function initIncome(context) {
         payTransport: $("#pay-transport"),
         payNet: $("#pay-net"),
         payNote: $("#pay-note"),
+        payDed: $("#pay-ded"),
+        payDedFields: $("#pay-ded-fields"),
         paySubmit: $("#pay-submit"),
         disclaimers: $("#income-disclaimers")
     });
     els.dlg.addEventListener("click", onClick);
     els.payForm.addEventListener("submit", submitPay);
+    drawDeductionFields(els.payDedFields);
+    els.payDedFields.addEventListener("input", () => {
+        state.dedTouched = true;
+    });
+    connectIncome({ openPayRecord: openPayRecordFor });
     // a wage added from "Thêm lương ở Nơi làm" changes the estimate shown under it
     $("#dlg-places")?.addEventListener("close", () => {
         if (els.dlg.open) load();
@@ -114,6 +125,7 @@ async function load() {
     const year = state.year;
     const mine = ++state.ticket;
     updateYearButtons();
+    loadPayroll(year);
     els.body.setAttribute("aria-busy", "true");
     els.status.textContent = `Đang tải thu nhập ước tính năm ${year}…`;
     if (!state.income || state.income.year !== year) els.body.innerHTML = `<p class="note">Đang tải…</p>`;
@@ -142,43 +154,20 @@ async function load() {
 
 // ---------------------------------------------------------------- the estimate
 
+// The year's totals before tax ("Cả năm": "Dự kiến cả năm" / "Đã làm") are no longer drawn (user decision 22/12/2026):
+// "Bảng lương tháng (ước tính)" (after tax, work-payroll.js) stands first in the dialog instead. The API still sends
+// `totals`; only the hours without a wage are kept from that part. `incomeDisclaimer` is not drawn either (user decision
+// 22/12/2026); the general disclaimer stays at the end of the dialog.
 function incomeHtml(d) {
-    const forecast = d.totals?.forecast ?? {};
-    const actual = d.totals?.actual ?? {};
-    const without = Number(forecast.minutesWithoutWage) || 0;
+    const without = Number(d.totals?.forecast?.minutesWithoutWage) || 0;
     return `
-        <section class="wk-inc-sec" aria-labelledby="inc-totals-title">
-            <h4 class="wk-subhead" id="inc-totals-title">Cả năm ${esc(d.year ?? state.year)}</h4>
-            <div class="wk-inc-cards">
-                ${totalCard("Dự kiến cả năm", "Ca đã làm và ca đã lên lịch.", forecast, "forecast")}
-                ${totalCard("Đã làm", "Chỉ ca đã xác nhận.", actual, "actual")}
-            </div>
-            ${without ? `<p class="wk-inc-missing">${ic("schedule")}<span>${esc(`${V.formatMinutes(without)} làm chưa có mức lương nên chưa được tính.`)}
-                <button class="btn sm" type="button" data-act="inc-places">${ic("payments")}Thêm lương ở Nơi làm</button></span></p>` : ""}
-            <p class="note wk-disclaimer">${ic("info")}<span>${esc(d.incomeDisclaimer || M.INCOME_DISCLAIMER)}</span></p>
-        </section>
+        ${without ? `<p class="wk-inc-missing">${ic("schedule")}<span>${esc(`${V.formatMinutes(without)} làm chưa có mức lương nên chưa được tính.`)}
+            <button class="btn sm" type="button" data-act="inc-places">${ic("payments")}Thêm lương ở Nơi làm</button></span></p>` : ""}
         ${noticesHtml(d.notices)}
         ${thresholdsHtml(d.thresholds, d.year ?? state.year)}
         ${monthsHtml(d.months)}
         ${placesHtml(d.byPlace)}
         ${rulesHtml(d.rules)}`;
-}
-
-/** One column of the totals: the gross first, then the four components and the hours behind them. */
-function totalCard(title, sub, money, key) {
-    const parts = M.incomeComponents(money);
-    return `
-        <article class="wk-inc-card ${esc(key)}">
-            <h5>${esc(title)}</h5>
-            <p class="note">${esc(sub)}</p>
-            <p class="wk-inc-gross"><b>${esc(M.formatYen(M.grossOf(money)))}</b><span class="note">${esc(M.GROSS_LABEL)}</span></p>
-            <dl class="wk-inc-parts">
-                ${parts.map((c) => `<div class="part-${esc(c.key)}"><dt><i class="wk-key ${esc(c.key)}" aria-hidden="true"></i>${esc(c.label)}</dt><dd>${esc(M.formatYen(c.yen))}</dd></div>`).join("")}
-                <div class="sum"><dt>${esc(M.GROSS_LABEL)}</dt><dd>${esc(M.formatYen(M.grossOf(money)))}</dd></div>
-            </dl>
-            <p class="note">${esc(M.hoursLine(money))}</p>
-            ${money?.nightEstimated ? `<p class="note">${ic("dark_mode")}Phụ cấp làm đêm có phần ước tính: có ca chưa khai phút nghỉ trong khung 22:00–5:00.</p>` : ""}
-        </article>`;
 }
 
 function noticesHtml(notices) {
@@ -294,8 +283,17 @@ const PAY_INPUTS = () => ({
     grossYen: els.payGross,
     transportYen: els.payTransport,
     netYen: els.payNet,
-    note: els.payNote
+    note: els.payNote,
+    deductions: dedInput(P.DEDUCTION_FIELDS[0].key),
+    ...Object.fromEntries(P.DEDUCTION_FIELDS.map(({ key }) => [`deductions.${key}`, dedInput(key)]))
 });
+
+const dedInput = (key) => els.payDedFields.querySelector(`[data-ded="${CSS.escape(key)}"]`);
+
+/** The deduction boxes' texts by key. */
+function dedValues() {
+    return Object.fromEntries(P.DEDUCTION_FIELDS.map(({ key }) => [key, dedInput(key)?.value ?? ""]));
+}
 
 function showPayList(focus) {
     els.payForm.hidden = true;
@@ -353,7 +351,29 @@ function defaultMonth(year) {
     return `${year}-${String(month).padStart(2, "0")}`;
 }
 
-async function openPayForm(record) {
+/**
+ * A "Sửa bảng lương tháng MM/yyyy" button of a payslip (`fix` PAY_RECORD): the record of that place and month when it
+ * exists (read from its own year, which may not be the dialog's), else a new form preset to them.
+ */
+async function openPayRecordFor(month, placeId) {
+    const year = Number(String(month).slice(0, 4));
+    let records = year === state.year ? state.pay?.records ?? null : null;
+    if (!records) {
+        try {
+            records = (await apiClient.workPayRecords(year))?.records ?? [];
+        } catch (error) {
+            if (ctx.signedOut(error)) return;
+            showSiteNotice(ctx.messageOf(error), "error", "crit");
+            return;
+        }
+    }
+    const record = records.find((r) => r.workPlaceId === placeId && r.month === month) ?? null;
+    els.pay.hidden = false;
+    await openPayForm(record, record ? null : { placeId, month });
+    els.payForm.scrollIntoView({ block: "start" });
+}
+
+async function openPayForm(record, preset = null) {
     state.payEditing = record;
     let places = [];
     try {
@@ -364,22 +384,30 @@ async function openPayForm(record) {
         return;
     }
     // places in use first; an archived one only when it is the record's
-    const shown = places.filter((p) => !p.archived || p.id === record?.workPlaceId);
+    const placeId = record?.workPlaceId ?? preset?.placeId;
+    const shown = places.filter((p) => !p.archived || p.id === placeId);
     els.payPlace.innerHTML = `<option value="">Chọn nơi làm…</option>${shown.map((p) =>
         `<option value="${esc(p.id)}">${esc(p.name)}${p.archived ? " (đã lưu trữ)" : ""}</option>`).join("")}`;
-    els.payMonth.innerHTML = M.monthOptions(state.year).map((o) => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join("");
+    els.payMonth.innerHTML = P.payRecordMonthChoices(state.year, record?.month ?? preset?.month)
+        .map((o) => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join("");
     const active = shown.filter((p) => !p.archived);
-    els.payPlace.value = String(record?.workPlaceId ?? (active.length === 1 ? active[0].id : ""));
-    els.payMonth.value = record?.month ?? defaultMonth(state.year);
+    els.payPlace.value = String(placeId ?? (active.length === 1 ? active[0].id : ""));
+    els.payMonth.value = record?.month ?? preset?.month ?? defaultMonth(state.year);
     els.payGross.value = record ? String(record.grossYen ?? "") : "";
     els.payTransport.value = record?.transportYen != null ? String(record.transportYen) : "";
     els.payNet.value = record?.netYen != null ? String(record.netYen) : "";
     els.payNote.value = record?.note ?? "";
+    const deductions = P.deductionsFormOf(record?.deductions);
+    P.DEDUCTION_FIELDS.forEach(({ key }) => {
+        dedInput(key).value = deductions[key];
+    });
+    els.payDed.open = P.hasDeductions(record?.deductions);
+    state.dedTouched = false;
     ctx.clearFieldErrors(els.payForm, els.payError);
     els.payFormTitle.textContent = record ? `Sửa bảng lương ${M.monthLabel(record.month, true)}` : "Thêm bảng lương";
     els.payListView.hidden = true;
     els.payForm.hidden = false;
-    (record ? els.payGross : els.payPlace).focus();
+    (record || (preset && els.payPlace.value) ? els.payGross : els.payPlace).focus();
 }
 
 async function submitPay(event) {
@@ -394,8 +422,10 @@ async function submitPay(event) {
         note: els.payNote.value
     };
     const inputs = PAY_INPUTS();
-    const problems = M.payRecordProblems(values, { limits: state.pay?.limits });
+    const deductions = dedValues();
+    const problems = [...M.payRecordProblems(values, { limits: state.pay?.limits }), ...P.deductionsProblems(deductions)];
     if (problems.length) {
+        if (problems.some(([field]) => field.startsWith("deductions"))) els.payDed.open = true;
         problems.forEach(([field, message]) => ctx.setFieldError("pay", field, message, inputs[field]));
         inputs[problems[0][0]]?.focus();
         return;
@@ -403,7 +433,8 @@ async function submitPay(event) {
     const recordId = state.payEditing?.id ?? null;
     els.paySubmit.disabled = true;
     try {
-        const result = await apiClient.workSavePayRecord(recordId, M.payRecordBody(values));
+        const body = P.withDeductions(M.payRecordBody(values), P.deductionsBody(deductions, state.dedTouched));
+        const result = await apiClient.workSavePayRecord(recordId, body);
         showSiteNotice(recordId && result?.changed === false ? "Không có thay đổi nào." : "Đã lưu bảng lương.");
         if (result?.record) state.payEditing = result.record;
         await load();
@@ -412,6 +443,7 @@ async function submitPay(event) {
         if (ctx.signedOut(error)) return;
         const data = error.fields ?? {};
         if (error.status === 400) {
+            if (Object.keys(data).some((field) => field.startsWith("deductions"))) els.payDed.open = true;
             ctx.showFieldErrors("pay", els.payError, error, inputs);
         } else if (error.status === 409 && data.code === "WMSG-16") {
             // that month of that place already has a record: offer it
