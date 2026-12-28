@@ -1730,8 +1730,8 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   NORMAL < INFO < WARNING (from `work_warn_minutes`, Admin setting, default 1,440, 60–1,679) < LIMIT_REACHED <
   LIMIT_EXCEEDED, on the forecast (completed + planned + pending) with the actual level beside it. Saving a shift,
   copying a week or deleting a vacation that makes a window worse answers 409 WMSG-05 with the warnings and a
-  `confirmToken` (SHA-256 of the exceeded checks); the page asks "Sửa lại" / "Vẫn lưu" and sends it again with the
-  token. Never says the member is "hợp pháp", "an toàn", "được phép làm", "không vi phạm", "tuân thủ", "chắc chắn"
+  `confirmToken` (SHA-256 of the exceeded checks); the page asks "Sửa lại" / "Vẫn lưu" ("Giữ lại" / "Vẫn xóa" when a
+  vacation is deleted) and sends it again with the token. Never says the member is "hợp pháp", "an toàn", "được phép làm", "không vi phạm", "tuân thủ", "chắc chắn"
   (`WorkWarnings.FORBIDDEN_PHRASES`, checked by Java and Node tests); every screen and the CSV carry
   `WorkWarnings.DISCLAIMER`.
 - Other features: overview (`/overview`, the current 7-date window, the week T2–CN, what is left per date; the status

@@ -26,6 +26,7 @@ public class WorkException extends RuntimeException {
     public static final String TEMPLATE_NOT_FOUND = "Không tìm thấy ca mẫu này.";
     public static final String PAY_RECORD_NOT_FOUND = "Không tìm thấy bảng lương này.";
     public static final String ASK_TO_SAVE = " Bạn vẫn muốn lưu?";
+    public static final String ASK_TO_DELETE_VACATION = " Bạn vẫn muốn xóa kỳ nghỉ này?";
     public static final String NOT_MIGRATED =
             "Sổ làm thêm chưa sẵn sàng vì cơ sở dữ liệu của máy chủ chưa được cập nhật. Hãy thử lại sau.";
 
