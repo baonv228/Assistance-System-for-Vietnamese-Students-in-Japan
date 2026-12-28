@@ -73,9 +73,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class CommentOrderFlowTest {
 
     private static final String CSRF = "test-csrf-token";
-    /** The keys of one comment node, as the pages and the mobile app read them (AC-10: unchanged). */
+    /** The keys of one comment node, as the pages and the mobile app read them (AC-10; status and held came with V46). */
     private static final List<String> NODE_KEYS = List.of("id", "parentId", "author", "content", "edited", "removed",
-            "best", "mine", "liked", "likeCount", "createdAt", "replies", "rating");
+            "best", "mine", "liked", "likeCount", "createdAt", "replies", "rating", "status", "held");
     private static final String MIN_COUNT_KEY = "rating_min_count";
 
     @Autowired

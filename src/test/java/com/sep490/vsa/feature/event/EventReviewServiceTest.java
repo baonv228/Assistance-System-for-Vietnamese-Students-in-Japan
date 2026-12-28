@@ -21,6 +21,7 @@ import com.sep490.vsa.feature.media.InvalidMediaException;
 import com.sep490.vsa.feature.media.MediaService;
 import com.sep490.vsa.feature.media.MediaService.Prepared;
 import com.sep490.vsa.feature.moderation.ContentFilter;
+import com.sep490.vsa.feature.moderation.hold.HoldGates;
 import com.sep490.vsa.feature.report.ContentReportService;
 import com.sep490.vsa.feature.report.ContentReportService.Outcome;
 import com.sep490.vsa.feature.report.ContentReportService.Target;
@@ -154,10 +155,10 @@ class EventReviewServiceTest {
 
     private EventReviewService serviceAt(Instant instant) {
         Clock clock = Clock.fixed(instant, ZoneOffset.UTC);
-        EventService events = new EventService(repository, reports, media, mock(ActivityLogService.class), txManager,
-                clock);
+        EventService events = new EventService(repository, reports, media, mock(ActivityLogService.class),
+                HoldGates.off(filter), txManager, clock);
         return new EventReviewService(repository, events, accounts, filter, media, settings, publisher, points,
-                reports, txManager, clock);
+                reports, HoldGates.off(filter), txManager, clock);
     }
 
     private static AppUserPrincipal principal(long id, String role) {
@@ -634,7 +635,7 @@ class EventReviewServiceTest {
             order.verify(filter).checkLinks(CONTENT, MEMBER_ID);
             order.verify(filter).checkQrCodes(List.of(List.of("https://example.org")), MEMBER_ID);
             order.verify(accounts).lockUsage(MEMBER_ID, TODAY);
-            order.verify(filter).checkKeywords(CONTENT);
+            order.verify(filter).screen(CONTENT);
             order.verify(filter).checkQrKeywords(List.of(List.of("https://example.org")));
             order.verify(repository).insertReview(MEMBER_ID, EVENT_ID, 2026, 5, CONTENT, "PROCESSING", NOW);
         }
@@ -657,7 +658,7 @@ class EventReviewServiceTest {
             assertApiError(() -> create(request(5, "Xem thêm ở https://example.org nhé")), HttpStatus.BAD_REQUEST,
                     "Chỉ tài khoản đã có tag định danh mới được chèn link.");
             verify(accounts, never()).lockUsage(anyLong(), any());
-            verify(filter, never()).checkKeywords(anyString());
+            verify(filter, never()).screen(anyString());
             verifyNoReviewSaved();
         }
 
@@ -697,7 +698,7 @@ class EventReviewServiceTest {
             assertApiError(() -> create(request(5, CONTENT)), HttpStatus.TOO_MANY_REQUESTS,
                     "Tài khoản mới (dưới 7 ngày) chỉ được đăng 3 bài viết hoặc review mỗi ngày. Hôm nay bạn đã dùng "
                             + "hết 3/3, hãy quay lại vào ngày mai.");
-            verify(filter, never()).checkKeywords(anyString());
+            verify(filter, never()).screen(anyString());
             verifyNoReviewSaved();
         }
 
@@ -759,7 +760,7 @@ class EventReviewServiceTest {
         @DisplayName("UTC-133 AF6 GBR-25 Chứa từ khóa cấm → từ chối, nêu từ khóa, không lưu")
         void utc133_bannedKeyword_rejected() {
             doThrow(ApiException.badRequest("Nội dung chứa từ khóa không được phép: \"fb88\"."))
-                    .when(filter).checkKeywords(anyString());
+                    .when(filter).screen(anyString());
 
             assertApiError(() -> create(request(5, "Vào fb88 chơi cho vui nhé")), HttpStatus.BAD_REQUEST,
                     "Nội dung chứa từ khóa không được phép: \"fb88\".");
@@ -867,17 +868,17 @@ class EventReviewServiceTest {
             update(4, CONTENT, List.of(1L, 2L), null, null);
 
             verify(filter).checkLinks(CONTENT, MEMBER_ID);
-            verify(filter).checkKeywords(CONTENT);
+            verify(filter).screen(CONTENT);
         }
 
         @Test
         @DisplayName("UTC-142 AF6 Bản sửa chứa từ khóa cấm → từ chối, không lưu")
         void utc142_editWithBannedKeyword_rejected() {
-            doThrow(ApiException.badRequest("Nội dung chứa từ khóa không được phép: \"cá cược\"."))
-                    .when(filter).checkKeywords(anyString());
+            doThrow(ApiException.badRequest("Nội dung chứa từ khóa không được phép: \"soi kèo\"."))
+                    .when(filter).screen(anyString());
 
-            assertApiError(() -> update(4, "Có chỗ cá cược gần đó", List.of(1L, 2L), null, null),
-                    HttpStatus.BAD_REQUEST, "Nội dung chứa từ khóa không được phép: \"cá cược\".");
+            assertApiError(() -> update(4, "Có chỗ soi kèo gần đó", List.of(1L, 2L), null, null),
+                    HttpStatus.BAD_REQUEST, "Nội dung chứa từ khóa không được phép: \"soi kèo\".");
             verify(repository, never()).updateReview(anyLong(), anyInt(), anyString(), anyString(), any());
         }
 

@@ -3,6 +3,8 @@ package com.sep490.vsa.feature.blog;
 import com.sep490.vsa.common.usage.UsageCounters;
 import com.sep490.vsa.feature.blog.BlogWriteDtos.ScamWarning;
 import com.sep490.vsa.feature.blog.BlogWriteDtos.TopicOption;
+import com.sep490.vsa.feature.moderation.hold.HoldGate;
+import com.sep490.vsa.feature.moderation.hold.HoldRepository;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -314,11 +316,28 @@ public class BlogWriteRepository {
     /**
      * One page of the posts still waiting for their scan that were sent before {@code before} (for the retry job), in
      * id order after {@code afterId}: the job walks through all of them page by page, so posts that stay stuck (a
-     * missing file, a scanner that keeps failing on them) never keep newer ones from being tried.
+     * missing file, a scanner that keeps failing on them) never keep newer ones from being tried. Nothing is done any
+     * more for a deleted account.
      */
     public List<Long> processingBlogIds(Instant before, long afterId, int limit) {
+        return processingBlogIds(before, afterId, limit, "");
+    }
+
+    /**
+     * The same in two halves, so posts that wait for a Moderator for days take no place among the others (V46 only).
+     *
+     * @param forModerator true = the posts only a Moderator's decision is missing for, false = all the others
+     */
+    public List<Long> processingBlogIds(Instant before, long afterId, int limit, boolean forModerator) {
+        return processingBlogIds(before, afterId, limit, (forModerator ? "AND " : "AND NOT ")
+                + HoldRepository.waitsForModerator(HoldGate.BLOG, "b.id", "blog_id"));
+    }
+
+    private List<Long> processingBlogIds(Instant before, long afterId, int limit, String only) {
         return jdbc.query("""
-                SELECT id FROM blogs WHERE status = 'PROCESSING' AND created_at < ? AND id > ? ORDER BY id LIMIT ?""",
+                SELECT b.id FROM blogs b JOIN users u ON u.id = b.author_id
+                WHERE b.status = 'PROCESSING' AND b.created_at < ? AND b.id > ? AND u.status <> 'DELETED' %s
+                ORDER BY b.id LIMIT ?""".formatted(only),
                 (rs, i) -> rs.getLong(1), Timestamp.from(before), afterId, limit);
     }
 }

@@ -28,6 +28,7 @@ import com.sep490.vsa.feature.place.MapRepository.ReviewTarget;
 import com.sep490.vsa.feature.place.PlaceDtos.PlaceOption;
 import com.sep490.vsa.feature.place.PlaceDtos.PlaceSearch;
 import com.sep490.vsa.feature.moderation.ContentFilter;
+import com.sep490.vsa.feature.moderation.hold.HoldGate;
 import com.sep490.vsa.feature.report.ContentReportService;
 import com.sep490.vsa.feature.report.ContentReportService.Target;
 import com.sep490.vsa.feature.user.Ranks;
@@ -74,6 +75,7 @@ public class MapService {
 
     private final MapRepository repository;
     private final ContentFilter filter;
+    private final HoldGate gate;
     private final PlaceRepository places;
     private final PlaceService placeService;
     private final ContentReportService reports;
@@ -84,9 +86,10 @@ public class MapService {
 
     public MapService(MapRepository repository, PlaceRepository places, PlaceService placeService,
                       ContentReportService reports, SystemSettings settings, Clock clock, ContentFilter filter,
-                      @Value("${app.media.public-base-url:/media/}") String mediaBaseUrl,
+                      HoldGate gate, @Value("${app.media.public-base-url:/media/}") String mediaBaseUrl,
                       @Value("${app.map.dev-location:}") String devLocation) {
         this.filter = filter;
+        this.gate = gate;
         this.repository = repository;
         this.places = places;
         this.placeService = placeService;
@@ -254,12 +257,15 @@ public class MapService {
         Map<Long, List<ReviewMedia>> media = repository.media(reviewIds, viewer, mediaBaseUrl);
         Map<Long, List<Tag>> tags = repository.tags(rows.stream().map(ReviewRow::authorId).distinct().toList());
         Set<Long> liked = viewer == null ? Set.of() : repository.likedReviews(reviewIds, viewer);
+        // Only the viewer's own review is ever listed while it waits
+        Map<Long, String> held = gate.keywords(HoldGate.REVIEW, rows.stream()
+                .filter(r -> "PROCESSING".equals(r.status())).map(ReviewRow::id).toList());
         List<ReviewItem> items = new ArrayList<>();
         for (ReviewRow r : rows) {
             items.add(new ReviewItem(r.id(), author(r, tags), r.rating(), r.content(),
                     media.getOrDefault(r.id(), List.of()), r.createdAt(), r.edited(), r.status(), r.likeCount(),
                     liked.contains(r.id()), viewer != null && r.authorId() == viewer,
-                    r.likeCount() > HELPFUL_LIKES));
+                    r.likeCount() > HELPFUL_LIKES, held.get(r.id())));
         }
         return new ReviewPage(items, p, REVIEW_PAGE, repository.reviewCount(id, viewer));
     }

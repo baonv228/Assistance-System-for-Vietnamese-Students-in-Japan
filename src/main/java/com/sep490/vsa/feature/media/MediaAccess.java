@@ -1,6 +1,7 @@
 package com.sep490.vsa.feature.media;
 
 import com.sep490.vsa.feature.blog.ActiveAuthors;
+import com.sep490.vsa.feature.moderation.ModerationSchema;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -38,7 +39,8 @@ import java.util.Optional;
  *       status is read here because {@link com.sep490.vsa.common.security.SessionUserRefreshFilter} skips
  *       {@code /media/}.</li>
  *   <li><b>A Moderator</b> (signed in, account ACTIVE) gets a file that passed its scan and is attached to the first
- *       review of a pin waiting for approval ("Ghim mới", UC-M06) or to a post or review with an open report case ("Báo cáo nội dung", UC-M04), {@code private, no-store} like the owner.</li>
+ *       review of a pin waiting for approval ("Ghim mới", UC-M06) or to a post or review with an open report case ("Báo cáo nội dung", UC-M04)
+ *       or held because of a suspicious word ("Chờ duyệt"), {@code private, no-store} like the owner.</li>
  *   <li><b>Everyone else</b> gets 404: files being scanned or rejected, deleted files, files of hidden, removed or
  *       rejected posts and reviews or of locked or deleted authors, tag proofs, and files attached to nothing.</li>
  * </ol>
@@ -58,10 +60,19 @@ public class MediaAccess {
     private record Row(long ownerId, String mimeType, boolean shown, boolean ownerActive, boolean staffOnly) {
     }
 
-    private final JdbcTemplate jdbc;
+    /** The post or review of the file has an open hold ("Chờ duyệt"); names a column of V46. */
+    private static final String HELD = """
+             OR (m.blog_id IS NOT NULL AND EXISTS (
+                   SELECT 1 FROM moderation_scans h WHERE h.open_hold = CONCAT('BLOG:', m.blog_id)))
+             OR (m.review_id IS NOT NULL AND EXISTS (
+                   SELECT 1 FROM moderation_scans h WHERE h.open_hold = CONCAT('REVIEW:', m.review_id)))""";
 
-    public MediaAccess(JdbcTemplate jdbc) {
+    private final JdbcTemplate jdbc;
+    private final ModerationSchema schema;
+
+    public MediaAccess(JdbcTemplate jdbc, ModerationSchema schema) {
         this.jdbc = jdbc;
+        this.schema = schema;
     }
 
     /**
@@ -102,9 +113,10 @@ public class MediaAccess {
                          OR EXISTS (
                            SELECT 1 FROM report_cases ck
                            WHERE ck.target_type = 'BLOG' AND ck.target_id = m.blog_id
-                             AND (ck.status = 'OPEN' OR ck.decision = 'REMOVE') AND ck.handler_role = 'MODERATOR')) AS staff_only
+                             AND (ck.status = 'OPEN' OR ck.decision = 'REMOVE') AND ck.handler_role = 'MODERATOR')
+                         %s) AS staff_only
                 FROM media m WHERE m.storage_key = ? AND m.deleted_at IS NULL"""
-                        .formatted(ActiveAuthors.of("b"), ActiveAuthors.of("r")),
+                        .formatted(ActiveAuthors.of("b"), ActiveAuthors.of("r"), schema.ready() ? HELD : ""),
                 (rs, i) -> new Row(rs.getLong("owner_id"), rs.getString("mime_type"), rs.getBoolean("shown"),
                         rs.getBoolean("owner_active"), rs.getBoolean("staff_only")), storageKey)
                 .stream().findFirst().orElse(null);

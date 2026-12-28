@@ -12,6 +12,7 @@ import com.sep490.vsa.feature.blog.BlogDetailRepository.CommentText;
 import com.sep490.vsa.feature.blog.BlogDetailRepository.Member;
 import com.sep490.vsa.feature.media.MediaService;
 import com.sep490.vsa.feature.moderation.ContentFilter;
+import com.sep490.vsa.feature.moderation.hold.HoldGates;
 import com.sep490.vsa.feature.notification.NotificationService;
 import com.sep490.vsa.feature.report.ContentReportService;
 import com.sep490.vsa.feature.user.PointService;
@@ -149,7 +150,7 @@ class BlogActionServiceCommentTest {
 
         when(repository.lockBlog(BLOG_ID)).thenReturn(Optional.of(post("PUBLISHED", "ACTIVE")));
         when(repository.findBlog(BLOG_ID)).thenReturn(Optional.of(post("PUBLISHED", "ACTIVE")));
-        when(repository.insertComment(anyLong(), anyLong(), any(), anyString(), any())).thenReturn(NEW_ID);
+        when(repository.insertComment(anyLong(), anyLong(), any(), anyString(), anyString(), any())).thenReturn(NEW_ID);
         when(repository.updateComment(anyLong(), anyString(), any())).thenReturn(true);
 
         // Comment 500: a published top-level comment of "Minh" on post 100
@@ -162,7 +163,7 @@ class BlogActionServiceCommentTest {
 
     private BlogActionService serviceAt(Instant instant) {
         return new BlogActionService(repository, filter, reports, points, notifications, media, settings,
-                Clock.fixed(instant, ZoneOffset.UTC));
+                HoldGates.off(filter), mock(CommentPublishService.class), Clock.fixed(instant, ZoneOffset.UTC));
     }
 
     private static AppUserPrincipal principal(long id, String name, String role) {
@@ -246,7 +247,12 @@ class BlogActionServiceCommentTest {
     }
 
     private void filterRefuses(String text, String message) {
-        doThrow(ApiException.badRequest(message)).when(filter).check(text, ME_ID);
+        ApiException refusal = ApiException.badRequest(message);
+        if (MSG36.equals(message)) {
+            doThrow(refusal).when(filter).screen(text);
+        } else {
+            doThrow(refusal).when(filter).checkLinks(text, ME_ID);
+        }
     }
 
     private static ApiException apiError(Runnable call) {
@@ -263,12 +269,12 @@ class BlogActionServiceCommentTest {
 
     private String insertedContent() {
         ArgumentCaptor<String> content = ArgumentCaptor.forClass(String.class);
-        verify(repository).insertComment(eq(BLOG_ID), eq(ME_ID), any(), content.capture(), eq(NOW));
+        verify(repository).insertComment(eq(BLOG_ID), eq(ME_ID), any(), content.capture(), eq("PUBLISHED"), eq(NOW));
         return content.getValue();
     }
 
     private void verifyNothingSaved() {
-        verify(repository, never()).insertComment(anyLong(), anyLong(), any(), any(), any());
+        verify(repository, never()).insertComment(anyLong(), anyLong(), any(), any(), any(), any());
         verify(repository, never()).recountComments(anyLong());
         verifyNoInteractions(notifications, points, reports, media);
     }
@@ -300,7 +306,7 @@ class BlogActionServiceCommentTest {
             long id = service.comment(ME, "POST", BLOG_ID, request(TEXT));
 
             assertThat(id).isEqualTo(NEW_ID);
-            verify(repository).insertComment(BLOG_ID, ME_ID, null, TEXT, NOW);
+            verify(repository).insertComment(BLOG_ID, ME_ID, null, TEXT, "PUBLISHED", NOW);
             verify(repository).recountComments(BLOG_ID);
         }
 
@@ -309,7 +315,8 @@ class BlogActionServiceCommentTest {
         void utc331_contentIsStrippedBeforeCheckAndSave() {
             service.comment(ME, "POST", BLOG_ID, request("  \n" + TEXT + "  \t"));
 
-            verify(filter).check(TEXT, ME_ID);
+            verify(filter).screen(TEXT);
+            verify(filter).checkLinks(TEXT, ME_ID);
             assertThat(insertedContent()).isEqualTo(TEXT);
         }
 
@@ -330,7 +337,7 @@ class BlogActionServiceCommentTest {
             long id = service.comment(ME, "POST", BLOG_ID, reply(TEXT, COMMENT_ID + 1));
 
             assertThat(id).isEqualTo(NEW_ID);
-            verify(repository).insertComment(BLOG_ID, ME_ID, COMMENT_ID + 1, TEXT, NOW);
+            verify(repository).insertComment(BLOG_ID, ME_ID, COMMENT_ID + 1, TEXT, "PUBLISHED", NOW);
             verify(notifications).send(AUTHOR_ID, NotificationService.NEW_COMMENT, commented("Minh"), "BLOG", BLOG_ID);
             verify(notifications).send(OTHER_ID, NotificationService.NEW_COMMENT, replied("Minh"), "BLOG", BLOG_ID);
             verify(notifications, times(2)).send(anyLong(), anyString(), anyString(), anyString(), any());
@@ -354,7 +361,7 @@ class BlogActionServiceCommentTest {
             long id = service.comment(AUTHOR, "POST", BLOG_ID, request(TEXT));
 
             assertThat(id).isEqualTo(NEW_ID);
-            verify(repository).insertComment(BLOG_ID, AUTHOR_ID, null, TEXT, NOW);
+            verify(repository).insertComment(BLOG_ID, AUTHOR_ID, null, TEXT, "PUBLISHED", NOW);
             verifyNoInteractions(notifications);
         }
 
@@ -363,7 +370,7 @@ class BlogActionServiceCommentTest {
         void utc336_replyToOwnCommentNotifiesOnlyThePostAuthor() {
             service.comment(ME, "POST", BLOG_ID, reply(TEXT, COMMENT_ID));
 
-            verify(repository).insertComment(BLOG_ID, ME_ID, COMMENT_ID, TEXT, NOW);
+            verify(repository).insertComment(BLOG_ID, ME_ID, COMMENT_ID, TEXT, "PUBLISHED", NOW);
             verify(notifications).send(AUTHOR_ID, NotificationService.NEW_COMMENT, commented("Minh"), "BLOG", BLOG_ID);
             verify(notifications, never()).send(eq(ME_ID), anyString(), anyString(), anyString(), any());
         }
@@ -395,10 +402,11 @@ class BlogActionServiceCommentTest {
             InOrder order = inOrder(repository, filter, notifications);
             order.verify(repository).member(ME_ID);
             order.verify(repository).lockBlog(BLOG_ID);
-            order.verify(filter).check(TEXT, ME_ID);
+            order.verify(filter).screen(TEXT);
+            order.verify(filter).checkLinks(TEXT, ME_ID);
             order.verify(repository).lockUserDay(ME_ID, TODAY);
             order.verify(repository).lastCommentAt(ME_ID);
-            order.verify(repository).insertComment(BLOG_ID, ME_ID, null, TEXT, NOW);
+            order.verify(repository).insertComment(BLOG_ID, ME_ID, null, TEXT, "PUBLISHED", NOW);
             order.verify(repository).recountComments(BLOG_ID);
             order.verify(notifications).send(eq(AUTHOR_ID), anyString(), anyString(), anyString(), any());
             verify(repository, never()).findBlog(anyLong());
@@ -609,7 +617,7 @@ class BlogActionServiceCommentTest {
             long parentId = chain(19);
 
             assertThat(service.comment(ME, "POST", BLOG_ID, reply(TEXT, parentId))).isEqualTo(NEW_ID);
-            verify(repository).insertComment(BLOG_ID, ME_ID, parentId, TEXT, NOW);
+            verify(repository).insertComment(BLOG_ID, ME_ID, parentId, TEXT, "PUBLISHED", NOW);
             verify(repository, times(19)).parentIdOf(anyLong());
         }
 
@@ -706,8 +714,9 @@ class BlogActionServiceCommentTest {
             String text = "Xem thêm ở https://example.com/huong-dan nhé";
 
             assertThat(service.comment(ME, "POST", BLOG_ID, request(text))).isEqualTo(NEW_ID);
-            verify(filter).check(text, ME_ID);
-            verify(repository).insertComment(BLOG_ID, ME_ID, null, text, NOW);
+            verify(filter).screen(text);
+            verify(filter).checkLinks(text, ME_ID);
+            verify(repository).insertComment(BLOG_ID, ME_ID, null, text, "PUBLISHED", NOW);
         }
 
         @Test
@@ -825,7 +834,7 @@ class BlogActionServiceCommentTest {
 
             verify(repository).lockUserDay(ME_ID, TODAY);
             verify(repository).countComments(ME_ID, DAY_START, DAY_END);
-            verify(repository).insertComment(BLOG_ID, ME_ID, null, TEXT, at);
+            verify(repository).insertComment(BLOG_ID, ME_ID, null, TEXT, "PUBLISHED", at);
         }
 
         @Test
@@ -1001,8 +1010,8 @@ class BlogActionServiceCommentTest {
 
             assertThat(blogId).isEqualTo(BLOG_ID);
             verify(repository).updateComment(COMMENT_ID, NEW_TEXT, NOW);
-            verify(repository).findBlog(BLOG_ID);
-            verify(repository, never()).lockBlog(anyLong());
+            verify(repository).lockBlog(BLOG_ID);
+            verify(repository).lockComment(COMMENT_ID);
         }
 
         @Test
@@ -1010,7 +1019,8 @@ class BlogActionServiceCommentTest {
         void utc397_newTextIsStrippedAndFiltered() {
             service.updateComment(ME, COMMENT_ID, new CommentUpdateRequest("  " + NEW_TEXT + "  \n"));
 
-            verify(filter).check(NEW_TEXT, ME_ID);
+            verify(filter).screen(NEW_TEXT);
+            verify(filter).checkLinks(NEW_TEXT, ME_ID);
             verify(repository).updateComment(COMMENT_ID, NEW_TEXT, NOW);
         }
 
@@ -1028,8 +1038,10 @@ class BlogActionServiceCommentTest {
         @Test
         @DisplayName("UTC-399 Người viết sửa câu trả lời (reply) của mình dưới một bình luận: được lưu")
         void utc399_writerEditsOwnReply() {
-            when(repository.findComment(510L)).thenReturn(Optional.of(
-                    comment(510L, BLOG_ID, COMMENT_ID + 1, ME_ID, "ACTIVE", "PUBLISHED")));
+            Optional<CommentRow> reply = Optional.of(
+                    comment(510L, BLOG_ID, COMMENT_ID + 1, ME_ID, "ACTIVE", "PUBLISHED"));
+            when(repository.findComment(510L)).thenReturn(reply);
+            when(repository.lockComment(510L)).thenReturn(reply);
 
             assertThat(service.updateComment(ME, 510L, new CommentUpdateRequest("Câu trả lời đã sửa")))
                     .isEqualTo(BLOG_ID);
@@ -1138,9 +1150,9 @@ class BlogActionServiceCommentTest {
         }
 
         @Test
-        @DisplayName("UTC-410 Bình luận bị ẩn vì báo cáo, bị gỡ / chỉ còn chỗ trống, đang xử lý (3 lần): 404 \"Không tìm thấy bình luận này.\"")
+        @DisplayName("UTC-410 Bình luận bị ẩn vì báo cáo, bị gỡ / chỉ còn chỗ trống (2 lần): 404 \"Không tìm thấy bình luận này.\"")
         void utc410_commentNotShownIsNotFound() {
-            for (String status : List.of("HIDDEN", "REMOVED", "PROCESSING")) {
+            for (String status : List.of("HIDDEN", "REMOVED")) {
                 when(repository.findComment(COMMENT_ID)).thenReturn(Optional.of(
                         comment(COMMENT_ID, BLOG_ID, null, ME_ID, "ACTIVE", status)));
                 assertApiError(() -> service.updateComment(ME, COMMENT_ID, new CommentUpdateRequest(NEW_TEXT)),
@@ -1153,7 +1165,7 @@ class BlogActionServiceCommentTest {
         @DisplayName("UTC-411 Bài bị ẩn, bị gỡ hoặc đang quét (3 lần): 404 MSG19, giữ nguyên")
         void utc411_commentOnPostNoLongerShownAnswersMsg19() {
             for (String status : List.of("HIDDEN", "REMOVED", "PROCESSING")) {
-                when(repository.findBlog(BLOG_ID)).thenReturn(Optional.of(post(status, "ACTIVE")));
+                when(repository.lockBlog(BLOG_ID)).thenReturn(Optional.of(post(status, "ACTIVE")));
                 assertApiError(() -> service.updateComment(ME, COMMENT_ID, new CommentUpdateRequest(NEW_TEXT)),
                         HttpStatus.NOT_FOUND, MSG19);
             }
@@ -1164,7 +1176,7 @@ class BlogActionServiceCommentTest {
         @DisplayName("UTC-412 Tác giả bài bị khóa hoặc đã xóa tài khoản (2 lần): 404 MSG19, giữ nguyên")
         void utc412_postOfLockedOrDeletedAuthorAnswersMsg19() {
             for (String authorStatus : List.of("LOCKED", "DELETED")) {
-                when(repository.findBlog(BLOG_ID)).thenReturn(Optional.of(post("PUBLISHED", authorStatus)));
+                when(repository.lockBlog(BLOG_ID)).thenReturn(Optional.of(post("PUBLISHED", authorStatus)));
                 assertApiError(() -> service.updateComment(ME, COMMENT_ID, new CommentUpdateRequest(NEW_TEXT)),
                         HttpStatus.NOT_FOUND, MSG19);
             }
@@ -1174,7 +1186,7 @@ class BlogActionServiceCommentTest {
         @Test
         @DisplayName("UTC-413 Bài đã bị xóa: 404 MSG19")
         void utc413_deletedPostAnswersMsg19() {
-            when(repository.findBlog(BLOG_ID)).thenReturn(Optional.empty());
+            when(repository.lockBlog(BLOG_ID)).thenReturn(Optional.empty());
 
             assertApiError(() -> service.updateComment(ME, COMMENT_ID, new CommentUpdateRequest(NEW_TEXT)),
                     HttpStatus.NOT_FOUND, MSG19);
@@ -1247,7 +1259,7 @@ class BlogActionServiceCommentTest {
         @Test
         @DisplayName("UTC-421 Bài bị ẩn và người sửa không phải người viết: báo MSG19 trước MSG18")
         void utc421_hiddenPostIsReportedBeforePermission() {
-            when(repository.findBlog(BLOG_ID)).thenReturn(Optional.of(post("HIDDEN", "ACTIVE")));
+            when(repository.lockBlog(BLOG_ID)).thenReturn(Optional.of(post("HIDDEN", "ACTIVE")));
 
             assertApiError(() -> service.updateComment(OTHER, COMMENT_ID, new CommentUpdateRequest(NEW_TEXT)),
                     HttpStatus.NOT_FOUND, MSG19);
@@ -1433,9 +1445,9 @@ class BlogActionServiceCommentTest {
         }
 
         @Test
-        @DisplayName("UTC-435 Bình luận bị ẩn vì báo cáo, đã thành chỗ trống / bị gỡ, bị từ chối (3 lần): 404, không đổi gì")
+        @DisplayName("UTC-435 Bình luận bị ẩn vì báo cáo, đã thành chỗ trống / bị gỡ (2 lần): 404, không đổi gì")
         void utc435_commentNotDeletableIsNotFound() {
-            for (String status : List.of("HIDDEN", "REMOVED", "REJECTED")) {
+            for (String status : List.of("HIDDEN", "REMOVED")) {
                 when(repository.findComment(COMMENT_ID)).thenReturn(Optional.of(
                         comment(COMMENT_ID, BLOG_ID, null, ME_ID, "ACTIVE", status)));
                 assertApiError(() -> service.deleteComment(ME, COMMENT_ID), HttpStatus.NOT_FOUND, COMMENT_NOT_FOUND);

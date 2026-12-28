@@ -130,8 +130,8 @@ class CommentEditFlowTest {
                 .andExpect(jsonPath("$.message").value("Hãy viết nội dung bình luận."));
         edit(commenter, comment, "a".repeat(2001)).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("Bình luận tối đa 2.000 ký tự."));
-        edit(commenter, comment, "Có việc nhẹ lương cao đây").andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value(containsString("“việc nhẹ lương cao”")));
+        edit(commenter, comment, "Có chỗ soi kèo đây").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(containsString("“soi kèo”")));
         edit(commenter, comment, "Xem https://bit.ly/abc nhé").andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value(containsString("link rút gọn")));
         edit(commenter, comment, "Xem https://example.com nhé").andExpect(status().isBadRequest())

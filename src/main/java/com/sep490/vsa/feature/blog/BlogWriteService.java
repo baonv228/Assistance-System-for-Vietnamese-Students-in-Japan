@@ -21,15 +21,16 @@ import com.sep490.vsa.feature.media.InvalidMediaException;
 import com.sep490.vsa.feature.media.MediaService;
 import com.sep490.vsa.feature.media.MediaService.Prepared;
 import com.sep490.vsa.feature.moderation.ContentFilter;
+import com.sep490.vsa.feature.moderation.hold.HoldGate;
+import com.sep490.vsa.feature.moderation.hold.HoldGate.Suspicion;
 import com.sep490.vsa.feature.place.PlaceService;
 import com.sep490.vsa.feature.place.PlaceService.PlacePicks;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -43,6 +44,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -54,7 +56,8 @@ import java.util.Set;
  *   <li>Required fields and lengths, plus the photo/video files themselves (MSG02, MSG08, MSG37).</li>
  *   <li>Links (BR-22): only accounts with an identity tag may post links; nobody may use short links.</li>
  *   <li>New-account limit (BR-07): under 7 days old, at most 3 posts or reviews and 1 video a day (MSG44).</li>
- *   <li>Banned keywords (MSG36); the page keeps what was typed.</li>
+ *   <li>Banned keywords (MSG36); the page keeps what was typed. A suspicious word does not refuse the post: it waits
+ *       for approval ({@link HoldGate}).</li>
  * </ol>
  * Places come from ASVSJ ({@code placeIds}) or straight from OpenStreetMap ({@code externalPlaceIds}): step 1 also
  * checks that the map places exist (Nominatim lookup, before the transaction) and the save adds them to ASVSJ
@@ -76,7 +79,7 @@ public class BlogWriteService {
     /** Days are counted in Japan time, where the users live. */
     static final ZoneId JAPAN = ZoneId.of("Asia/Tokyo");
 
-    /** A post can be edited while it is published, waiting for its scan or rejected by it. */
+    /** A post can be edited while it is published, waiting (for its scan, for approval) or refused. */
     static final Set<String> EDITABLE = Set.of("PUBLISHED", "PROCESSING", "REJECTED");
 
     private final BlogWriteRepository repository;
@@ -86,13 +89,15 @@ public class BlogWriteService {
     private final SystemSettings settings;
     private final BlogPublishService publisher;
     private final PlaceService places;
+    private final HoldGate gate;
     private final TransactionTemplate tx;
     private final Clock clock;
     private final String mediaBaseUrl;
 
     public BlogWriteService(BlogWriteRepository repository, BlogFeedRepository feedRepository, ContentFilter filter,
                             MediaService media, SystemSettings settings, BlogPublishService publisher,
-                            PlaceService places, PlatformTransactionManager transactionManager, Clock clock,
+                            PlaceService places, HoldGate gate, PlatformTransactionManager transactionManager,
+                            Clock clock,
                             @Value("${app.media.public-base-url:/media/}") String mediaBaseUrl) {
         this.repository = repository;
         this.feedRepository = feedRepository;
@@ -101,7 +106,10 @@ public class BlogWriteService {
         this.settings = settings;
         this.publisher = publisher;
         this.places = places;
+        this.gate = gate;
         this.tx = new TransactionTemplate(transactionManager);
+        // What is read after waiting for the post's lock is what the others saved (a Moderator's decision)
+        this.tx.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
         this.clock = clock;
         this.mediaBaseUrl = mediaBaseUrl;
     }
@@ -218,13 +226,14 @@ public class BlogWriteService {
         checkDailyLimit(account, today, true, withVideo, now);
 
         // 4. Banned keywords (MSG36), title and content checked separately, then what the photos' QR codes hold
-        filter.checkKeywords(d.title());
-        filter.checkKeywords(d.content());
+        // A suspicious word does not refuse the post: it waits for approval.
+        Optional<Suspicion> suspicion = gate.screen(HoldGate.BLOG, null, authorId, List.of(), d.title(), d.content());
         filter.checkQrKeywords(MediaService.qrCodesOfPhotos(files));
 
         // 5. Save. The topics are read again and kept FOR SHARE (a Moderator may have hidden or deleted one since
         // step 1). New map places are added first; then every place must still be on the map (a Moderator may
         // have removed one since step 1)
+        boolean waits = !files.isEmpty() || suspicion.isPresent();
         checkTopicsStillOffered(d.topicIds());
         Set<Long> placeSet = new LinkedHashSet<>(d.placeIds());
         placeSet.addAll(places.save(picks, authorId));
@@ -233,8 +242,7 @@ public class BlogWriteService {
             String gone = "Có địa điểm không còn trên bản đồ. Hãy chọn lại địa điểm.";
             throw ApiException.invalid(gone, Map.of("placeIds", gone));
         }
-        boolean withMedia = !files.isEmpty();
-        String status = withMedia ? "PROCESSING" : "PUBLISHED";
+        String status = waits ? "PROCESSING" : "PUBLISHED";
         long blogId = repository.insertBlog(authorId, d.type(), d.title(), d.content(), status, now);
         repository.linkTopics(blogId, d.topicIds());
         repository.linkPlaces(blogId, placeIds);
@@ -243,18 +251,19 @@ public class BlogWriteService {
             repository.linkMedia(blogId, media.save(authorId, "blog", file), order++);
         }
         repository.addUsage(authorId, today, 1, withVideo ? 1 : 0);
-        if (withMedia) {
-            // Scan only after the post and its files are really saved
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    publisher.scanSoon(blogId);
-                }
-            });
+        return publishOrWait(authorId, blogId, d.type(), status, suspicion);
+    }
+
+    /** A post that must wait is held and looked at once it is really saved; any other earns its points now. */
+    private Created publishOrWait(long authorId, long blogId, String type, String status,
+                                  Optional<Suspicion> suspicion) {
+        if ("PROCESSING".equals(status)) {
+            suspicion.ifPresent(s -> gate.hold(HoldGate.BLOG, blogId, s, false));
+            HoldGate.afterCommit(() -> publisher.scanSoon(blogId));
         } else {
             publisher.awardOnce(authorId, blogId);
         }
-        return new Created(blogId, d.type(), status);
+        return new Created(blogId, type, status, suspicion.map(Suspicion::keyword).orElse(null));
     }
 
     // ---------------------------------------------------------------- edit ("Sửa bài", "Sửa câu hỏi")
@@ -271,7 +280,8 @@ public class BlogWriteService {
                 repository.topicIds(blogId),
                 feedRepository.placesOf(List.of(blogId)).getOrDefault(blogId, List.of()), attached,
                 new ComposeOptions(repository.activeTopics(), limits(), quota(account),
-                        filter.hasIdentityTag(account.id())));
+                        filter.hasIdentityTag(account.id())),
+                "PROCESSING".equals(blog.status()) ? gate.keyword(HoldGate.BLOG, blogId).orElse(null) : null);
     }
 
     /**
@@ -320,9 +330,10 @@ public class BlogWriteService {
             checkDailyLimit(account, today, false, true, now);
         }
 
-        // 4. Banned keywords (MSG36)
-        filter.checkKeywords(d.title());
-        filter.checkKeywords(d.content());
+        // 4. Banned keywords (MSG36); a suspicious word, also one read in a kept photo or video, holds this version
+        // unless it was approved before
+        Optional<Suspicion> suspicion = gate.screen(HoldGate.BLOG, blogId, authorId,
+                keep.stream().map(AttachedMedia::id).toList(), d.title(), d.content());
         filter.checkQrKeywords(MediaService.qrCodesOfPhotos(checked.files()));
 
         // 5. Save; the topics first, before the post's links are touched (see checkTopicsStillOffered)
@@ -351,7 +362,7 @@ public class BlogWriteService {
         }
 
         boolean newFiles = !checked.files().isEmpty();
-        boolean waiting = newFiles || !"PUBLISHED".equals(blog.status())
+        boolean waiting = newFiles || suspicion.isPresent() || !"PUBLISHED".equals(blog.status())
                 && remaining.stream().anyMatch(m -> !"PASSED".equals(m.scanStatus()));
         String status = waiting ? "PROCESSING" : "PUBLISHED";
         repository.updateBlog(blogId, d.title(), d.content(), status, now);
@@ -362,29 +373,26 @@ public class BlogWriteService {
         if (countVideo) {
             repository.addUsage(authorId, today, 0, 1);
         }
-        if ("PROCESSING".equals(status)) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    publisher.scanSoon(blogId);
-                }
-            });
-        } else {
-            publisher.awardOnce(authorId, blogId);
+        if (suspicion.isEmpty()) {
+            gate.close(HoldGate.BLOG, blogId);   // the version that waited is no longer there
         }
-        return new Created(blogId, d.type(), status);
+        return publishOrWait(authorId, blogId, d.type(), status, suspicion);
     }
 
     /**
      * The post the author may edit: their own, of the page's kind, PUBLISHED, PROCESSING or REJECTED. A post hidden
-     * by reports or removed by a Moderator answers MSG19 like a missing one; someone else's post answers MSG18.
+     * by reports or removed by a Moderator answers MSG19 like a missing one, and so does someone else's post that this
+     * member cannot see; someone else's published post answers MSG18.
      */
     private EditableBlog editable(Account account, String kind, long blogId, boolean lock) {
         EditableBlog blog = repository.editableBlog(blogId, lock)
                 .filter(b -> b.type().equals(kind) && EDITABLE.contains(b.status()))
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, BlogDetailService.NOT_FOUND));
         if (!blog.authorId().equals(account.id())) {
-            throw new ApiException(HttpStatus.FORBIDDEN, NO_PERMISSION);
+            boolean shown = "PUBLISHED".equals(blog.status())
+                    && repository.account(blog.authorId()).filter(a -> "ACTIVE".equals(a.status())).isPresent();
+            throw shown ? new ApiException(HttpStatus.FORBIDDEN, NO_PERMISSION)
+                    : new ApiException(HttpStatus.NOT_FOUND, BlogDetailService.NOT_FOUND);
         }
         return blog;
     }

@@ -299,7 +299,7 @@ class HiddenAuthorFlowTest {
                     } catch (InterruptedException e) {
                         throw new IllegalStateException(e);
                     }
-                    detail.insertComment(blog, viewer, null, "Bình luận cùng lúc", Instant.now());
+                    detail.insertComment(blog, viewer, null, "Bình luận cùng lúc", "PUBLISHED", Instant.now());
                     detail.recountComments(blog);
                     return "OK";
                 }));

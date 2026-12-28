@@ -24,6 +24,8 @@ import com.sep490.vsa.feature.media.InvalidMediaException;
 import com.sep490.vsa.feature.media.MediaService;
 import com.sep490.vsa.feature.media.MediaService.Prepared;
 import com.sep490.vsa.feature.moderation.ContentFilter;
+import com.sep490.vsa.feature.moderation.hold.HoldGate;
+import com.sep490.vsa.feature.moderation.hold.HoldGate.Suspicion;
 import com.sep490.vsa.feature.report.ContentReportService;
 import com.sep490.vsa.feature.report.ContentReportService.Outcome;
 import com.sep490.vsa.feature.report.ContentReportService.Target;
@@ -32,10 +34,9 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -62,7 +63,7 @@ import java.util.Set;
  *   <li>New-account limit (BR-07): under {@code new_account_days}, at most {@code posts_per_day} posts or reviews and
  *       {@code videos_per_day} videos a day (counted together with blog posts in {@code usage_counters}, POSTS and
  *       VIDEOS).</li>
- *   <li>Banned keywords (MSG36).</li>
+ *   <li>Banned keywords (MSG36). A review with a suspicious word is saved, but waits for approval ({@link HoldGate}).</li>
  * </ol>
  * Without files the review is PUBLISHED at once and earns {@link PointService#REVIEW} points. With files it is
  * PROCESSING (only its author sees it) until {@link EventReviewPublishService} has scanned them.
@@ -75,7 +76,7 @@ public class EventReviewService {
 
     static final String REVIEW_NOT_FOUND = "Không tìm thấy review. Review có thể đã bị gỡ hoặc đã bị xóa.";
     static final String NO_PERMISSION = "Bạn không có quyền thực hiện thao tác này.";          // MSG18
-    /** An own review can be edited while it is published, waiting for its scan or rejected by it. */
+    /** An own review can be edited while it is published, waiting (for its scan, for approval) or refused. */
     static final Set<String> EDITABLE = Set.of("PUBLISHED", "PROCESSING", "REJECTED");
 
     private final EventRepository repository;
@@ -87,13 +88,14 @@ public class EventReviewService {
     private final EventReviewPublishService publisher;
     private final PointService points;
     private final ContentReportService reports;
+    private final HoldGate gate;
     private final TransactionTemplate tx;
     private final Clock clock;
 
     public EventReviewService(EventRepository repository, EventService events, BlogWriteRepository accounts,
                               ContentFilter filter, MediaService media, SystemSettings settings,
                               EventReviewPublishService publisher, PointService points, ContentReportService reports,
-                              PlatformTransactionManager transactionManager, Clock clock) {
+                              HoldGate gate, PlatformTransactionManager transactionManager, Clock clock) {
         this.repository = repository;
         this.events = events;
         this.accounts = accounts;
@@ -103,7 +105,10 @@ public class EventReviewService {
         this.publisher = publisher;
         this.points = points;
         this.reports = reports;
+        this.gate = gate;
         this.tx = new TransactionTemplate(transactionManager);
+        // What is read after waiting for the review's lock is what the others saved (a Moderator's decision)
+        this.tx.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
         this.clock = clock;
     }
 
@@ -120,7 +125,8 @@ public class EventReviewService {
             throw removedThisYear(event.reviewYear());
         }
         OwnReview own = row
-                .map(r -> new OwnReview(r.id(), r.rating(), r.content(), r.status(), repository.attachedMedia(r.id())))
+                .map(r -> new OwnReview(r.id(), r.rating(), r.content(), r.status(), repository.attachedMedia(r.id()),
+                        "PROCESSING".equals(r.status()) ? gate.keyword(HoldGate.REVIEW, r.id()).orElse(null) : null))
                 .orElse(null);
         return new ReviewForm(event, limits(), quota(account), filter.hasIdentityTag(account.id()), own);
     }
@@ -170,20 +176,21 @@ public class EventReviewService {
         checkDailyLimit(account, today, true, withVideo, now);
 
         // 4. Banned keywords (MSG36), then what the photos' QR codes hold
-        filter.checkKeywords(content);
+        Optional<Suspicion> suspicion = gate.screen(HoldGate.REVIEW, null, authorId, List.of(), content);
         filter.checkQrKeywords(MediaService.qrCodesOfPhotos(files));
 
         // Save
-        boolean withMedia = !files.isEmpty();
-        String status = withMedia ? "PROCESSING" : "PUBLISHED";
+        boolean waits = !files.isEmpty() || suspicion.isPresent();
+        String status = waits ? "PROCESSING" : "PUBLISHED";
         long reviewId = repository.insertReview(authorId, eventId, event.reviewYear(), rating, content, status, now);
         int order = 0;
         for (Prepared file : files) {
             repository.linkMedia(reviewId, media.save(authorId, "review", file), order++);
         }
         accounts.addUsage(authorId, today, 1, withVideo ? 1 : 0);
+        suspicion.ifPresent(s -> gate.hold(HoldGate.REVIEW, reviewId, s, false));
         afterSave(authorId, reviewId, status);
-        return new ReviewSaved(reviewId, eventId, status);
+        return new ReviewSaved(reviewId, eventId, status, suspicion.map(Suspicion::keyword).orElse(null));
     }
 
     // ---------------------------------------------------------------- edit
@@ -225,7 +232,8 @@ public class EventReviewService {
         if (countVideo) {
             checkDailyLimit(account, today, false, true, now);
         }
-        filter.checkKeywords(content);
+        Optional<Suspicion> suspicion = gate.screen(HoldGate.REVIEW, reviewId, authorId,
+                keep.stream().map(Media::id).toList(), content);
         filter.checkQrKeywords(MediaService.qrCodesOfPhotos(files));
 
         // Files the author removed (or the scan deleted meanwhile) go; the kept ones stay in the chosen order
@@ -243,26 +251,23 @@ public class EventReviewService {
         for (Prepared file : files) {
             repository.linkMedia(reviewId, media.save(authorId, "review", file), order++);
         }
-        boolean waiting = !files.isEmpty() || !"PUBLISHED".equals(review.status())
+        boolean waiting = !files.isEmpty() || suspicion.isPresent() || !"PUBLISHED".equals(review.status())
                 && remaining.stream().anyMatch(m -> !"PASSED".equals(m.scanStatus()));
         String status = waiting ? "PROCESSING" : "PUBLISHED";
         repository.updateReview(reviewId, rating, content, status, now);
         if (countVideo) {
             accounts.addUsage(authorId, today, 0, 1);
         }
+        suspicion.ifPresentOrElse(s -> gate.hold(HoldGate.REVIEW, reviewId, s, false),
+                () -> gate.close(HoldGate.REVIEW, reviewId));
         afterSave(authorId, reviewId, status);
-        return new ReviewSaved(reviewId, review.eventId(), status);
+        return new ReviewSaved(reviewId, review.eventId(), status, suspicion.map(Suspicion::keyword).orElse(null));
     }
 
     /** A published review earns its points now; one with files is scanned once the transaction has committed. */
     private void afterSave(long authorId, long reviewId, String status) {
         if ("PROCESSING".equals(status)) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    publisher.scanSoon(reviewId);
-                }
-            });
+            HoldGate.afterCommit(() -> publisher.scanSoon(reviewId));
         } else {
             publisher.awardOnce(authorId, reviewId);
         }
@@ -281,13 +286,14 @@ public class EventReviewService {
                 .filter(r -> !"REMOVED".equals(r.status()))
                 .orElseThrow(EventReviewService::reviewNotFound);
         if (!review.authorId().equals(account.id())) {
-            throw new ApiException(HttpStatus.FORBIDDEN, NO_PERMISSION);
+            throw notTheirs(review);
         }
         points.withdrawAll(account.id(), "REVIEW", reviewId, "CONTENT_DELETED");
         List<Long> files = repository.allMediaIds(reviewId);
         repository.deleteReview(reviewId);
         media.discard(files);
         reports.closeCasesOf("REVIEW", List.of(reviewId));
+        gate.close(HoldGate.REVIEW, reviewId);
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -369,18 +375,25 @@ public class EventReviewService {
                 .filter(r -> repository.event(r.eventId()).isPresent())
                 .orElseThrow(EventReviewService::reviewNotFound);
         if (!review.authorId().equals(account.id())) {
-            throw new ApiException(HttpStatus.FORBIDDEN, NO_PERMISSION);
+            throw notTheirs(review);
         }
         return review;
     }
 
-    /** A review others can act on: published, author active, event not deleted. Locked until the transaction ends. */
+    /** Someone else's review: MSG18 when this member can read it, else the answer of a missing one. */
+    private ApiException notTheirs(ReviewState review) {
+        return visible(review) ? new ApiException(HttpStatus.FORBIDDEN, NO_PERMISSION) : reviewNotFound();
+    }
+
+    /** A review others can act on ({@link #visible}). Locked until the transaction ends. */
     private ReviewState visibleReview(long reviewId) {
-        return repository.review(reviewId, true)
-                .filter(r -> "PUBLISHED".equals(r.status()))
-                .filter(r -> repository.authorActive(reviewId))
-                .filter(r -> repository.event(r.eventId()).isPresent())
-                .orElseThrow(EventReviewService::reviewNotFound);
+        return repository.review(reviewId, true).filter(this::visible).orElseThrow(EventReviewService::reviewNotFound);
+    }
+
+    /** Published, author active, event not deleted. */
+    private boolean visible(ReviewState review) {
+        return "PUBLISHED".equals(review.status()) && repository.authorActive(review.id())
+                && repository.event(review.eventId()).isPresent();
     }
 
     /**

@@ -69,10 +69,11 @@ public final class EventDtos {
      * @param status PUBLISHED for everyone; the author also sees their own PROCESSING, REJECTED or HIDDEN review
      * @param mine   written by the viewer
      * @param liked  the viewer pressed "Thích"
+     * @param held   the suspicious word the viewer's own review waits for approval because of, else null
      */
     public record ReviewItem(Long id, Author author, int rating, String content, int year, String status,
                              boolean edited, Instant createdAt, int likeCount, List<Media> media, boolean mine,
-                             boolean liked) {
+                             boolean liked, String held) {
     }
 
     /**
@@ -113,16 +114,23 @@ public final class EventDtos {
                         int pinsLimit, int videosUsed, int videosLimit) {
     }
 
-    /** The viewer's own review of this year, for the edit form. */
-    public record OwnReview(Long id, int rating, String content, String status, List<Media> media) {
+    /**
+     * The viewer's own review of this year, for the edit form.
+     *
+     * @param held the suspicious word it waits for approval because of, or null
+     */
+    public record OwnReview(Long id, int rating, String content, String status, List<Media> media, String held) {
     }
 
     /** "Viết review" form: the event, the limits, today's usage and the viewer's review of this year (to edit it). */
     public record ReviewForm(EventCard event, Limits limits, Quota quota, boolean canPostLinks, OwnReview review) {
     }
 
-    /** @param status PUBLISHED, or PROCESSING while its photos/video are scanned */
-    public record ReviewSaved(Long id, Long eventId, String status) {
+    /**
+     * @param status PUBLISHED, or PROCESSING while its photos/video are scanned or it waits for approval
+     * @param held   the suspicious word it waits for approval because of, or null
+     */
+    public record ReviewSaved(Long id, Long eventId, String status, String held) {
     }
 
     public record LikeState(boolean liked, int likeCount) {

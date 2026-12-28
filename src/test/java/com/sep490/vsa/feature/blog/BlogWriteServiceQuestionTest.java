@@ -25,6 +25,8 @@ import com.sep490.vsa.feature.media.MediaService;
 import com.sep490.vsa.feature.media.MediaService.Prepared;
 import com.sep490.vsa.feature.moderation.ContentFilter;
 import com.sep490.vsa.feature.moderation.MediaScanService;
+import com.sep490.vsa.feature.moderation.hold.HoldAiStep;
+import com.sep490.vsa.feature.moderation.hold.HoldGates;
 import com.sep490.vsa.feature.notification.NotificationService;
 import com.sep490.vsa.feature.place.PlaceService;
 import com.sep490.vsa.feature.place.PlaceService.PlacePicks;
@@ -66,6 +68,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
 
+import static com.sep490.vsa.feature.moderation.hold.HoldGates.blocked;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
@@ -167,7 +170,7 @@ class BlogWriteServiceQuestionTest {
     private static final String VIDEO_LIMIT = "Bạn đã đạt giới hạn video trong ngày của tài khoản mới (tối đa 1 video"
             + " mỗi ngày). Hãy bỏ video hoặc thử lại vào ngày mai.";
     private static final String MSG36 =
-            "Chưa đăng được: nội dung chứa từ khóa không được phép “vay nóng”. Hãy sửa rồi gửi lại.";
+            "Chưa đăng được: nội dung chứa từ khóa không được phép “soi kèo”. Hãy sửa rồi gửi lại.";
     private static final String MSG34_QUESTION = "Câu hỏi của bạn đã được đăng.";
     private static final String SENT_FOR_SCAN =
             "Đã gửi. Ảnh và video đang được quét, trong lúc này chỉ bạn thấy câu hỏi.";
@@ -219,6 +222,7 @@ class BlogWriteServiceQuestionTest {
         when(places.resolve(anyLong(), anyList())).thenReturn(PlacePicks.NONE);
         when(places.save(any(), anyLong())).thenReturn(List.of());
         when(media.videoMaxMb()).thenReturn(50);
+        account(OTHER_ID, "USER", "ACTIVE", VETERAN_SINCE);
         when(media.prepareImage(any())).thenReturn(photo());
         when(media.prepareVideo(any())).thenReturn(clip());
         AtomicLong nextMediaId = new AtomicLong(501);
@@ -244,7 +248,7 @@ class BlogWriteServiceQuestionTest {
     }
 
     private BlogWriteService serviceAt(Instant instant, String mediaBaseUrl) {
-        return new BlogWriteService(repository, feedRepository, filter, media, settings, publisher, places, txManager,
+        return new BlogWriteService(repository, feedRepository, filter, media, settings, publisher, places, HoldGates.off(filter), txManager,
                 Clock.fixed(instant, ZoneOffset.UTC), mediaBaseUrl);
     }
 
@@ -633,7 +637,7 @@ class BlogWriteServiceQuestionTest {
         void utc022_questionWithoutFilesIsPublishedAtOnce() {
             Created created = askQuestion(ask(TITLE, CONTENT, List.of(VISA, PAPERS)));
 
-            assertThat(created).isEqualTo(new Created(QUESTION_ID, "QA", "PUBLISHED"));
+            assertThat(created).isEqualTo(new Created(QUESTION_ID, "QA", "PUBLISHED", null));
             verify(repository).insertBlog(MEMBER_ID, "QA", TITLE, CONTENT, "PUBLISHED", NOW);
             verify(txManager).commit(any());
         }
@@ -895,7 +899,7 @@ class BlogWriteServiceQuestionTest {
 
             Created created = service.create(MEMBER, QA, ask(TITLE, CONTENT, List.of(VISA)), List.of(photoFile()), null);
 
-            assertThat(created).isEqualTo(new Created(QUESTION_ID, "QA", "PROCESSING"));
+            assertThat(created).isEqualTo(new Created(QUESTION_ID, "QA", "PROCESSING", null));
             verify(repository).insertBlog(MEMBER_ID, "QA", TITLE, CONTENT, "PROCESSING", NOW);
             verify(media).save(MEMBER_ID, "blog", prepared);
             verify(repository).linkMedia(QUESTION_ID, 501L, 0);
@@ -1035,7 +1039,7 @@ class BlogWriteServiceQuestionTest {
                     LINK_NEEDS_TAG);
 
             verify(repository, never()).lockUsage(anyLong(), any());
-            verify(filter, never()).checkKeywords(anyString());
+            verify(filter, never()).screen(any(), any());
             assertNothingSaved();
             assertRolledBack();
         }
@@ -1084,7 +1088,7 @@ class BlogWriteServiceQuestionTest {
 
             apiError(() -> askQuestion(ask(TITLE, CONTENT, List.of(VISA))), HttpStatus.TOO_MANY_REQUESTS, MSG44);
 
-            verify(filter, never()).checkKeywords(anyString());
+            verify(filter, never()).screen(any(), any());
             assertNothingSaved();
             assertRolledBack();
         }
@@ -1206,8 +1210,8 @@ class BlogWriteServiceQuestionTest {
         @Test
         @DisplayName("UTC-069 Từ khóa cấm trong câu hỏi: 400 MSG36 nêu từ khóa, không lưu, không tính hạn mức")
         void utc069_bannedKeywordInTheQuestionIsRefused() {
-            String title = "Ai biết chỗ vay nóng uy tín?";
-            doThrow(ApiException.badRequest(MSG36)).when(filter).checkKeywords(title);
+            String title = "Ai biết chỗ soi kèo uy tín?";
+            doThrow(ApiException.badRequest(MSG36)).when(filter).screen(eq(title), any());
 
             apiError(() -> askQuestion(ask(title, "", List.of(OTHER_TOPIC))), HttpStatus.BAD_REQUEST, MSG36);
 
@@ -1218,12 +1222,12 @@ class BlogWriteServiceQuestionTest {
         @Test
         @DisplayName("UTC-070 Từ khóa cấm trong mô tả: 400 MSG36, không lưu gì")
         void utc070_bannedKeywordInTheDescriptionIsRefused() {
-            String content = "Chỗ nào vay nóng uy tín?";
-            doThrow(ApiException.badRequest(MSG36)).when(filter).checkKeywords(content);
+            String content = "Chỗ nào soi kèo uy tín?";
+            doThrow(ApiException.badRequest(MSG36)).when(filter).screen(any(), eq(content));
 
             apiError(() -> askQuestion(ask(TITLE, content, List.of(OTHER_TOPIC))), HttpStatus.BAD_REQUEST, MSG36);
 
-            verify(filter).checkKeywords(TITLE);
+            verify(filter).screen(TITLE, content);
             assertNothingSaved();
         }
 
@@ -1251,8 +1255,7 @@ class BlogWriteServiceQuestionTest {
             order.verify(filter).checkLinks(CONTENT, MEMBER_ID);
             order.verify(filter).checkQrCodes(List.of(), MEMBER_ID);
             order.verify(repository).lockUsage(MEMBER_ID, TODAY);
-            order.verify(filter).checkKeywords(TITLE);
-            order.verify(filter).checkKeywords(CONTENT);
+            order.verify(filter).screen(TITLE, CONTENT);
             order.verify(filter).checkQrKeywords(List.of());
             order.verify(places).save(any(), eq(MEMBER_ID));
             order.verify(repository).insertBlog(MEMBER_ID, "QA", TITLE, CONTENT, "PUBLISHED", NOW);
@@ -1262,7 +1265,7 @@ class BlogWriteServiceQuestionTest {
         @Test
         @DisplayName("UTC-073 Lỗi trường thông tin báo trước mọi quy tắc cộng đồng: thiếu câu hỏi + link + từ khóa → \"Hãy nhập câu hỏi.\"")
         void utc073_fieldErrorsComeBeforeEveryCommunityRule() {
-            apiError(() -> askQuestion(ask("", "Xem https://example.com/a vay nóng", List.of(OTHER_TOPIC))),
+            apiError(() -> askQuestion(ask("", "Xem https://example.com/a soi kèo", List.of(OTHER_TOPIC))),
                     HttpStatus.BAD_REQUEST, TITLE_REQUIRED);
 
             verifyNoInteractions(filter);
@@ -1276,13 +1279,13 @@ class BlogWriteServiceQuestionTest {
             usageToday(3, 0, 0);
             String content = "Xem https://example.com/a";
             doThrow(ApiException.badRequest(LINK_NEEDS_TAG)).when(filter).checkLinks(content, MEMBER_ID);
-            doThrow(ApiException.badRequest(MSG36)).when(filter).checkKeywords(anyString());
+            doThrow(ApiException.badRequest(MSG36)).when(filter).screen(any(), any());
 
-            apiError(() -> askQuestion(ask("Hỏi vay nóng", content, List.of(OTHER_TOPIC))), HttpStatus.BAD_REQUEST,
+            apiError(() -> askQuestion(ask("Hỏi soi kèo", content, List.of(OTHER_TOPIC))), HttpStatus.BAD_REQUEST,
                     LINK_NEEDS_TAG);
 
             verify(repository, never()).lockUsage(anyLong(), any());
-            verify(filter, never()).checkKeywords(anyString());
+            verify(filter, never()).screen(any(), any());
         }
 
         @Test
@@ -1290,12 +1293,12 @@ class BlogWriteServiceQuestionTest {
         void utc075_dailyLimitIsReportedBeforeKeyword() {
             account(MEMBER_ID, "USER", "ACTIVE", NEWBIE_SINCE);
             usageToday(3, 0, 0);
-            doThrow(ApiException.badRequest(MSG36)).when(filter).checkKeywords(anyString());
+            doThrow(ApiException.badRequest(MSG36)).when(filter).screen(any(), any());
 
-            apiError(() -> askQuestion(ask("Hỏi vay nóng", "", List.of(OTHER_TOPIC))), HttpStatus.TOO_MANY_REQUESTS,
+            apiError(() -> askQuestion(ask("Hỏi soi kèo", "", List.of(OTHER_TOPIC))), HttpStatus.TOO_MANY_REQUESTS,
                     MSG44);
 
-            verify(filter, never()).checkKeywords(anyString());
+            verify(filter, never()).screen(any(), any());
         }
     }
 
@@ -1405,7 +1408,8 @@ class BlogWriteServiceQuestionTest {
 
         @BeforeEach
         void publishService() {
-            publish = new BlogPublishService(repository, scanner, media, filter, points, notifications, txManager,
+            publish = new BlogPublishService(repository, scanner, media, HoldGates.off(filter),
+                    mock(HoldAiStep.class), mock(HeldPosts.class), points, notifications, txManager,
                     Clock.fixed(NOW, ZoneOffset.UTC));
             waiting(pending("PROCESSING"));
             when(repository.setStatus(QUESTION_ID, "PROCESSING", "PUBLISHED")).thenReturn(true);
@@ -1479,7 +1483,7 @@ class BlogWriteServiceQuestionTest {
         @Test
         @DisplayName("UTC-088 Admin thêm từ khóa cấm sau khi gửi: câu hỏi bị từ chối, không quét ảnh, thông báo nêu từ khóa")
         void utc088_keywordAddedMeanwhileRejectsWithoutScanning() {
-            when(filter.bannedKeyword(SCAN_TITLE)).thenReturn(Optional.of("cờ bạc"));
+            when(filter.inspect(any(), any())).thenReturn(blocked("fb88"));
             when(repository.mediaStates(QUESTION_ID)).thenReturn(List.of(new MediaState(501L, "PROCESSING")));
 
             publish.process(QUESTION_ID);
@@ -1487,7 +1491,7 @@ class BlogWriteServiceQuestionTest {
             verify(scanner, never()).scan(anyLong());
             verify(repository).setStatus(QUESTION_ID, "PROCESSING", "REJECTED");
             verify(notifications).send(MEMBER_ID, NotificationService.CONTENT_REJECTED, "Câu hỏi “" + SCAN_TITLE
-                    + "” chưa được đăng vì có từ khóa không được phép “cờ bạc”. Bạn có thể sửa bài rồi gửi lại.",
+                    + "” chưa được đăng vì có từ khóa không được phép “fb88”. Bạn có thể sửa bài rồi gửi lại.",
                     "QUESTION", QUESTION_ID);
             verify(media, never()).discard(any());
         }
@@ -1550,7 +1554,7 @@ class BlogWriteServiceQuestionTest {
         @DisplayName("UTC-092 Câu hỏi được đăng ngay: \"Câu hỏi của bạn đã được đăng.\" (MSG34), gửi với loại QA")
         void utc092_publishedQuestionAnswersMsg34() {
             CreateRequest request = ask(TITLE, CONTENT, List.of(VISA));
-            Created created = new Created(QUESTION_ID, "QA", "PUBLISHED");
+            Created created = new Created(QUESTION_ID, "QA", "PUBLISHED", null);
             when(writeService.create(eq(MEMBER), eq("QA"), eq(request), isNull(), isNull())).thenReturn(created);
 
             ApiResponse<Created> response = controller.ask(request, null, null, MEMBER);
@@ -1566,7 +1570,7 @@ class BlogWriteServiceQuestionTest {
             CreateRequest request = ask(TITLE, CONTENT, List.of(VISA));
             List<MultipartFile> images = List.of(photoFile());
             when(writeService.create(MEMBER, "QA", request, images, null))
-                    .thenReturn(new Created(QUESTION_ID, "QA", "PROCESSING"));
+                    .thenReturn(new Created(QUESTION_ID, "QA", "PROCESSING", null));
 
             ApiResponse<Created> response = controller.ask(request, images, null, MEMBER);
 
@@ -1579,7 +1583,7 @@ class BlogWriteServiceQuestionTest {
         void utc094_jsonQuestionSendsNoFiles() {
             CreateRequest request = ask(TITLE, CONTENT, List.of(VISA));
             when(writeService.create(any(), any(), any(), any(), any()))
-                    .thenReturn(new Created(QUESTION_ID, "QA", "PUBLISHED"));
+                    .thenReturn(new Created(QUESTION_ID, "QA", "PUBLISHED", null));
 
             ApiResponse<Created> response = controller.askJson(request, MEMBER);
 
@@ -1890,7 +1894,7 @@ class BlogWriteServiceQuestionTest {
         void utc118_textChangeIsSaved() {
             Created saved = editQuestion(editKeeping(List.of()));
 
-            assertThat(saved).isEqualTo(new Created(QUESTION_ID, "QA", "PUBLISHED"));
+            assertThat(saved).isEqualTo(new Created(QUESTION_ID, "QA", "PUBLISHED", null));
             verify(repository).updateBlog(QUESTION_ID, NEW_TITLE, NEW_CONTENT, "PUBLISHED", NOW);
             verify(publisher, never()).scanSoon(anyLong());
             assertThat(TransactionSynchronizationManager.getSynchronizations()).isEmpty();
@@ -1998,8 +2002,8 @@ class BlogWriteServiceQuestionTest {
         @Test
         @DisplayName("UTC-128 Từ khóa cấm khi sửa: 400 MSG36, câu hỏi, chủ đề, địa điểm không đổi")
         void utc128_bannedKeywordOnEditIsRefused() {
-            String title = "Sửa có vay nóng";
-            doThrow(ApiException.badRequest(MSG36)).when(filter).checkKeywords(title);
+            String title = "Sửa có soi kèo";
+            doThrow(ApiException.badRequest(MSG36)).when(filter).screen(eq(title), any());
 
             apiError(() -> editQuestion(edit(title, "", List.of(OTHER_TOPIC), List.of())), HttpStatus.BAD_REQUEST,
                     MSG36);
@@ -2031,8 +2035,7 @@ class BlogWriteServiceQuestionTest {
             order.verify(filter).checkLinks(NEW_CONTENT, MEMBER_ID);
             order.verify(filter).checkQrCodes(List.of(), MEMBER_ID);
             order.verify(repository).lockUsage(MEMBER_ID, TODAY);
-            order.verify(filter).checkKeywords(NEW_TITLE);
-            order.verify(filter).checkKeywords(NEW_CONTENT);
+            order.verify(filter).screen(NEW_TITLE, NEW_CONTENT);
             order.verify(filter).checkQrKeywords(List.of());
             order.verify(repository).updateBlog(QUESTION_ID, NEW_TITLE, NEW_CONTENT, "PROCESSING", NOW);
         }
@@ -2148,7 +2151,7 @@ class BlogWriteServiceQuestionTest {
             Created saved = service.update(MEMBER, QA, QUESTION_ID, editKeeping(List.of(401L)), List.of(photoFile()),
                     null);
 
-            assertThat(saved).isEqualTo(new Created(QUESTION_ID, "QA", "PROCESSING"));
+            assertThat(saved).isEqualTo(new Created(QUESTION_ID, "QA", "PROCESSING", null));
             verify(repository).setMediaOrder(QUESTION_ID, 401L, 0);
             verify(repository).linkMedia(QUESTION_ID, 501L, 1);
             verify(repository).updateBlog(QUESTION_ID, NEW_TITLE, NEW_CONTENT, "PROCESSING", NOW);
@@ -2320,7 +2323,8 @@ class BlogWriteServiceQuestionTest {
 
         @BeforeEach
         void publishService() {
-            publish = new BlogPublishService(repository, scanner, media, filter, points, notifications, txManager,
+            publish = new BlogPublishService(repository, scanner, media, HoldGates.off(filter),
+                    mock(HoldAiStep.class), mock(HeldPosts.class), points, notifications, txManager,
                     Clock.fixed(NOW, ZoneOffset.UTC));
         }
 
@@ -2382,7 +2386,7 @@ class BlogWriteServiceQuestionTest {
         @DisplayName("UTC-153 Mở form sửa qua Hỏi-Đáp: dịch vụ được gọi với loại QA")
         void utc153_editDataAsksForAQuestion() {
             EditData data = new EditData(QUESTION_ID, "QA", "PUBLISHED", TITLE, CONTENT, List.of(VISA), List.of(),
-                    List.of(), null);
+                    List.of(), null, null);
             when(writeService.editData(MEMBER, "QA", QUESTION_ID)).thenReturn(data);
 
             ApiResponse<EditData> response = controller.editData(QUESTION_ID, MEMBER);
@@ -2396,7 +2400,7 @@ class BlogWriteServiceQuestionTest {
         void utc154_savedQuestionAnswersSavedChanges() {
             UpdateRequest request = editKeeping(List.of());
             when(writeService.update(eq(MEMBER), eq("QA"), eq(QUESTION_ID), eq(request), isNull(), isNull()))
-                    .thenReturn(new Created(QUESTION_ID, "QA", "PUBLISHED"));
+                    .thenReturn(new Created(QUESTION_ID, "QA", "PUBLISHED", null));
 
             ApiResponse<Created> response = controller.update(QUESTION_ID, request, null, null, MEMBER);
 
@@ -2410,7 +2414,7 @@ class BlogWriteServiceQuestionTest {
             UpdateRequest request = editKeeping(List.of());
             List<MultipartFile> images = List.of(photoFile());
             when(writeService.update(MEMBER, "QA", QUESTION_ID, request, images, null))
-                    .thenReturn(new Created(QUESTION_ID, "QA", "PROCESSING"));
+                    .thenReturn(new Created(QUESTION_ID, "QA", "PROCESSING", null));
 
             ApiResponse<Created> response = controller.update(QUESTION_ID, request, images, null, MEMBER);
 
@@ -2422,7 +2426,7 @@ class BlogWriteServiceQuestionTest {
         void utc156_jsonEditSendsNoNewFiles() {
             UpdateRequest request = editKeeping(List.of(401L));
             when(writeService.update(any(), any(), anyLong(), any(), any(), any()))
-                    .thenReturn(new Created(QUESTION_ID, "QA", "PUBLISHED"));
+                    .thenReturn(new Created(QUESTION_ID, "QA", "PUBLISHED", null));
 
             ApiResponse<Created> response = controller.updateJson(QUESTION_ID, request, MEMBER);
 

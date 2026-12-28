@@ -9,6 +9,9 @@ import com.sep490.vsa.feature.admin.ActivityLogService;
 import com.sep490.vsa.feature.blog.BlogDetailRepository;
 import com.sep490.vsa.feature.chat.ChatService;
 import com.sep490.vsa.feature.media.MediaService;
+import com.sep490.vsa.feature.moderation.hold.HeldContent;
+import com.sep490.vsa.feature.moderation.hold.HoldGate;
+import com.sep490.vsa.feature.moderation.hold.HoldGate.Comeback;
 import com.sep490.vsa.feature.notification.NotificationService;
 import com.sep490.vsa.feature.report.ReportCaseDtos.CaseDetail;
 import com.sep490.vsa.feature.report.ReportCaseDtos.CaseLine;
@@ -38,6 +41,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -80,6 +84,9 @@ public class ReportCaseService {
     private final PointService points;
     private final NotificationService notifications;
     private final ActivityLogService activityLog;
+    private final HoldGate gate;
+    /** Posts, comments and reviews as {@link HoldGate} reads them. */
+    private final List<HeldContent> contents;
     private final SystemSettings settings;
     private final ObjectMapper json;
     private final Clock clock;
@@ -87,8 +94,8 @@ public class ReportCaseService {
 
     public ReportCaseService(ReportCaseRepository repository, ContentReportService reports, BlogDetailRepository blogs,
                              ReviewRepository reviews, ChatService chat, MediaService media, PointService points,
-                             NotificationService notifications, ActivityLogService activityLog, SystemSettings settings,
-                             ObjectMapper json, Clock clock,
+                             NotificationService notifications, ActivityLogService activityLog, HoldGate gate,
+                             List<HeldContent> contents, SystemSettings settings, ObjectMapper json, Clock clock,
                              @Value("${app.media.public-base-url:/media/}") String mediaBase) {
         this.repository = repository;
         this.reports = reports;
@@ -99,6 +106,8 @@ public class ReportCaseService {
         this.points = points;
         this.notifications = notifications;
         this.activityLog = activityLog;
+        this.gate = gate;
+        this.contents = contents;
         this.settings = settings;
         this.json = json;
         this.clock = clock;
@@ -181,6 +190,9 @@ public class ReportCaseService {
             case "REVIEW" -> repository.removeReview(c.targetId(), because, now, purgeAt);
             default -> chat.removeReported(c.targetId());
         }
+        if (!"MESSAGE".equals(c.targetType())) {
+            gate.close(c.targetType(), c.targetId());   // it was edited after the report and waited for approval
+        }
         repository.close(caseId, "REMOVE", because, moderatorId, now);
         repository.markReports(caseId, false);
         points.add(c.authorId(), PointService.CONTENT_REMOVED, "CONTENT_REMOVED", pointRef(c), c.targetId());
@@ -235,6 +247,9 @@ public class ReportCaseService {
      * "Khôi phục", for a removal made by mistake, until the content is purged: it is published again, the 20 points come
      * back and the author is told. The reporters are not counted as wrong: the mistake was the Moderator's. A removed
      * message cannot come back (its files are deleted at once).
+     * <p>
+     * Content that was edited after the report and then waited for approval, or was refused, is not published by this:
+     * it goes back to "Chờ duyệt" or to its author ({@link HoldGate#comeback}).
      */
     public Done restore(long moderatorId, long caseId) {
         CaseRow c = repository.find(caseId).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, NOT_FOUND));
@@ -248,22 +263,53 @@ public class ReportCaseService {
         c = repository.find(caseId).filter(ReportCaseService::removed)
                 .orElseThrow(() -> ApiException.conflict(ALREADY_HANDLED));
         Instant now = clock.instant();
+        Comeback comeback = comeback(c);
         switch (c.targetType()) {
-            case "BLOG" -> repository.restoreRemovedBlog(c.targetId());
+            case "BLOG" -> repository.restoreRemovedBlog(c.targetId(), comeback.status());
             case "COMMENT" -> {
-                repository.restoreRemovedComment(c.targetId());
+                repository.restoreRemovedComment(c.targetId(), comeback.status());
                 blogs.recountComments(c.blogId());
             }
-            default -> repository.restoreRemovedReview(c.targetId());
+            default -> repository.restoreRemovedReview(c.targetId(), comeback.status());
         }
         repository.reopenAsKept(caseId, "Đã khôi phục. Lý do gỡ trước đó: " + c.decisionNote(), moderatorId, now);
         int back = Math.abs(PointService.CONTENT_REMOVED);
         points.add(c.authorId(), back, "CONTENT_RESTORED", pointRef(c), c.targetId());
-        notifications.send(c.authorId(), CONTENT_RESTORED, what(c) + " đã được Moderator khôi phục. Bạn được hoàn "
+        notifications.send(c.authorId(), CONTENT_RESTORED, what(c) + restoredText(comeback) + " Bạn được hoàn "
                 + back + " điểm.", restoredRef(c), restoredId(c));
         activityLog.recordLog(moderatorId, "REPORT_RESTORED", c.targetType(), c.targetId(), logValues(c),
-                Map.of("status", "PUBLISHED"), "Khôi phục " + logged(c));
-        return new Done("Đã khôi phục nội dung và hoàn " + back + " điểm cho tác giả.");
+                Map.of("status", comeback.status()), "Khôi phục " + logged(c) + (comeback.published() ? ""
+                        : comeback.because() != null ? ", nội dung vẫn bị từ chối"
+                        : comeback.held() ? ", nội dung chờ duyệt" : ", nội dung chờ quét ảnh, video"));
+        return new Done(restoredAnswer(comeback, back));
+    }
+
+    private Comeback comeback(CaseRow c) {
+        return contents.stream().filter(content -> content.type().equals(c.targetType()))
+                .map(content -> content.find(c.targetId(), true)).flatMap(Optional::stream).findFirst()
+                .map(gate::comeback).orElse(Comeback.PUBLISHED);
+    }
+
+    /** What the author reads after the name of their content: "đã khôi phục" only when it is shown again. */
+    private static String restoredText(Comeback comeback) {
+        if (comeback.published()) {
+            return " đã được Moderator khôi phục.";
+        }
+        if (comeback.because() != null) {
+            return " không còn bị gỡ nhưng chưa được đăng vì " + comeback.because() + ". Bạn có thể sửa rồi gửi lại.";
+        }
+        return " không còn bị gỡ, " + (comeback.held() ? "đang chờ Moderator duyệt."
+                : "sẽ hiện lại khi ảnh hoặc video được quét xong.");
+    }
+
+    private static String restoredAnswer(Comeback comeback, int back) {
+        if (comeback.published()) {
+            return "Đã khôi phục nội dung và hoàn " + back + " điểm cho tác giả.";
+        }
+        return "Đã bỏ gỡ và hoàn " + back + " điểm cho tác giả. " + (comeback.because() != null
+                ? "Nội dung chưa hiện lại vì " + comeback.because() + "."
+                : comeback.held() ? "Nội dung có từ khóa cần xem xét nên chưa hiện lại, đang ở “Chờ duyệt”."
+                : "Nội dung sẽ hiện lại khi ảnh hoặc video được quét xong.");
     }
 
     /** Every day: content whose time is up is deleted for good, with its files. */

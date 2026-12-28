@@ -39,6 +39,8 @@ const ACTION_GROUPS = [
         ["REPORT_REMOVED", "Gỡ nội dung", "crit", "Gỡ nội dung bị báo cáo"],
         ["REPORT_DISMISSED", "Bỏ qua báo cáo sai", "warn", "Bỏ qua báo cáo sai về nội dung"],
         ["REPORT_RESTORED", "Khôi phục nội dung", "ok", "Khôi phục nội dung đã gỡ"],
+        ["HELD_APPROVED", "Duyệt nội dung nghi ngờ", "ok"],
+        ["HELD_REFUSED", "Từ chối nội dung nghi ngờ", "crit"]
     ]],
     ["Địa điểm", [
         ["PIN_CREATED", "Cắm ghim", "ok", "Thành viên cắm ghim địa điểm"],

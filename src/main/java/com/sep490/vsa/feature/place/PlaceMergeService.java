@@ -4,6 +4,7 @@ import com.sep490.vsa.common.exception.ApiException;
 import com.sep490.vsa.common.text.VietnameseText;
 import com.sep490.vsa.feature.admin.ActivityLogService;
 import com.sep490.vsa.feature.media.MediaService;
+import com.sep490.vsa.feature.moderation.hold.HoldGate;
 import com.sep490.vsa.feature.notification.NotificationService;
 import com.sep490.vsa.feature.place.PlaceMergeRepository.Candidate;
 import com.sep490.vsa.feature.place.PlaceMergeRepository.PickRow;
@@ -59,17 +60,19 @@ public class PlaceMergeService {
     private final PlaceModerationRepository places;
     private final MediaService media;
     private final ContentReportService reports;
+    private final HoldGate gate;
     private final NotificationService notifications;
     private final ActivityLogService activityLog;
     private final Clock clock;
 
     public PlaceMergeService(PlaceMergeRepository repository, PlaceModerationRepository places, MediaService media,
-                             ContentReportService reports, NotificationService notifications,
+                             ContentReportService reports, HoldGate gate, NotificationService notifications,
                              ActivityLogService activityLog, Clock clock) {
         this.repository = repository;
         this.places = places;
         this.media = media;
         this.reports = reports;
+        this.gate = gate;
         this.notifications = notifications;
         this.activityLog = activityLog;
         this.clock = clock;
@@ -220,7 +223,7 @@ public class PlaceMergeService {
      * The merge. People who reviewed both places keep only their newer review (no points taken: they did nothing
      * wrong). The merged place keeps its own OpenStreetMap id, which now leads to the kept place.
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Done merge(long moderatorId, MergeDecision d) {
         if (d == null || d.keptId() == null || d.mergedId() == null || d.keptId().equals(d.mergedId())) {
             throw ApiException.badRequest("Hãy chọn hai địa điểm khác nhau.");
@@ -322,7 +325,9 @@ public class PlaceMergeService {
     }
 
     private void deleteReview(long reviewId) {
+        repository.lockReview(reviewId);   // before its report case and its hold, as every decision about it does
         reports.closeCasesOf("REVIEW", List.of(reviewId));
+        gate.drop(HoldGate.REVIEW, reviewId);
         media.discard(repository.reviewMediaIds(reviewId));
         repository.deleteReview(reviewId);
     }

@@ -509,7 +509,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   CONTENT_REJECTED, NEW_COMMENT, BEST_ANSWER); `/api/me/notifications` (any signed-in role, own rows only): `GET ?page=
   &unread=` (20, newest first, pages kept within 0–199, `unread=true` = unread only; `link` computed from the post's
   `blog_type`, the review's event or place; null when it is gone), `GET /summary?after=&seen=` (unread, latestId,
-  `processing` = own blogs + reviews still PROCESSING, `fresh` = up to 5 after `after`, `unseen` = unread after `seen`,
+  `processing` = own blogs + reviews still PROCESSING, not those waiting for a Moderator (V46), `fresh` = up to 5 after `after`, `unseen` = unread after `seen`,
   one read-only snapshot), `POST /read {upToId}` (null = all), `POST /{id}/read` (one; another's or missing → 404).
   The bell (`site-header.js`, a button) opens a panel on the page itself, drawn like Facebook's (user decision 25/11:
   no page change; `components/notif-panel.js` + `lib/notif-view.js`, styles `.notif-pop` / `.np-*` in site.css): "…"
@@ -907,6 +907,52 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
 - `BlogWriteFlowTest` runs against its own database `asvsj_test` (created by Flyway on the first run) with the
   local credentials; it mocks the image scanner. No test calls Gemini: `src/test/resources/config/application-local.properties`
   blanks the key for every test, `MediaScanFlowTest` mocks the `MediaReader`, `GeminiMediaReaderTest` uses a fake server.
+
+## Từ khóa nghi ngờ và "Chờ duyệt" (feature/moderation, moderation/hold, moderation/judge; V46)
+- Design (binding, with every "cần chốt"): `docs/moderation/thiet-ke-tu-nghi-ngo.md`; test report
+  `docs/moderation/bao-cao-test-tu-nghi-ngo.docx`. User decision 26/12/2026: suspicious words are held for approval.
+- V46 (no new table): `banned_keywords.level` BLOCK | REVIEW (97 words REVIEW: V1, V6 and the V5 words that name a game,
+  place or service) and hold columns on `moderation_scans` (`hold_state` WAIT_AI, WAIT_MOD, APPROVED, REFUSED, CLOSED;
+  `text_hash` = the version judged; `decided_by` NULL = the AI; one open hold per content, `uq_scan_open_hold`).
+  `ModerationSchema.ready()` says whether the database has them: without them every keyword is BLOCK, nothing is held and
+  no SQL names a new column. **Apply V46 only with every older instance stopped**, in the window of the deploy: an old
+  build publishes or rejects waiting content by itself.
+- `ContentFilter`: `inspect` (strongest `Finding` {level, keywordId, keyword, why}; no count), `screen` (BLOCK → the 400 of
+  `checkKeywords`; REVIEW returned, the caller holds), `bannedKeyword` / `checkKeywords` / `checkDisplayName` /
+  `checkQrKeywords` refuse both levels (places that cannot wait: display names, chat through `refusedKeyword`, which
+  also counts, pin names, place-report notes, QR codes). `why`: WORD = the keyword's level; DISGUISED ("v.a.y n0ng", "v ay n óng", "gáj gọj", "vay n*ng", "caaasino", "fb-88", and an "@" / "$" standing alone beside a single letter, "c  @  c ư ợ c": `Words.readings` reads the text a second time) = always
+  BLOCK; ACROSS_SENTENCES (two words that only meet over a real sentence end) = REVIEW for a BLOCK word, nothing for a
+  REVIEW one; a line break before a lower-case word is read over, unless the lines are a list starting with the same
+  word. "fb 88", "w 88" with a space: `BRAND_NAMES` ("cần chốt"), "188 bet" by rule. `EVERYDAY_PHRASES` also cover texts without accents; `AS_TYPED_PHRASES` ("số đề thi", "trà đá, gà rán") only
+  text typed with exactly those accents, so they open no hole.
+- Holding (posts, questions, comments, answers, replies, place, pin and event reviews; new or edited): saved as
+  PROCESSING, only the author sees it (comments too, `CommentNode.status` / `held`), `HoldGate` opens the hold in the same
+  transaction; at most 10 open holds a member (429). `HoldAiStep` asks `TextJudge` outside the transaction; its answer
+  counts only while the hold is open and the hash unchanged. PUBLISH / REFUSE decide only while the setting
+  `keyword_ai_decide` is 1; MODERATOR, no answer, no key, a word read in a photo or
+  video, a 4th version, or a text of the member refused in the last 30 days → the Moderators' queue. The four
+  `*PublishService` jobs (posts, comments, place and event reviews, every 2 min) release content whose word left the
+  list and reject it when the word became BLOCK; what only waits for a Moderator has its own cheap pass
+  (`HeldRecheck`, 200 a run, "cần chốt") and never takes the places of the others. Points, NEW_COMMENT notifications and `comment_count` only when
+  published, once. A closed hold answers 409, a missing one 404. Report "Gỡ" closes the hold, "Khôi phục" never publishes a version that needs approval
+  (`HoldGate.comeback`).
+- AI: `judge/GeminiTextJudge` (key, model and address of the photo reader, `app.moderation.judge.enabled`,
+  `…requests-per-minute` 10, 12 s, 2 minutes' rest after a failure, counted `GEMINI_TEXT_JUDGE`). Never sent: chat, the
+  author's name, numbers of 8+ digits ("[số]"). Code turns PUBLISH into MODERATOR for a contact, a link or text that
+  talks to the judge. Not yet tried with the real Gemini. **Off since 27/12/2026** (user decision: no AI in the keyword
+  filter; `app.moderation.judge.enabled=false`): every hold is WAIT_MOD at once, longest waiting first. The Admin
+  pages no longer show or change `keyword_ai_decide` (`AdminConfigService.HIDDEN_SETTINGS`; the row of V46 stays, value 1:
+  turning the judge on again needs that switch back). The photo and video scan still uses AI.
+- Moderator: `/moderator/held` "Chờ duyệt" (`mod-held.js`, API `/api/moderator/held`: list WAITING | DONE, detail with
+  `version`, approve, refuse with one of 4 reasons; 409 when edited or handled meanwhile; one's own content 400; log
+  HELD_APPROVED / HELD_REFUSED without the text). `MediaAccess` shows Moderators the files of content on hold.
+- Admin: level per keyword, "30 ngày: chặn n · giữ m" (`KeywordHits` → server counters `KW_BLOCK_<id>` / `KW_HOLD_<id>`,
+  written every 30 s, kept 90 days); a keyword that could never match ("nhà thờ") is refused (`KeywordCheck`).
+- Measuring: `KeywordCorpusTest` over `src/test/resources/moderation/corpus/{dev,holdout}.tsv` (480 labelled sentences,
+  report `target/keyword-corpus/report.md`). Tune rules on dev only, never read holdout's sentences.
+- Tests: `moderation/hold/*FlowTest` (`asvsj_hold_test_20261227`; `HeldBeforeV46FlowTest` at V45), `ContentFilterLevelTest`,
+  `judge/*Test` (fake server), `KeywordHits*Test`, Node `mod-held-view`, `held-view`, `admin-keyword-view`. A test that
+  needs a refused word takes one that stays BLOCK ("fb88", "soi kèo", "kích dục", "gái gọi giá rẻ").
 
 ## Hỏi-Đáp (feature/qa)
 - Questions are `blogs` rows with `blog_type = 'QA'`; answers are top-level `comments`, replies hang under them.

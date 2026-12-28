@@ -4,6 +4,7 @@ import com.sep490.vsa.common.exception.ApiException;
 import com.sep490.vsa.common.security.AppUserPrincipal;
 import com.sep490.vsa.common.settings.SystemSettings;
 import com.sep490.vsa.feature.moderation.ContentFilter;
+import com.sep490.vsa.feature.moderation.hold.HoldGates;
 import com.sep490.vsa.feature.place.MapDtos.SaveState;
 import com.sep490.vsa.feature.place.MapRepository.Member;
 import com.sep490.vsa.feature.place.MapRepository.PlaceRow;
@@ -93,7 +94,7 @@ class MapServiceSaveTest {
         reports = mock(ContentReportService.class);
         filter = mock(ContentFilter.class);
         service = new MapService(repository, places, placeService, reports, mock(SystemSettings.class),
-                Clock.fixed(NOW, ZoneOffset.UTC), filter, "/media/", "");
+                Clock.fixed(NOW, ZoneOffset.UTC), filter, HoldGates.off(filter), "/media/", "");
 
         account(MEMBER_ID, "USER", "ACTIVE");
         place(PLACE_ID, "ACTIVE", null, TEAM_ID);

@@ -130,6 +130,11 @@ public class PlaceMergeRepository {
                 (rs, i) -> new Twin(rs.getLong(1), rs.getLong(2), rs.getBoolean(3)), keptId, mergedId);
     }
 
+    /** The review's row stays locked until the transaction ends. */
+    public void lockReview(long reviewId) {
+        jdbc.queryForList("SELECT id FROM reviews WHERE id = ? FOR UPDATE", Long.class, reviewId);
+    }
+
     public List<Long> reviewMediaIds(long reviewId) {
         return jdbc.queryForList("SELECT id FROM media WHERE review_id = ?", Long.class, reviewId);
     }

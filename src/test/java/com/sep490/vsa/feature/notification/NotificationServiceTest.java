@@ -2,6 +2,7 @@ package com.sep490.vsa.feature.notification;
 
 import com.sep490.vsa.common.exception.ApiException;
 import com.sep490.vsa.common.live.LiveEvents;
+import com.sep490.vsa.feature.moderation.ModerationSchema;
 import com.sep490.vsa.feature.notification.NotificationDtos.NotificationItem;
 import com.sep490.vsa.feature.notification.NotificationDtos.NotificationPage;
 import com.sep490.vsa.feature.notification.NotificationDtos.NotificationSummary;
@@ -665,7 +666,7 @@ class NotificationServiceTest {
 
         @BeforeEach
         void realRepository() {
-            real = new NotificationRepository(jdbc);
+            real = new NotificationRepository(jdbc, mock(ModerationSchema.class));
         }
 
         @SuppressWarnings("unchecked")
@@ -784,7 +785,7 @@ class NotificationServiceTest {
 
         @BeforeEach
         void realRepository() {
-            real = new NotificationRepository(jdbc);
+            real = new NotificationRepository(jdbc, mock(ModerationSchema.class));
         }
 
         @Test

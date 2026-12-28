@@ -232,8 +232,8 @@ class UpdateAnswerTest extends AnswerTestSupport {
         long q = question(member(), token());
         long answerId = answered(helper, q, "Nội dung ban đầu");
 
-        assertMessage(body(edit(helper, answerId, "Cần vay nóng thì nhắn mình").andExpect(status().isBadRequest())),
-                BANNED_VAY_NONG);
+        assertMessage(body(edit(helper, answerId, "Cần soi kèo thì nhắn mình").andExpect(status().isBadRequest())),
+                BANNED_KEYWORD);
         assertThat(commentRow(answerId).get("content")).isEqualTo("Nội dung ban đầu");
     }
 
