@@ -158,17 +158,17 @@
     </form>
 </dialog>
 
-<!-- 409 WMSG-05: the save makes a limit go over; "Sửa lại" is the default -->
+<!-- 409 WMSG-05: the change makes a limit go over; "Sửa lại" is the default (work.js askWarnings: other words for a delete) -->
 <dialog class="wk-dlg wk-dlg-sm" id="dlg-confirm" aria-labelledby="confirm-title" aria-describedby="confirm-text">
     <form method="dialog">
         <div class="wk-dlg-head"><h3 id="confirm-title"><span class="ic" aria-hidden="true">report</span>Vượt giới hạn</h3></div>
         <p id="confirm-text"></p>
         <div class="wk-warn-list" id="confirm-list"></div>
-        <p class="note">Sổ ghi đúng giờ bạn làm thực tế. Nếu bạn vẫn lưu, cảnh báo sẽ hiện trên trang. Hãy kiểm tra thêm với nhà trường.</p>
+        <p class="note" id="confirm-note">Sổ ghi đúng giờ bạn làm thực tế. Nếu bạn vẫn lưu, cảnh báo sẽ hiện trên trang. Hãy kiểm tra thêm với nhà trường.</p>
         <div class="wk-dlg-foot">
             <div class="wk-foot-main">
-                <button class="btn" type="submit" value="fix" autofocus>Sửa lại</button>
-                <button class="btn dan" type="submit" value="save">Vẫn lưu</button>
+                <button class="btn" type="submit" value="fix" id="confirm-no" autofocus>Sửa lại</button>
+                <button class="btn dan" type="submit" value="save" id="confirm-yes">Vẫn lưu</button>
             </div>
         </div>
     </form>

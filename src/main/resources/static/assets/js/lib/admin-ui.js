@@ -1,6 +1,8 @@
 // Nhãn, huy hiệu và định dạng dùng chung cho các trang quản trị (danh sách tài khoản, chi tiết, tổng quan, nhật ký).
 import { esc } from "./ui.js";
 
+export { actionBadgeClass, actionLabel, logRoleLabel } from "./admin-log-view.js";
+
 const ROLE_BADGES = {
     USER: "badge-role-user",
     MODERATOR: "badge-role-moderator",
@@ -24,60 +26,9 @@ export const ROLE_OPTIONS = [
     { code: "ADMIN", label: "Quản trị viên", note: "Toàn quyền quản trị tài khoản, cấu hình và nhật ký" }
 ];
 
-const ACTION_LABELS = {
-    USER_ROLE_CHANGE: "Đổi vai trò",
-    USER_STATUS_CHANGE: "Đổi trạng thái",
-    SETTING_UPDATE: "Sửa cấu hình",
-    KEYWORD_ADD: "Thêm từ cấm",
-    KEYWORD_UPDATE: "Sửa từ cấm",
-    KEYWORD_DELETE: "Xóa từ cấm",
-    // Việc trên địa điểm (block K5): chi tiết tài khoản của thành viên giờ có dòng cắm ghim, thêm địa điểm
-    PIN_CREATED: "Cắm ghim",
-    PLACE_CREATED: "Thêm địa điểm",
-    PIN_APPROVED: "Duyệt ghim",
-    PIN_REJECTED: "Từ chối ghim",
-    PIN_MERGED: "Gộp ghim",
-    PLACE_UPDATED: "Sửa địa điểm",
-    PLACE_REMOVED: "Gỡ địa điểm",
-    PLACE_RESTORED: "Khôi phục địa điểm",
-    PLACE_CLOSED: "Gắn nhãn đóng cửa",
-    PLACE_REOPENED: "Gỡ nhãn đóng cửa",
-    CLOSED_REPORTS_DISMISSED: "Bỏ báo đóng cửa",
-    PLACE_REPORTS_RESOLVED: "Xử lý báo sai thông tin",
-    PLACE_REPORTS_DISMISSED: "Bỏ báo sai thông tin",
-    PLACE_MERGED: "Gộp địa điểm trùng",
-    PLACE_DUPLICATE_DISMISSED: "Đánh dấu không trùng"
-};
-
-const ACTION_BADGES = {
-    USER_ROLE_CHANGE: "br",
-    USER_STATUS_CHANGE: "warn",
-    SETTING_UPDATE: "lan",
-    KEYWORD_ADD: "ok",
-    KEYWORD_UPDATE: "lan",
-    KEYWORD_DELETE: "crit",
-    PIN_CREATED: "ok",
-    PLACE_CREATED: "ok",
-    PIN_APPROVED: "ok",
-    PIN_REJECTED: "crit",
-    PIN_MERGED: "lan",
-    PLACE_UPDATED: "lan",
-    PLACE_REMOVED: "crit",
-    PLACE_RESTORED: "ok",
-    PLACE_CLOSED: "warn",
-    PLACE_REOPENED: "ok",
-    CLOSED_REPORTS_DISMISSED: "warn",
-    PLACE_REPORTS_RESOLVED: "ok",
-    PLACE_REPORTS_DISMISSED: "warn",
-    PLACE_MERGED: "lan",
-    PLACE_DUPLICATE_DISMISSED: "lan"
-};
-
 export const roleBadgeClass = (role) => ROLE_BADGES[role] || "badge-role-user";
 export const statusBadgeClass = (status) => STATUS_BADGES[status] || "";
 export const statusLabel = (status) => STATUS_LABELS[status] || status;
-export const actionLabel = (action) => ACTION_LABELS[action] || action;
-export const actionBadgeClass = (action) => ACTION_BADGES[action] || "";
 
 /** Ngày dd/mm/yyyy theo giờ Nhật (ngày nghiệp vụ của hệ thống). */
 export function formatDate(iso) {

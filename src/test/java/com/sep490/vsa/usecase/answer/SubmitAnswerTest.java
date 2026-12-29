@@ -315,8 +315,8 @@ class SubmitAnswerTest extends AnswerTestSupport {
         long q = question(member(), token());
         long helper = member();
 
-        assertMessage(body(answer(helper, q, "Ai cần vay nóng thì nhắn mình nhé").andExpect(status().isBadRequest())),
-                BANNED_VAY_NONG);
+        assertMessage(body(answer(helper, q, "Ai cần soi kèo thì nhắn mình nhé").andExpect(status().isBadRequest())),
+                BANNED_KEYWORD);
         assertThat(commentsOf(q)).isZero();
     }
 

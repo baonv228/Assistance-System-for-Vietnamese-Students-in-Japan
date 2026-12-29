@@ -40,7 +40,9 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   The banned keywords include every prostitution and gambling word the team listed: solicitation and ads in
   `V5__prostitution_gambling_keywords.sql` ("kèo nhà cái", "fb88", "nhận bao nuôi", "パパ活"…) and, decided later, the
   general words in `V6__general_prostitution_gambling_keywords.sql` ("mại dâm", "cờ bạc", "cá cược", "nhà cái",
-  "casino", "pachinko", 賭博, 風俗…), so a warning or a question naming them is refused too. Left out: "gạ tình", lottery,
+  "casino", "pachinko", 賭博, 風俗…). Since V46 each keyword has a level: BLOCK refuses the text at once, REVIEW (the words
+  that only name the thing, so warnings and questions use them too) holds it for approval, see "Từ khóa nghi ngờ và Chờ
+  duyệt" below. Left out: "gạ tình", lottery,
   horse racing, "mãi dâm" (see the V6 header). Posts, questions, comments, answers and display names (both sign-up
   pages, `ContentFilter.checkDisplayName`) are checked. Everyday phrases that hold such a word or look like one without
   accents (`ContentFilter.EVERYDAY_PHRASES`: "co bac nao biet" = "có bác nào biết", "bạn gái gọi điện", "con gái bao
@@ -69,7 +71,8 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   Home leaves out their reviews too (guest numbers and "Hữu ích" quotes, member "Review mới"; `ActiveAuthors.of("r")`),
   and so do the event pages (reviews, ratings, album) and the Map (place reviews, pin and detail figures, liking or
   reporting them → 404, scam "!" posts; `MapRepository`).
-- New accounts (< 7 days): per day max 3 posts/reviews, 2 pins, 1 video.
+- New accounts (< 7 days): per day max 3 posts/reviews, 2 pins, 1 video. Every account: 5 posts and questions a Japan
+  day and never the same one again (see Write Post).
 - Places: OpenStreetMap places store their `osm_id`, names, address and coordinates (ODbL allows it; credit
   "© OpenStreetMap contributors"); places saved from Google Maps before keep their `google_place_id` (no address or
   coordinates); user pins need Moderator approval, except when the Moderators' "Duyệt ghim tự động" lets them through (on, ≥ 100 points, 3 a day by default); same name within 200 m
@@ -253,6 +256,16 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   The column is UNIQUE under utf8mb4_0900_ai_ci (accents ignored), so MySQL still cannot store "vậy nóng" or
   "vay nong" next to "vay nóng"; they are refused as duplicates before the INSERT.
 - Activity log (`ActivityLogService.recordLog` takes maps, written as JSON by Jackson; description cut to 1000).
+  Every staff action has its row; since 26/12/2026 also the guides (GUIDE_CREATED / UPDATED / DELETED, target GUIDE), the
+  FAQ (FAQ_CREATED / UPDATED / SHOWN / HIDDEN, target FAQ; FAQ_SUGGESTION_SKIPPED, target QUESTION) and staff sign-ins
+  (`SIGN_IN`, target USER = themselves, `{method}` PASSWORD / GOOGLE / FACEBOOK, written by `SessionSignIn` for every role
+  but USER: a Member's sign-in is not logged, "cần chốt" against SRS GBR-12). A save that changes nothing leaves no row;
+  rows name titles and what changed, never the text of a guide, answer, comment, review or message; report rows name the
+  kind, title and writer. `getRecentLogs` / `getRecentLogsForUser` leave SIGN_IN out. The names of action codes, targets
+  and roles and both filters of the log page are in `assets/js/lib/admin-log-view.js`: a new code or target needs its row
+  there (`admin-log-view.test.mjs` reads the codes from the Java files and fails without it); `newestOnly` draws only the
+  answer to the newest choice of filters. `showModal` of `admin-layout.js` closes on Escape (not while its write runs) and
+  gives the focus back to the button that opened it.
   Pages ordered by created_at, id. Every day 03:30 Japan time `purgeOldLogs` deletes rows older than `log_keep_days`
   (30–3650) **except target PLACE** (the place history, kept for good, see "Moderator place pages") and
   `feature/auth/EmailCodeCleanup` deletes sign-up codes (`user_tokens` rows with an email) older than 7 days that are
@@ -411,7 +424,12 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   "Lịch sử điểm" = `GET /api/me/points?page=` (`feature/user/PointHistoryService`, 20 a page, newest first: delta, reason
   label, the content's title and a link only while it can still be seen; plain SQL over `point_transactions`). The
   points on the member Home link to `/profile#points`. `PointService.add` keeps `users.points` ≥ 0 (`GREATEST`), the
-  history keeps every point taken. Sample data sets `users.points` without history lines ("Chưa có lần cộng hoặc trừ
+  history keeps every point taken. Locks of points (28/12/2026, after a deadlock between a new post and the end of an
+  earlier post's scan): the member's users row for writing first, then the lines (a line's foreign key only shares that
+  row, and MySQL before 8.0.29 cannot turn the shared lock into the other one while somebody waits). Two members →
+  `PointService.lockAccounts` (id order) before the first change; a new post, review, pin or event review that is
+  published and paid at once locks its author's row after DAY and before its first insert, never while files are
+  uploaded. Test: `PointLocksFlowTest`. Sample data sets `users.points` without history lines ("Chưa có lần cộng hoặc trừ
   điểm nào được ghi lại."). Rank badges next to names elsewhere (reviews, posts, comments) are not done yet.
 - "Báo cáo nội dung" (UC-M03, UC-M04; `feature/report`: `ReportCaseService`, `ReportCaseRepository`, `ReportCaseController`,
   `ReportCaseDtos`; page `/moderator/reports`, `mod-reports.js`). `GET /api/moderator/reports?tab=URGENT|NORMAL|REMOVED&kind=POST|QA|
@@ -497,7 +515,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   CONTENT_REJECTED, NEW_COMMENT, BEST_ANSWER); `/api/me/notifications` (any signed-in role, own rows only): `GET ?page=
   &unread=` (20, newest first, pages kept within 0–199, `unread=true` = unread only; `link` computed from the post's
   `blog_type`, the review's event or place; null when it is gone), `GET /summary?after=&seen=` (unread, latestId,
-  `processing` = own blogs + reviews still PROCESSING, `fresh` = up to 5 after `after`, `unseen` = unread after `seen`,
+  `processing` = own blogs + reviews still PROCESSING, not those waiting for a Moderator (V46), `fresh` = up to 5 after `after`, `unseen` = unread after `seen`,
   one read-only snapshot), `POST /read {upToId}` (null = all), `POST /{id}/read` (one; another's or missing → 404).
   The bell (`site-header.js`, a button) opens a panel on the page itself, drawn like Facebook's (user decision 25/11:
   no page change; `components/notif-panel.js` + `lib/notif-view.js`, styles `.notif-pop` / `.np-*` in site.css): "…"
@@ -819,6 +837,25 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   notified (`CONTENT_REJECTED`, with the reason); nothing while it waits. `usage_counters` (POSTS,
   VIDEOS; the member's DAY row locked first) counts every new post, in Japan dates. Values still "cần chốt" (title 150, QA description optional, photo rules = review
   rules) are constants in `BlogWriteRules`.
+- Four rules added on 28/12/2026 after a live test of `/blog/new` (posts and questions; every number "cần chốt", in
+  `BlogWriteRules`; tests `BlogWriteFlowTest`, `BlogWriteRulesTest`, `post-text.test.mjs`, `ContentFilterTest`):
+  - A title or content of invisible characters only (`VietnameseText.hasVisibleText`, the same rule in the browser in
+    `lib/post-text.js`) counts as not filled in (MSG37). Comments and reviews do not have this rule yet.
+  - Every account writes at most `POSTS_PER_DAY` 5 posts and questions a Japan day (429; the Admin's `posts_per_day` when
+    higher; counted from `blogs.created_at` under the DAY lock, so a deleted post, whose points are taken back, frees
+    its place). `compose` answers `dailyPosts {used, limit}`; the form says so once they are used up.
+  - The same post again is refused (409, naming the earlier one), after the keyword check: the same content of ≥ 30
+    letters and digits (`VietnameseText.squash`), or a shorter one with the same title, among the member's posts and
+    questions of 30 days, REJECTED ones left out. New posts only, not edits.
+  - The form sends the account it was opened with (header `X-Page-Account`, `openedBy` in client.js;
+    `common/security/PageAccountCheck`): when another account signed in in another tab meanwhile → 409, nothing saved,
+    the text stays. Without the header (mobile app, other pages) nothing is checked; the author always comes from the
+    session.
+- Links (`ContentFilter.links`): since 28/12/2026 also .win, .bet, .tk, .be…, addresses in numbers ("192.168.1.5/login",
+  not "1.250.100.200 đồng" nor "mục 1.2.3.4"), "hxxps://" and, only before a path, `PATH_TLDS` ("abc.ai/x"). Not links:
+  "ASP.NET" (`NAMES_WITH_A_DOT`) and a sentence missing its space ("Tokyo.co ai biết", `missingSpace`; the price:
+  "vay.me nhé" passes). A number right after the label of a code ("Mã hồ sơ 0351234567", MST, 受付番号; `CODE_LABEL`,
+  digits together) is no telephone; "mã số 09…" still is.
 - Edit ("Sửa bài" / "Sửa câu hỏi", `BlogWriteService.update`): `GET /api/blogs/{id}/edit` (and `/api/questions/{id}/edit`)
   returns the post, its media and the compose options (author only; PUBLISHED, PROCESSING or REJECTED, else 404);
   `PUT /api/blogs/{id}` (and `/api/questions/{id}`) takes the create fields + `keepMediaIds` (attached media to keep,
@@ -895,6 +932,52 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
 - `BlogWriteFlowTest` runs against its own database `asvsj_test` (created by Flyway on the first run) with the
   local credentials; it mocks the image scanner. No test calls Gemini: `src/test/resources/config/application-local.properties`
   blanks the key for every test, `MediaScanFlowTest` mocks the `MediaReader`, `GeminiMediaReaderTest` uses a fake server.
+
+## Từ khóa nghi ngờ và "Chờ duyệt" (feature/moderation, moderation/hold, moderation/judge; V46)
+- Design (binding, with every "cần chốt"): `docs/moderation/thiet-ke-tu-nghi-ngo.md`; test report
+  `docs/moderation/bao-cao-test-tu-nghi-ngo.docx`. User decision 26/12/2026: suspicious words are held for approval.
+- V46 (no new table): `banned_keywords.level` BLOCK | REVIEW (97 words REVIEW: V1, V6 and the V5 words that name a game,
+  place or service) and hold columns on `moderation_scans` (`hold_state` WAIT_AI, WAIT_MOD, APPROVED, REFUSED, CLOSED;
+  `text_hash` = the version judged; `decided_by` NULL = the AI; one open hold per content, `uq_scan_open_hold`).
+  `ModerationSchema.ready()` says whether the database has them: without them every keyword is BLOCK, nothing is held and
+  no SQL names a new column. **Apply V46 only with every older instance stopped**, in the window of the deploy: an old
+  build publishes or rejects waiting content by itself.
+- `ContentFilter`: `inspect` (strongest `Finding` {level, keywordId, keyword, why}; no count), `screen` (BLOCK → the 400 of
+  `checkKeywords`; REVIEW returned, the caller holds), `bannedKeyword` / `checkKeywords` / `checkDisplayName` /
+  `checkQrKeywords` refuse both levels (places that cannot wait: display names, chat through `refusedKeyword`, which
+  also counts, pin names, place-report notes, QR codes). `why`: WORD = the keyword's level; DISGUISED ("v.a.y n0ng", "v ay n óng", "gáj gọj", "vay n*ng", "caaasino", "fb-88", and an "@" / "$" standing alone beside a single letter, "c  @  c ư ợ c": `Words.readings` reads the text a second time) = always
+  BLOCK; ACROSS_SENTENCES (two words that only meet over a real sentence end) = REVIEW for a BLOCK word, nothing for a
+  REVIEW one; a line break before a lower-case word is read over, unless the lines are a list starting with the same
+  word. "fb 88", "w 88" with a space: `BRAND_NAMES` ("cần chốt"), "188 bet" by rule. `EVERYDAY_PHRASES` also cover texts without accents; `AS_TYPED_PHRASES` ("số đề thi", "trà đá, gà rán") only
+  text typed with exactly those accents, so they open no hole.
+- Holding (posts, questions, comments, answers, replies, place, pin and event reviews; new or edited): saved as
+  PROCESSING, only the author sees it (comments too, `CommentNode.status` / `held`), `HoldGate` opens the hold in the same
+  transaction; at most 10 open holds a member (429). `HoldAiStep` asks `TextJudge` outside the transaction; its answer
+  counts only while the hold is open and the hash unchanged. PUBLISH / REFUSE decide only while the setting
+  `keyword_ai_decide` is 1; MODERATOR, no answer, no key, a word read in a photo or
+  video, a 4th version, or a text of the member refused in the last 30 days → the Moderators' queue. The four
+  `*PublishService` jobs (posts, comments, place and event reviews, every 2 min) release content whose word left the
+  list and reject it when the word became BLOCK; what only waits for a Moderator has its own cheap pass
+  (`HeldRecheck`, 200 a run, "cần chốt") and never takes the places of the others. Points, NEW_COMMENT notifications and `comment_count` only when
+  published, once. A closed hold answers 409, a missing one 404. Report "Gỡ" closes the hold, "Khôi phục" never publishes a version that needs approval
+  (`HoldGate.comeback`).
+- AI: `judge/GeminiTextJudge` (key, model and address of the photo reader, `app.moderation.judge.enabled`,
+  `…requests-per-minute` 10, 12 s, 2 minutes' rest after a failure, counted `GEMINI_TEXT_JUDGE`). Never sent: chat, the
+  author's name, numbers of 8+ digits ("[số]"). Code turns PUBLISH into MODERATOR for a contact, a link or text that
+  talks to the judge. Not yet tried with the real Gemini. **Off since 27/12/2026** (user decision: no AI in the keyword
+  filter; `app.moderation.judge.enabled=false`): every hold is WAIT_MOD at once, longest waiting first. The Admin
+  pages no longer show or change `keyword_ai_decide` (`AdminConfigService.HIDDEN_SETTINGS`; the row of V46 stays, value 1:
+  turning the judge on again needs that switch back). The photo and video scan still uses AI.
+- Moderator: `/moderator/held` "Chờ duyệt" (`mod-held.js`, API `/api/moderator/held`: list WAITING | DONE, detail with
+  `version`, approve, refuse with one of 4 reasons; 409 when edited or handled meanwhile; one's own content 400; log
+  HELD_APPROVED / HELD_REFUSED without the text). `MediaAccess` shows Moderators the files of content on hold.
+- Admin: level per keyword, "30 ngày: chặn n · giữ m" (`KeywordHits` → server counters `KW_BLOCK_<id>` / `KW_HOLD_<id>`,
+  written every 30 s, kept 90 days); a keyword that could never match ("nhà thờ") is refused (`KeywordCheck`).
+- Measuring: `KeywordCorpusTest` over `src/test/resources/moderation/corpus/{dev,holdout}.tsv` (480 labelled sentences,
+  report `target/keyword-corpus/report.md`). Tune rules on dev only, never read holdout's sentences.
+- Tests: `moderation/hold/*FlowTest` (`asvsj_hold_test_20261227`; `HeldBeforeV46FlowTest` at V45), `ContentFilterLevelTest`,
+  `judge/*Test` (fake server), `KeywordHits*Test`, Node `mod-held-view`, `held-view`, `admin-keyword-view`. A test that
+  needs a refused word takes one that stays BLOCK ("fb88", "soi kèo", "kích dục", "gái gọi giá rẻ").
 
 ## Hỏi-Đáp (feature/qa)
 - Questions are `blogs` rows with `blog_type = 'QA'`; answers are top-level `comments`, replies hang under them.
@@ -1342,7 +1425,9 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   `components/pin-settings-card.js`, `GET|PUT /api/moderator/pin-settings`, `PinSettingsService`: all errors in `fields`,
   rows locked FOR UPDATE, each changed value logged SETTING_UPDATE) and listed on the Admin's settings page too
   (`AdminConfigService.SETTING_METADATA`, group "Ghim địa điểm (Moderator)"). No account-age rule (user decision: the
-  minimum points are enough). Test: `PinFlowTest`.
+  minimum points are enough). `PinService` runs READ COMMITTED: the keyword check may read the database before the
+  member's DAY row is locked, and with one snapshot two pins sent together both passed `pin_auto_per_day`. Test:
+  `PinFlowTest`, `PlaceLogK5Round2TesterFlowTest`.
   Others: saved as places source USER, status PENDING (+ a `PIN_CREATED` log row, actor = the member, role USER); only its author sees it; its first
   review can be edited but not deleted while PENDING. UI: "Cắm ghim" → pick mode → panel "pin" with a draggable pin (a
   map click moves it), "Có phải là một trong các nơi này?" (OSM/Senpai ơi places within 60 m → write a review there
@@ -1730,8 +1815,8 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   NORMAL < INFO < WARNING (from `work_warn_minutes`, Admin setting, default 1,440, 60–1,679) < LIMIT_REACHED <
   LIMIT_EXCEEDED, on the forecast (completed + planned + pending) with the actual level beside it. Saving a shift,
   copying a week or deleting a vacation that makes a window worse answers 409 WMSG-05 with the warnings and a
-  `confirmToken` (SHA-256 of the exceeded checks); the page asks "Sửa lại" / "Vẫn lưu" and sends it again with the
-  token. Never says the member is "hợp pháp", "an toàn", "được phép làm", "không vi phạm", "tuân thủ", "chắc chắn"
+  `confirmToken` (SHA-256 of the exceeded checks); the page asks "Sửa lại" / "Vẫn lưu" ("Giữ lại" / "Vẫn xóa" when a
+  vacation is deleted) and sends it again with the token. Never says the member is "hợp pháp", "an toàn", "được phép làm", "không vi phạm", "tuân thủ", "chắc chắn"
   (`WorkWarnings.FORBIDDEN_PHRASES`, checked by Java and Node tests); every screen and the CSV carry
   `WorkWarnings.DISCLAIMER`.
 - Other features: overview (`/overview`, the current 7-date window, the week T2–CN, what is left per date; the status
@@ -1895,7 +1980,8 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   thêm) was applied there with Flyway on 16/12/2026, and V33 / V34 (Phase 1b–3) the same day, after a trial on a
   fresh dump of it. V35–V44 (database slimming K1–K10, 18/12/2026) were applied there with Flyway on 19/12/2026, after a
   trial on a fresh dump (senpaioi.com already ran their code), so it is at V44. V45 (`work_payroll_settings`) was applied there with Flyway on 22/12/2026, after a trial on a
-  fresh dump (checksum -364610137: never edit the file), so it is at V45; the next free file is **V46**.
+  fresh dump (checksum -364610137: never edit the file), so it is at V45. V46 (`suspicious_keywords_and_held_content`, 27/12/2026) is
+  **not applied there yet**; the next free file is **V47**.
 - Database slimming K1–K10 (plan `docs/database/rut-gon-50-bang/README.md`; expand → migrate → contract): each block's
   migration only adds tables and columns and copies the data; the code of the block no longer reads the old tables,
   which stay until `docs/database/rut-gon-50-bang/contract/K<k>.sql` is run. A contract file is no Flyway migration and

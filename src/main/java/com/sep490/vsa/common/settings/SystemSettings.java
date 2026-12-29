@@ -16,6 +16,12 @@ public class SystemSettings {
     public static final String FALSE_REPORT_MAX = "false_report_max";
     public static final String MUTE_DAYS = "mute_days";
     public static final String REMOVED_KEEP_DAYS = "removed_keep_days";
+    /**
+     * Suspicious banned keywords (feature/moderation/hold): 1 = the AI may publish or refuse a held text by itself when
+     * it is sure, 0 = a Moderator decides every one. The row comes with V46 (value 1); without it, read as 0. It only
+     * counts while app.moderation.judge.enabled is true; the AI is off since 27/12/2026, so the Admin pages hide it.
+     */
+    public static final String KEYWORD_AI_DECIDE = "keyword_ai_decide";
     /** New-account limits (BR-07): an account younger than new_account_days gets the daily limits below. */
     public static final String NEW_ACCOUNT_DAYS = "new_account_days";
     public static final String POSTS_PER_DAY = "posts_per_day";

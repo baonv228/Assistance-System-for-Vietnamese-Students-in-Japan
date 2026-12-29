@@ -700,6 +700,8 @@ class MediaScanFlowTest {
     }
 
     private long postWithPhoto(long userId, String title) throws Exception {
+        // The posts before count as written a day earlier: a member writes 5 a day at most
+        jdbc.update("UPDATE blogs SET created_at = created_at - INTERVAL 1 DAY WHERE author_id = ?", userId);
         return created(send(userId, post(title), photo()));
     }
 

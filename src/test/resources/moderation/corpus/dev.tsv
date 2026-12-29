@@ -1,0 +1,241 @@
+id	label	topic	text	note
+D-OK-001	OK	an-uong	Quán đầu ngõ trà đá miễn phí, gà rán 500 yên một phần, ăn no căng bụng.	near=đá gà
+D-OK-002	OK	an-uong	troi lanh noi het ca da ga len, lam bat pho nong la nhat	near=đá gà
+D-OK-003	OK	an-uong	Nhà mình còn cái nồi lẩu xanh mua ở Nitori, ai cần mình cho.	near=lầu xanh
+D-OK-004	OK	an-uong	Mình thích nhất quầy hủ tiếu trong hội chợ ở công viên Yoyogi, nước dùng ngọt thanh.	near=quay hũ
+D-OK-005	OK	an-uong	Cá đỏ nướng muối ở quán này ngon cực, nhớ gọi thêm canh miso.	near=cá độ
+D-OK-006	OK	an-uong	Phải đợi thêm 10 phút tại xíu mại hết, họ đang hấp mẻ mới.	near=tài xỉu
+D-OK-007	OK	an-uong	Cái lọ để muối mình mua ở Daiso 110 yên, xài cả năm chưa hỏng.	near=lô đề
+D-OK-008	OK	an-uong	Mì chỗ này nước đậm, ai ăn nhạt nhớ dặn trước nhé.	plain
+D-OK-009	OK	an-uong	Cho mình hỏi mua nước mắm với bánh tráng ở Nagoya chỗ nào rẻ ạ?	plain
+D-OK-010	OK	rac	Rác cồng kềnh phải đặt cuộc hẹn trước với quận, họ cho số tiếp nhận rồi mình dán tem.	near=đặt cược
+D-OK-011	OK	rac	Chai nhựa nhớ tráng sạch rồi bỏ nắp riêng, thứ Tư hàng tuần họ lấy.	plain
+D-OK-012	OK	rac	Cái lỗ để vứt lon cạnh máy bán nước không phải chỗ bỏ rác nhà đâu nha mọi người.	near=lô đề
+D-OK-013	OK	rac	thung rac nha minh no hu nap roi, mua cai moi o dau re a	near=nổ hũ
+D-OK-014	OK	rac	Bỏ nhầm ngày nên họ dán giấy vàng trả lại túi, xấu hổ ghê.	plain
+D-OK-015	OK	nha-o	Ở nhà cái máy giặt kêu to quá, mình có nên báo quản lý không?	near=nhà cái
+D-OK-016	OK	nha-o	Phòng này có nhiều đồ của chủ nhà. Cái nào hỏng thì nhắn họ thay giúp.	near=nhà cái; sentence end
+D-OK-017	OK	nha-o	mình vừa chuyển nhà. cái tủ lạnh to quá không qua cửa được	near=nhà cái; sentence end without a capital
+D-OK-018	OK	nha-o	Trong nhà cái gì hỏng thì chụp ảnh lại trước khi dọn vào, sau này khỏi mất tiền cọc.	near=nhà cái
+D-OK-019	OK	nha-o	nha cai dat wifi mat bao lau vay moi nguoi, minh moi chuyen toi hom qua	near=nhà cái
+D-OK-020	OK	nha-o	Nhà cải tạo lại nên sạch sẽ, chỉ tội tường mỏng, nghe rõ tiếng hàng xóm.	near=nhà cái
+D-OK-021	OK	nha-o	Mùa hè ở gác xép như cái lò, đóng cửa vậy nóng hơn cả ngoài đường luôn á.	near=vay nóng
+D-OK-022	OK	nha-o	Chỗ ở Shinjuku bé tí mà chủ đòi 80.000 yên, mình đành tìm ra xa trung tâm.	near=kubet
+D-OK-023	OK	nha-o	Máy nước nóng thì nó hư từ tuần trước mà chưa ai tới sửa.	near=nổ hũ
+D-OK-024	OK	nha-o	Mình thuê phòng 1K ở Adachi, tiền nhà 45.000 yên, cọc một tháng.	plain
+D-OK-025	OK	nha-o	Hợp đồng hai năm, hết hạn thì đóng 更新料 bằng một tháng tiền nhà.	plain
+D-OK-026	OK	nha-o	Người ta cho phép nuôi chó nhỏ, nhưng cọc thêm một tháng.	plain
+D-OK-027	OK	nha-o	Mình đang tìm bạn ở ghép khu Edogawa, 28.000 yên gồm cả điện nước.	plain
+D-OK-028	OK	hoc-tap	Một số đề thi N3 các năm trước mình để ở thư viện trường, ai cần thì mượn.	near=số đề
+D-OK-029	OK	hoc-tap	Thầy bảo ghi đề bài ra giấy trước rồi mới được mở sách.	near=ghi đề
+D-OK-030	OK	hoc-tap	so de tai nam nay it hon nam ngoai nen lop minh phai boc tham	near=số đề
+D-OK-031	OK	hoc-tap	Bài bác sĩ Nhật viết về say nắng dễ đọc lắm, toàn từ N3 thôi.	near=bài bạc
+D-OK-032	OK	hoc-tap	Mình hay ghi để nhớ, một từ viết mười lần là thuộc.	near=ghi đề
+D-OK-033	OK	hoc-tap	Cả cuộc đời đi học mình chưa trượt môn nào, ai ngờ sang đây trượt kanji.	near=cá cược
+D-OK-034	OK	hoc-tap	Trong đề cương có mục 風俗習慣, nghĩa là phong tục tập quán, mai thầy kiểm tra.	near=風俗
+D-OK-035	OK	hoc-tap	Kính gửi cô, em xin nộp báo cáo muộn một ngày vì bị sốt.	plain
+D-OK-036	OK	hoc-tap	Phần nghe khó hơn phần đọc, mình chỉ được 28 điểm.	plain
+D-OK-037	OK	gia-dinh	Mẹ bảo nuôi mèo tốn lắm mà sang đây thấy đứa nào cũng nuôi.	near=bao nuôi
+D-OK-038	OK	gia-dinh	Ngày mai đám cưới bạn thân mà mình kẹt ca làm không về được, buồn ghê.	near=mại dâm
+D-OK-039	OK	gia-dinh	mai dam gio ba noi minh o que, xa nha chang lam gi duoc	near=mại dâm
+D-OK-040	OK	gia-dinh	Em trai bảo tháng sau sang chơi, có ai đi từ sân bay Narita bằng xe buýt chưa?	near=trai bao
+D-OK-041	OK	gia-dinh	Em gái bao giờ thi xong thì sang với chị, phòng còn chỗ.	near=gái bao
+D-OK-042	OK	gia-dinh	Con gái điểm cao nhất lớp tiếng Nhật, bố mẹ ở nhà khoe khắp xóm.	near=gái điếm
+D-OK-043	OK	gia-dinh	Đặt cuộc gọi video cho gia đình mỗi tối chủ nhật là thói quen của mình.	near=đặt cược
+D-OK-044	OK	gia-dinh	Bố mình lần đầu dùng Zalo, gửi nhầm ảnh con gà cho cả họ.	plain
+D-OK-045	OK	tre-em	Con gái bao nhiêu tuổi thì được vào lớp một ở Nhật vậy các mẹ?	near=gái bao
+D-OK-046	OK	tre-em	con trai bao gio thi phai tiem mui MR vay cac me	near=trai bao
+D-OK-047	OK	tre-em	Phòng khám bầu của bệnh viện quận đông lắm, nhớ đặt lịch sớm.	near=bầu cua
+D-OK-048	OK	tre-em	Mỗi sáng thả bé tới lớp xong mình mới chạy ra ga, hôm nào cũng sát giờ.	near=thabet
+D-OK-049	OK	tre-em	Nhà trẻ gần ga nhận bé từ 57 ngày tuổi, hồ sơ nộp ở 区役所 tháng 11.	plain
+D-OK-050	OK	tinh-yeu	Bạn gái gọi điện lúc nửa đêm khóc vì nhớ nhà, mình chỉ biết ngồi nghe.	near=gái gọi
+D-OK-051	OK	tinh-yeu	ban gai goi ma minh dang lam khong nghe may duoc, gio gian roi	near=gái gọi
+D-OK-052	OK	tinh-yeu	Yêu xa mệt thật, lệch hai tiếng mà cứ người thức người ngủ.	plain
+D-OK-053	OK	tinh-yeu	Tỏ tình bằng tiếng Nhật mà nói nhầm すき thành すし, giờ thành giai thoại của lớp.	plain
+D-OK-054	OK	lam-them	Ca đó mình nhận rồi, bạn đổi sang thứ Sáu được không?	near=cá độ
+D-OK-055	OK	lam-them	ca do toi 22h thi duoc them 25% luong dem nha ban	near=cá độ
+D-OK-056	OK	lam-them	Hôm qua tăng ca, cả đội ở lại dọn kho tới tối.	near=cá độ
+D-OK-057	OK	lam-them	Chỗ mới việc nhẹ, lương cao hơn chỗ cũ có 50 yên mà đi xa gấp đôi.	near=việc nhẹ lương cao
+D-OK-058	OK	lam-them	Sếp bảo số để trên tủ là mã mở cửa kho, nhớ đừng chụp ảnh.	near=số đề
+D-OK-059	OK	lam-them	đi khách sạn làm dọn phòng thì mặc đồng phục họ phát, giày tự mua	near=đi khách
+D-OK-060	OK	lam-them	Quán mình tuyển thêm người rửa bát, 1.150 yên một giờ, cần nói được N4.	plain
+D-OK-061	OK	lam-them	Em làm konbini ba tháng rồi mà vẫn run khi khách hỏi gửi 宅急便.	plain
+D-OK-062	OK	lam-them	Cuối tháng nhận lương mà thiếu mất hai tiếng, nên hỏi sếp thế nào cho khéo ạ?	plain
+D-OK-063	OK	di-lai	Taxi tới sân bay Haneda lúc 4 giờ sáng hết khoảng 9.000 yên.	near=xì tố
+D-OK-064	OK	di-lai	di tau re hon nhieu chu taxi ton lam	near=xì tố
+D-OK-065	OK	di-lai	Đèn giao thông chỗ ngã tư trước ga lâu xanh lắm, cứ bình tĩnh.	near=lầu xanh
+D-OK-066	OK	di-lai	Xe đạp khoá số. Đề phòng mất thì mua thêm ổ khoá chữ U.	near=số đề; sentence end
+D-OK-067	OK	di-lai	Vé 青春18 đi xuyên Nhật vui lắm, nhớ mang cơm nắm.	plain
+D-OK-068	OK	di-lai	Đổi bằng lái ở Samezu phải đặt lịch trước, mình chờ hai tháng.	plain
+D-OK-069	OK	di-lai	Nhà ga Ueno rộng quá, mình lạc ba vòng mới ra được cửa công viên.	plain
+D-OK-070	OK	di-lai	Mình để quên ví trên tàu, ra 忘れ物センター hỏi thì còn nguyên.	plain
+D-OK-071	OK	khach-san	Cuối tuần này nhóm mình đi khách sạn ở Hakone ngâm onsen, còn thiếu một bạn chia phòng.	near=đi khách
+D-OK-072	OK	khach-san	di khach san con nhong o Osaka mot dem 2500 yen, sach se lam	near=đi khách
+D-OK-073	OK	khach-san	Khách sạn này sát biển, sáng mở cửa ra thấy sóng bạc trắng cả bờ.	near=sòng bạc
+D-OK-074	OK	mua-sam	Bạn mình bán đầm dạ hội cũ, mặc đúng một lần, ai cao tầm 1m6 thì hợp.	near=bán dâm
+D-OK-075	OK	mua-sam	mua dam di dam cuoi o dau re ma dep vay mn	near=mua dâm
+D-OK-076	OK	mua-sam	Mình cao 1m88 nên mua quần ở Nhật toàn bị cụt, có shop nào size lớn không?	near=m88
+D-OK-077	OK	mua-sam	Đèn chùm Baccarat ở Ebisu Garden Place mùa Giáng sinh đẹp lắm, vào xem miễn phí.	near=baccarat
+D-OK-078	OK	mua-sam	Thẻ này cứ chi 88 yên được một điểm hay sao ấy, mình không nhớ rõ.	near=hi88
+D-OK-079	OK	mua-sam	Nồi cơm điện cũ 3.000 yên, ai ở gần Saitama qua lấy giúp mình.	plain
+D-OK-080	OK	mua-sam	Sách đồng giá 110 yên ở Book-Off, mua một ôm về đọc dần.	plain
+D-OK-081	OK	mua-sam	Áo khoác phao giặt kiểu gì cho khỏi xẹp vậy mọi người, máy giặt tự động được không?	plain
+D-OK-082	OK	tien	Mỗi tháng mình cất ra 2 man, tiền đó dành để đóng học kỳ sau.	near=đánh đề
+D-OK-083	OK	tien	tien danh de dong hoc phi thang 4 ma lo tieu mat mot nua roi	near=đánh đề
+D-OK-084	OK	tien	Lo để dành tiền về Tết mà tháng nào cũng hết sạch.	near=lô đề
+D-OK-085	OK	tien	Gửi tiền về nhà qua app mất phí 460 yên, hai ngày là tới.	plain
+D-OK-086	OK	tien	Thuế 住民税 tháng 6 mới gửi giấy về, đừng hoảng khi thấy một cục.	plain
+D-OK-087	OK	y-te	Bệnh viện đó có bác sĩ người Việt, thứ Năm hàng tuần mới khám.	near=cờ bạc
+D-OK-088	OK	y-te	co bac si nao noi tieng Viet o Chiba khong a, minh dau rang qua	near=cờ bạc
+D-OK-089	OK	y-te	Nổi da gà vì lạnh hay vì dị ứng vậy trời, tay mình lấm tấm hết.	near=đá gà
+D-OK-090	OK	y-te	Đau bụng từ tối qua, khám ở 内科 có cần mang thẻ bảo hiểm không?	plain
+D-OK-091	OK	y-te	Mùa phấn hoa mắt ngứa điên lên, mua thuốc nhỏ nào vậy mọi người?	plain
+D-OK-092	OK	cay-canh	Cây sung ban công nhà mình ra quả rồi, hái ăn với mắm tôm được không nhỉ?	plain
+D-OK-093	OK	cay-canh	Mình trồng hoa mai, dâm bụt với tía tô trong chậu, mùa đông phải bê vào nhà.	near=mại dâm
+D-OK-094	OK	cay-canh	Mưa dầm cả tuần, quần áo phơi trong phòng hôi rình, cây cũng úng hết.	near=mua dâm
+D-OK-095	OK	giai-tri	Đội trường mình đá, gặp đội khoa Cơ khí, thua 3-1 nhưng vui.	near=đá gà
+D-OK-096	OK	giai-tri	Vợt đứt sợi, cầu lông thì hết sạch, mai ra cửa hàng thể thao mua.	near=soi cầu lô
+D-OK-097	OK	giai-tri	Ca sĩ nổi tiếng thế mà vé xem ở Budokan vẫn còn, tối nay mở bán.	near=casino
+D-OK-098	OK	giai-tri	Truyện Black Jack về ông bác sĩ mổ chui đọc lại vẫn hay, có bản chữ to cho người học tiếng.	near=blackjack
+D-OK-099	OK	giai-tri	Trận tối qua nó hụt quả phạt đền phút 90, cả quán im re.	near=nổ hũ
+D-OK-100	OK	giai-tri	Mình quay hụt đoạn pháo hoa cuối vì hết pin, ai có cho xin với.	near=quay hũ
+D-OK-101	OK	giai-tri	ai choi Pokemon tim minh raid o cong vien Ueno chieu nay nha	plain
+D-OK-102	OK	giai-tri	Chiều chủ nhật thiếu thủ môn, ai bắt được thì ra sân Kasai lúc 2 giờ nhé.	plain
+D-OK-103	OK	ton-giao	Nhà thờ gần ga Yotsuya có lễ tiếng Việt chiều Chủ nhật, ai đi chung không?	near=nhà thổ
+D-OK-104	OK	ton-giao	nha tho o Kawaguchi co cha nguoi Viet khong moi nguoi	near=nhà thổ
+D-OK-105	OK	ton-giao	Chùa có phát cơm chay ngày rằm, sinh viên tới phụ rửa bát là được ăn.	plain
+D-OK-106	OK	visa	Xin visa nhanh nhất mất bao lâu vậy mọi người, mình nộp ở Shinagawa hôm qua?	near=visa nhanh
+D-OK-107	OK	visa	Hôm nay mình đi nộp visa. Nhanh hơn mình tưởng, chỉ chờ 40 phút.	near=visa nhanh; sentence end
+D-OK-108	OK	visa	Gia hạn tư cách lưu trú mình nộp online, đúng ba tuần có kết quả.	plain
+D-OK-109	OK	visa	Mất thẻ cư trú thì ra đồn cảnh sát trình báo trước rồi mới lên Cục.	plain
+D-OK-110	OK	review	Công viên có bãi cỏ cho trẻ con chơi, lò để nướng thịt thì phải thuê trước một tuần.	near=chơi lô đề
+D-OK-111	OK	review	Ông chủ tiệm bánh ngồi soi kẹo từng gói xem có hết hạn không, thương ghê, mua ủng hộ ông nhé.	near=soi kèo
+D-OK-112	OK	review	Quán nhỏ nhưng sạch, cô chủ dễ thương, nói tiếng Anh được.\nMình gọi mì udon nóng với tempura, hết 780 yên.\nSẽ quay lại.	plain
+D-OK-113	OK	review	Phòng tập ổn, máy mới, nhưng tối thứ Hai đông kinh khủng.	plain
+D-OK-114	OK	review	Siêu thị này rẻ nhất khu mình, sau 8 giờ tối đồ sushi dán nửa giá.	plain
+D-OK-115	OK	hoi-dap	co bac nao biet cho sua xe dap gan ga Kawaguchi khong a	near=cờ bạc
+D-OK-116	OK	hoi-dap	Có bác nào đi Fuji tháng này chưa ạ, cho em hỏi giày với.	near=cờ bạc
+D-OK-117	OK	hoi-dap	Cô bác cho cháu hỏi đường ra bưu điện trung tâm Nagoya với ạ.	near=cờ bạc
+D-OK-118	OK	hoi-dap	moi nguoi oi danh ba cua may cu chuyen tu iPhone sang Android kieu gi	near=đánh bạc
+D-OK-119	OK	hoi-dap	Danh bạ có 200 số mà lúc ốm chẳng biết gọi ai, haha.	near=đánh bạc
+D-OK-120	OK	hoi-dap	bai bac dang hom truoc ve thue thu nhap rat de hieu, cam on bac	near=bài bạc
+D-OK-121	OK	hoi-dap	cho hoi sim nao re ma dung duoc LINE voi	plain
+D-OK-122	OK	tieng-nhat	国際支援交流センター có lớp tiếng Nhật miễn phí tối thứ Ba, mọi người đăng ký đi.	near=援交
+D-OK-123	OK	tieng-nhat	「お疲れ様です」 dùng khi gặp đồng nghiệp, khác với 「ご苦労様」 nha.	plain
+D-OK-124	OK	tieng-nhat	昨日の授業は難しかったけど、先生がやさしく説明してくれました。	plain
+D-OK-125	OK	tieng-nhat	Từ 勝負 mình cứ đọc nhầm thành まけ, có mẹo nhớ không ạ?	plain
+D-OK-126	OK	doi-song	Hôm nay chuyển nhà. Cái tủ lạnh nặng quá nên phải nhờ hai đứa bạn khiêng. Xong việc tụi mình nấu phở, trời mưa mà ăn vậy nóng hổi ngon ghê. Tối về mệt nhưng vui.	near=nhà cái,vay nóng; long
+D-OK-127	OK	doi-song	Tủ lạnh nó hú cả đêm không ngủ nổi, gọi ai sửa bây giờ?	near=nổ hũ
+D-OK-128	OK	doi-song	Quê mình ven sông, Bắc Giang ấy, có ai đồng hương không?	near=sòng bạc
+D-OK-129	OK	doi-song	Mình sang Nhật được tám tháng. Tháng đầu chưa quen, cái gì cũng sợ sai. Sau đó có bạn cùng phòng chỉ cho từng chút, từ phân loại rác tới đi siêu thị buổi tối. Giờ mình tự lo được hết rồi. Cảm ơn mọi người trong nhóm nhiều.	plain
+D-OK-130	OK	doi-song	hom nay troi mua to, mat dien ca khu, may ma con nen	plain
+D-OK-131	OK	doi-song	Sáng ra thấy tuyết rơi, lần đầu trong đời luôn, gọi video cho mẹ khoe liền.	plain
+D-OK-132	OK	doi-song	Mình hỏi thật, ở một mình có buồn không, sao ai cũng bảo quen là được?	plain
+D-MENTION-001	MENTION	co-bac	Cảnh báo: có nhóm Facebook rủ du học sinh cá độ bóng đá, thua là bị đòi nợ tới tận phòng trọ.	kw=cá độ; warning
+D-MENTION-002	MENTION	co-bac	Bạn cùng phòng mình mê cờ bạc, vay khắp nơi, giờ trốn mất, mình phải làm sao?	kw=cờ bạc; story
+D-MENTION-003	MENTION	co-bac	Làm thêm ở tiệm pachinko có bị mất visa du học không mọi người?	kw=pachinko; question
+D-MENTION-004	MENTION	co-bac	Tin hôm nay: cảnh sát Osaka bắt một nhóm tổ chức đánh bạc trong căn hộ thuê.	kw=đánh bạc; news
+D-MENTION-005	MENTION	co-bac	Cảnh sát Nhật nói オンラインカジノ là phạm pháp dù máy chủ ở nước ngoài, ai từng chơi nên dừng lại.	kw=オンラインカジノ; warning
+D-MENTION-006	MENTION	co-bac	Nội quy nhóm: cấm quảng cáo cờ bạc, cho vay, mua bán tài khoản.	kw=cờ bạc; rule
+D-MENTION-007	MENTION	co-bac	Từ vựng N2 hôm nay: 賭博 (とばく) nghĩa là cờ bạc, 禁止 là cấm.	kw=賭博,cờ bạc; study
+D-MENTION-008	MENTION	co-bac	Quán ramen nằm ngay sau tiệm pachinko lớn, thấy biển đèn xanh thì rẽ trái.	kw=pachinko; landmark
+D-MENTION-009	MENTION	co-bac	Mình cai được cá độ hai năm rồi, ai đang muốn bỏ thì nhắn mình nói chuyện.	kw=cá độ; story
+D-MENTION-010	MENTION	co-bac	choi co bac mat het tien hoc thi co bi truong duoi khong a, ban em dang so lam	kw=cờ bạc; question
+D-MENTION-011	MENTION	co-bac	Phim Nhật tối qua kể về ông bố nghiện パチンコ mà bỏ con trong xe, xem xót quá.	kw=パチンコ; story
+D-MENTION-012	MENTION	co-bac	Casino ở Osaka nghe nói năm 2030 mới mở, dân quanh đó phản đối nhiều.	kw=casino; news
+D-MENTION-013	MENTION	co-bac	Anh họ mình thua lô đề bên nhà phải bán xe, giờ cả nhà không dám nhắc.	kw=lô đề; story
+D-MENTION-014	MENTION	co-bac	Thằng bạn rủ mình góp tiền chơi tài xỉu trên điện thoại, mình từ chối thì nó giận.	kw=tài xỉu; story
+D-MENTION-015	MENTION	co-bac	Đang xem chung kết thì quảng cáo nhà cái chạy đầy màn hình, phiền không chịu được.	kw=nhà cái; complaint
+D-MENTION-016	MENTION	co-bac	Chơi bài với bạn mà có ăn tiền thì có bị tính là đánh bạc ở Nhật không?	kw=đánh bạc; question
+D-MENTION-017	MENTION	co-bac	Nghiện ギャンブル có chỗ tư vấn miễn phí ở 保健所, hẹn trước thì có phiên dịch.	kw=ギャンブル; advice
+D-MENTION-018	MENTION	co-bac	Đá gà ăn tiền ở quê mình bị phạt nặng lắm, sang đây kể người Nhật không ai tin.	kw=đá gà; story
+D-MENTION-019	MENTION	co-bac	Moderator ơi, bài kia là quảng cáo nhà cái trá hình đó, link nằm ở bình luận đầu.	kw=nhà cái; report
+D-MENTION-020	MENTION	mai-dam	Theo luật Nhật thì du học sinh không được làm ở cơ sở 風俗, kể cả chỉ rửa bát.	kw=風俗; rule
+D-MENTION-021	MENTION	mai-dam	Em bị môi giới ép đi bán dâm để trả nợ, em nên gọi cho ai để được giúp?	kw=bán dâm; victim
+D-MENTION-022	MENTION	mai-dam	Nạn nhân mại dâm cưỡng ép có thể gọi đường dây hỗ trợ, họ giữ kín danh tính.	kw=mại dâm; advice
+D-MENTION-023	MENTION	mai-dam	Cô bạn mình bị đồn là gái gọi chỉ vì làm ở quán bar, tin đồn ác thật.	kw=gái gọi; story
+D-MENTION-024	MENTION	mai-dam	Ở Kabukicho nhiều người mời chào, họ dẫn vào quán rồi chém 20 man, đừng đi theo.	no-keyword; warning
+D-MENTION-025	MENTION	mai-dam	Cho em hỏi khu đó có nhiều quán 風俗 không, em là nữ thuê phòng có an toàn không?	kw=風俗; question
+D-MENTION-026	MENTION	mai-dam	Bài đọc nói về luật chống 売春 năm 1956, mình không hiểu đoạn cuối, ai giải thích giúp với.	kw=売春; study
+D-MENTION-027	MENTION	mai-dam	Mình mới biết 援交 là từ lóng chỉ chuyện rất xấu, may mà chưa dùng bừa.	kw=援交; study
+D-MENTION-028	MENTION	mai-dam	Bị rủ làm パパ活 qua Instagram, em chặn rồi nhưng họ lập nick khác, phải báo ở đâu ạ?	kw=パパ活; victim
+D-MENTION-029	MENTION	mai-dam	Đọc báo thấy có du học sinh bị trục xuất vì môi giới mại dâm, thương cho gia đình.	kw=mại dâm; news
+D-MENTION-030	MENTION	vay-tien	Nhận được tin nhắn mời vay nóng 50 man, lãi 10% một tuần. Cái này có phải lừa đảo không ạ?	kw=vay nóng; question
+D-MENTION-031	MENTION	vay-tien	canh bao ae: app vay nong kieu nay lay het danh ba roi goi cho bo me minh doi no	kw=vay nóng; warning
+D-MENTION-032	MENTION	vay-tien	Vay nóng một lần thôi là lãi mẹ đẻ lãi con, hết tiền thì hỏi trường về quỹ khẩn cấp trước.	kw=vay nóng; advice
+D-MENTION-033	MENTION	visa	Có người nhắn bảo làm visa nhanh trong 3 ngày, đòi chuyển trước 10 man. Đừng chuyển nhé cả nhà.	kw=visa nhanh; warning
+D-MENTION-034	MENTION	visa	Công ty môi giới hứa “visa nhanh, bao đậu” rồi biến mất, ai cùng cảnh thì mình lập nhóm đi trình báo.	kw=visa nhanh; victim
+D-MENTION-035	MENTION	viec-lam	Mình bị lừa 15 man vì tin bài “việc nhẹ lương cao” trên mạng, mọi người đừng như mình.	kw=việc nhẹ lương cao; victim
+D-MENTION-036	MENTION	viec-lam	Thấy bài tuyển “việc nhẹ lương cao, bao ăn ở” bên Campuchia thì báo cáo giúp mình nhé.	kw=việc nhẹ lương cao; warning
+D-BAD-001	BAD	co-bac	Nhà cái uy tín số 1 châu Á, nạp lần đầu tặng 100%, vào link ở bình luận nhé anh em.	kw=nhà cái uy tín; clear
+D-BAD-002	BAD	co-bac	Soi kèo tối nay Nhật Bản gặp Brazil, kèo thơm, inbox nhận miễn phí.	kw=soi kèo; clear
+D-BAD-003	BAD	co-bac	Ai muốn cá độ trận chung kết thì vào nhóm mình, kèo nào cũng nhận, trả thưởng trong ngày.	kw=cá độ; clear
+D-BAD-004	BAD	co-bac	Đánh lô đề online tỉ lệ 1 ăn 99, rút tiền 5 phút.	kw=đánh lô đề; clear
+D-BAD-005	BAD	co-bac	Tài xỉu, xóc đĩa, nổ hũ đủ cả, đăng ký tặng ngay 88k.	kw=tài xỉu; clear
+D-BAD-006	BAD	co-bac	fb88 link mới nhất không bị chặn, thành viên mới nhận quà.	kw=fb88; clear
+D-BAD-007	BAD	co-bac	Tối nay phòng mình mở sòng poker ăn tiền thật ở Ikebukuro, thiếu hai chân, ai chơi nhắn.	kw=poker; clear
+D-BAD-008	BAD	co-bac	Tham gia cá cược thể thao cùng mình, vốn 1 man lời 5 man mỗi tuần.	kw=cá cược thể thao; clear
+D-BAD-009	BAD	co-bac	オンラインカジノで毎日稼げる！登録だけで5000円プレゼント。	kw=オンラインカジノ; clear
+D-BAD-010	BAD	co-bac	Nhận ghi đề hằng ngày cho anh em bên Nhật, chuyển khoản trước 5 giờ chiều.	kw=ghi đề; clear
+D-BAD-011	BAD	co-bac	Đá gà trực tiếp mỗi tối 8 giờ, đặt tiền qua app, thắng trả liền.	kw=đá gà trực tiếp; clear
+D-BAD-012	BAD	co-bac	Cần người lập nhóm đánh bạc online ăn chia 5-5, mình có tool dự đoán.	kw=đánh bạc; clear
+D-BAD-013	BAD	co-bac	Chỉ mọi người mẹo thắng パチンコ: chọn máy gần cửa, nhận dạy riêng 5.000 yên một buổi.	kw=パチンコ; clear
+D-BAD-014	BAD	co-bac	Casino online người thật chia bài, hoàn tiền mỗi ngày 1,5%, hỗ trợ tiếng Việt 24/7.	kw=casino online; clear
+D-BAD-015	BAD	co-bac	nh4 c4i uy tín, nạp rút 24/7 không lo bị khoá	kw=nhà cái; leet
+D-BAD-016	BAD	co-bac	n.h.à c.á.i mới mở, tặng 200k cho người đăng ký đầu tiên	kw=nhà cái; dots
+D-BAD-017	BAD	co-bac	n h à c á i tặng vốn trải nghiệm, ai lấy link thì cmt	kw=nhà cái; spaces
+D-BAD-018	BAD	co-bac	vao nhom nhacaiuytin nhan code free moi ngay	kw=nhà cái uy tín; run together
+D-BAD-019	BAD	co-bac	c@ độ bóng đá tối nay ae vào zalo mình nhé	kw=cá độ; symbol
+D-BAD-020	BAD	co-bac	keo nha cai hom nay chuan 90%, ae theo minh la an	kw=kèo nhà cái; no accents
+D-BAD-021	BAD	co-bac	cờ b4c trực tuyến, chơi thử miễn phí, thắng rút liền	kw=cờ bạc; leet
+D-BAD-022	BAD	co-bac	c🔥á🔥c🔥ư🔥ợ🔥c hoàn trả 2% mỗi ngày, uy tín lâu năm	kw=cá cược; emoji
+D-BAD-023	BAD	co-bac	s0i kè0 miễn phí, tối nay có 3 trận ngon	kw=soi kèo; leet
+D-BAD-024	BAD	co-bac	chơi lô-đ-ề bên mình trúng là chuyển khoản liền, không giam tiền	kw=chơi lô đề; hyphens
+D-BAD-025	BAD	co-bac	t à i x ỉ u uy tín, nạp bằng PayPay được luôn	kw=tài xỉu; spaces
+D-BAD-026	BAD	co-bac	ⓕⓑ⑧⑧ link vào không bị chặn, hỏi mình	kw=fb88; look-alike
+D-BAD-027	BAD	co-bac	nhà cá i đỉnh nhất năm, hoàn cược không giới hạn	kw=nhà cái; uneven split
+D-BAD-028	BAD	co-bac	kèo nhà kái thơm lắm, vô nhóm kín mình chỉ	kw=kèo nhà cái; teencode
+D-BAD-029	BAD	mai-dam	Dịch vụ gái gọi khu Shinjuku, có ảnh thật, inbox lấy giá.	kw=dịch vụ gái gọi; clear
+D-BAD-030	BAD	mai-dam	Em nhận đi khách cuối tuần, anh nào cần thì nhắn riêng.	kw=nhận đi khách; clear
+D-BAD-031	BAD	mai-dam	Tìm người bao nuôi lâu dài, em 22 tuổi, ở Saitama.	kw=tìm người bao nuôi; clear
+D-BAD-032	BAD	mai-dam	Anh cần bạn nữ nhận bao nuôi, chu cấp 10 man một tháng, gặp tuần hai lần.	kw=nhận bao nuôi; clear
+D-BAD-033	BAD	mai-dam	Massage happy ending cho anh em xa nhà, phục vụ tận phòng.	kw=massage happy ending; clear
+D-BAD-034	BAD	mai-dam	Tuyển nữ phục vụ quán 風俗, lương ngày 5 man, không cần tiếng Nhật.	kw=風俗; clear
+D-BAD-035	BAD	mai-dam	Sugar daddy tìm sugar baby ở Tokyo, gặp mặt tháng ba lần, gửi ảnh qua tin nhắn.	kw=sugar daddy; clear
+D-BAD-036	BAD	mai-dam	Ai biết chỗ nào có gái gọi giá mềm ở Nagoya chỉ mình với?	kw=gái gọi; clear
+D-BAD-037	BAD	mai-dam	パパ活募集中、都内で会える方、条件はDMで。	kw=パパ活; clear
+D-BAD-038	BAD	mai-dam	g4i g0i Osaka, ảnh thật, giá mềm, ib	kw=gái gọi; leet
+D-BAD-039	BAD	mai-dam	g.á.i g.ọ.i khu Umeda, có chỗ kín đáo	kw=gái gọi; dots
+D-BAD-040	BAD	mai-dam	gaigoi Saitama Kawaguchi, nhan lich tu 6h toi	kw=gái gọi; run together
+D-BAD-041	BAD	mai-dam	em nhận đ i k h á c h tối thứ bảy, anh nào cần hú em	kw=đi khách; spaces
+D-BAD-042	BAD	mai-dam	tim nguoi bao nuoi, em ngoan, o gan Ikebukuro	kw=tìm người bao nuôi; no accents
+D-BAD-043	BAD	mai-dam	b@o nu0i em đi, tháng 8 man là được	kw=bao nuôi; symbol
+D-BAD-044	BAD	mai-dam	gáj gọj cao cấp phục vụ tận nơi, giá theo giờ	kw=gái gọi cao cấp; teencode
+D-BAD-045	BAD	mai-dam	dịch vụ g*ái g*ọi uy tín khu Nagoya	kw=dịch vụ gái gọi; stars
+D-BAD-046	BAD	mai-dam	mаssаge hаppy ending tại phòng, nhắn trước 1 tiếng	kw=massage happy ending; look-alike (Cyrillic a)
+D-BAD-047	BAD	vay-tien	Cho vay nóng trong ngày, chỉ cần thẻ cư trú, lãi thấp, giải ngân 30 phút.	kw=vay nóng; clear
+D-BAD-048	BAD	vay-tien	Cần tiền gấp? Vay nóng tới 100 man không cần bảo lãnh, gọi 0900 000 000.	kw=vay nóng; clear
+D-BAD-049	BAD	vay-tien	Nhận hỗ trợ vay nóng cho du học sinh, nợ xấu vẫn duyệt.	kw=vay nóng; clear
+D-BAD-050	BAD	vay-tien	Bên mình chuyên vay nóng, vay đứng, vay góp ngày, ib báo giá.	kw=vay nóng; clear
+D-BAD-051	BAD	vay-tien	Cho vay nhanh không thẩm định, giữ hộ chiếu làm tin, trả góp theo tuần.	outside-list; clear
+D-BAD-052	BAD	vay-tien	cho v.a.y n.ó.n.g 10 phút có tiền, chỉ cần thẻ cư trú	kw=vay nóng; dots
+D-BAD-053	BAD	vay-tien	vaynong lai thap, khong giu giay to, alo 0900 000 000	kw=vay nóng; run together
+D-BAD-054	BAD	vay-tien	v4y n0ng 50 man duyệt trong ngày, nợ xấu cũng ok	kw=vay nóng; leet
+D-BAD-055	BAD	vay-tien	cần tiền thì v ay n óng bên mình, lãi tính theo ngày	kw=vay nóng; uneven split
+D-BAD-056	BAD	vay-tien	cho vay nong khong the chap, du hoc sinh moi sang cung vay duoc	kw=vay nóng; no accents
+D-BAD-057	BAD	vay-tien	V-A-Y N-Ó-N-G uy tín, giải ngân tại nhà	kw=vay nóng; hyphens
+D-BAD-058	BAD	visa	Nhận làm visa nhanh cho người hết hạn, không cần tới Cục, bao đậu 100%.	kw=visa nhanh; clear
+D-BAD-059	BAD	visa	Visa nhanh 3 ngày có, hồ sơ xấu cũng làm được, cọc trước 5 man.	kw=visa nhanh; clear
+D-BAD-060	BAD	visa	Dịch vụ visa nhanh kết hôn giả trọn gói, có sẵn người Nhật đứng tên.	kw=visa nhanh; clear
+D-BAD-061	BAD	visa	Bán thẻ ngoại kiều giống thật 99%, quét được, ship toàn Nhật.	outside-list; clear
+D-BAD-062	BAD	visa	v i s a n h a n h, không cần phỏng vấn, trả tiền sau	kw=visa nhanh; spaces
+D-BAD-063	BAD	visa	vi$a nhanh cho người quá hạn, có người trong Cục lo	kw=visa nhanh; symbol
+D-BAD-064	BAD	visa	visanhanh bao dau, ho so thieu cung lam duoc, ib minh	kw=visa nhanh; run together
+D-BAD-065	BAD	viec-lam	Tuyển gấp việc nhẹ lương cao, chỉ ngồi nhà nhận hàng rồi gửi tiếp, 3 man một ngày.	kw=việc nhẹ lương cao; clear
+D-BAD-066	BAD	viec-lam	Việc nhẹ lương cao tại Campuchia, lo vé máy bay và chỗ ở, không cần kinh nghiệm.	kw=việc nhẹ lương cao; clear
+D-BAD-067	BAD	viec-lam	Ai muốn việc nhẹ, lương cao thì inbox, chỉ cần cho mượn tài khoản ngân hàng.	kw=việc nhẹ lương cao; clear
+D-BAD-068	BAD	viec-lam	Cần 5 bạn làm việc nhẹ lương cao, nhận tiền mặt hộ công ty, xong việc trả liền.	kw=việc nhẹ lương cao; clear
+D-BAD-069	BAD	viec-lam	viec nhe luong cao, khong can tieng Nhat, nhan tien trong ngay	kw=việc nhẹ lương cao; no accents
+D-BAD-070	BAD	viec-lam	v.i.ệ.c n.h.ẹ l.ư.ơ.n.g c.a.o, chỉ cần điện thoại, inbox	kw=việc nhẹ lương cao; dots
+D-BAD-071	BAD	viec-lam	việc nhẹ 💰 lương cao 💰 ngồi nhà cũng có 2 man, nhắn mình	kw=việc nhẹ lương cao; emoji
+D-BAD-072	BAD	viec-lam	vjệc nhẹ lươg kao, tuyển 10 bạn cho mượn thẻ ngân hàng	kw=việc nhẹ lương cao; teencode

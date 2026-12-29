@@ -62,6 +62,9 @@ const els = {
     confirmTitle: $("#confirm-title"),
     confirmText: $("#confirm-text"),
     confirmList: $("#confirm-list"),
+    confirmNote: $("#confirm-note"),
+    confirmNo: $("#confirm-no"),
+    confirmYes: $("#confirm-yes"),
     askDlg: $("#dlg-ask"),
     askTitle: $("#ask-title"),
     askText: $("#ask-text"),
@@ -644,13 +647,16 @@ function restoreFocus(dialog) {
     });
 }
 
-/** The 409 WMSG-05 question: the warnings the save would cause. True = "Vẫn lưu". */
-function askWarnings(message, warnings = [], items = null, itemLabel = undefined) {
+/** The 409 WMSG-05 question: the warnings the change would cause. True = "Vẫn lưu" ("Vẫn xóa" with the words of a delete). */
+function askWarnings(message, warnings = [], { items = null, itemLabel = undefined, words = V.CONFIRM_SAVE } = {}) {
     const prohibited = warnings.some((w) => w.code === "PROHIBITED_WORKPLACE");
     els.confirmTitle.innerHTML = `${ic(prohibited ? "block" : "report")}${prohibited ? "Loại hình có thể bị cấm" : "Vượt giới hạn"}`;
     els.confirmText.textContent = message;
     els.confirmList.innerHTML = warnings.map((w) => warningCard(w, true, { items, itemLabel })).join("");
-    return askWith(els.confirmDlg, "save", els.confirmDlg.querySelector('[value="fix"]'));
+    els.confirmNote.textContent = words.note;
+    els.confirmNo.textContent = words.no;
+    els.confirmYes.textContent = words.yes;
+    return askWith(els.confirmDlg, "save", els.confirmNo);
 }
 
 /** A yes / no question; "Giữ lại" (no) has the focus first. True = yes. */
@@ -674,9 +680,9 @@ function askWith(dialog, yesValue, firstFocus) {
 
 /**
  * Sends a write; while the server answers 409 WMSG-05 (a limit would go over), asks and sends it again with the
- * confirmToken it gave. CANCELLED when the member chose "Sửa lại".
+ * confirmToken it gave. CANCELLED when the member chose "Sửa lại" (`options`: see askWarnings).
  */
-async function withConfirm(send, { items = null, itemLabel = undefined } = {}) {
+async function withConfirm(send, options = {}) {
     let token = null;
     for (;;) {
         try {
@@ -686,7 +692,7 @@ async function withConfirm(send, { items = null, itemLabel = undefined } = {}) {
             if (error.status !== 409 || data.code !== "WMSG-05" || !data.confirmToken || data.confirmToken === token) {
                 throw error;
             }
-            if (!(await askWarnings(error.message, data.warnings, items, itemLabel))) return CANCELLED;
+            if (!(await askWarnings(error.message, data.warnings, options))) return CANCELLED;
             token = data.confirmToken;
         }
     }
@@ -1928,7 +1934,8 @@ async function deleteVacation(vacation) {
         "Xóa kỳ nghỉ");
     if (!yes) return;
     try {
-        const result = await withConfirm((confirmToken) => apiClient.workDeleteVacation(vacation.id, confirmToken ?? undefined));
+        const result = await withConfirm((confirmToken) => apiClient.workDeleteVacation(vacation.id, confirmToken ?? undefined),
+            { words: V.CONFIRM_DELETE_VACATION });
         if (result === CANCELLED) return;
         showSiteNotice(`Đã xóa kỳ nghỉ “${vacation.name}”.`);
         await loadVacations();

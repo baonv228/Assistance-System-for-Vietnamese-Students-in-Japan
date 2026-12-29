@@ -29,8 +29,8 @@ abstract class AnswerTestSupport extends UseCaseTestBase {
     protected static final String PHONE_NEEDS_TAG =
             "Chỉ tài khoản đã có tag định danh mới được ghi số điện thoại hoặc tài khoản Zalo, LINE, Telegram.";
     protected static final String SHORT_LINK = "Không dùng link rút gọn (bit.ly, tinyurl…). Hãy dán link đầy đủ.";
-    protected static final String BANNED_VAY_NONG =
-            "Chưa đăng được: nội dung chứa từ khóa không được phép “vay nóng”. Hãy sửa rồi gửi lại.";   // MSG36
+    protected static final String BANNED_KEYWORD =
+            "Chưa đăng được: nội dung chứa từ khóa không được phép “soi kèo”. Hãy sửa rồi gửi lại.";   // MSG36
 
     /** A published question of {@code asker} whose title holds {@code word}, so the list can find it by keyword. */
     protected long question(long asker, String word) {

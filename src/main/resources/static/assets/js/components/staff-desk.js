@@ -13,6 +13,7 @@ export const DESKS = {
         intro: "Kiểm duyệt nội dung cộng đồng, địa điểm, sự kiện và cẩm nang.",
         modules: [
             ["tags", "verified", "Duyệt tag định danh", "UC-M01, UC-M02", "/moderator/tags"],
+            ["held", "pending_actions", "Chờ duyệt", "Nội dung có từ nghi ngờ", "/moderator/held"],
             ["reports", "flag", "Báo cáo nội dung", "UC-M03, UC-M04", "/moderator/reports"],
             ["closed", "flag", "Báo cáo địa điểm", "UC-M04", "/moderator/closed"],
             ["pins", "add_location_alt", "Duyệt ghim mới", "UC-M06", "/moderator/pins"],

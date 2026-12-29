@@ -296,7 +296,7 @@ class ReviewFlowTest {
         long eventReview = jdbc.queryForObject("SELECT id FROM reviews WHERE author_id = ? AND event_id = ?",
                 Long.class, author, event);
         try {
-            List<Long> waiting = repository.processingIds(Instant.now().minus(Duration.ofMinutes(1)), 1_000);
+            List<Long> waiting = repository.processingIds(Instant.now().minus(Duration.ofMinutes(1)), 0, 1_000);
 
             assertThat(waiting).contains(placeReview).doesNotContain(eventReview);
         } finally {

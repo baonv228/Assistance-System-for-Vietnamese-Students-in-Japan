@@ -45,6 +45,12 @@ public class ActivityLogService {
 
     private static final Logger log = LoggerFactory.getLogger(ActivityLogService.class);
 
+    /**
+     * Một lần đăng nhập của Admin, Moderator hoặc Biên tập viên (SessionSignIn). Trang nhật ký hiện đủ; hai danh sách
+     * "hoạt động gần đây" bỏ qua, để vài lần đăng nhập không đẩy hết việc đã làm ra khỏi 10 dòng.
+     */
+    public static final String SIGN_IN = "SIGN_IN";
+
     /** Cột description là VARCHAR(1000). */
     static final int DESCRIPTION_MAX = 1000;
     /** Trang lớn nhất được đọc: số trang quá lớn không làm OFFSET bị tràn số. */
@@ -123,7 +129,8 @@ public class ActivityLogService {
 
     /**
      * Lấy danh sách 10 bản ghi nhật ký hoạt động mới nhất kèm thông tin người thực hiện: chỉ của quản trị, kiểm duyệt
-     * và hệ thống (vai trò khác USER hoặc chưa lưu), không gồm việc thành viên cắm ghim hay thêm địa điểm.
+     * và hệ thống (vai trò khác USER hoặc chưa lưu), không gồm việc thành viên cắm ghim hay thêm địa điểm, cũng không
+     * gồm các lần đăng nhập.
      */
     @Transactional(readOnly = true)
     public List<ActivityLogItem> getRecentLogs(int limit) {
@@ -132,16 +139,17 @@ public class ActivityLogService {
                    l.target_id, l.old_value, l.new_value, l.description, l.created_at
             FROM activity_logs l
             LEFT JOIN users u ON u.id = l.actor_id
-            WHERE l.actor_role IS NULL OR l.actor_role <> 'USER'
+            WHERE (l.actor_role IS NULL OR l.actor_role <> 'USER') AND l.action <> ?
             ORDER BY l.created_at DESC, l.id DESC
             LIMIT ?
         """;
-        return jdbc.query(sql, ActivityLogService::mapRow, limit);
+        return jdbc.query(sql, ActivityLogService::mapRow, SIGN_IN, limit);
     }
 
     /**
      * Nhật ký liên quan tới một người dùng: người đó là người thực hiện hoặc là đối tượng (target_type USER), mới nhất
-     * trước. Dùng cho phần "hoạt động gần đây" ở chi tiết tài khoản.
+     * trước. Dùng cho phần "hoạt động gần đây" ở chi tiết tài khoản, nơi đã có dòng "Đăng nhập gần nhất" nên các lần
+     * đăng nhập không lặp lại ở đây.
      */
     @Transactional(readOnly = true)
     public List<ActivityLogItem> getRecentLogsForUser(long userId, int limit) {
@@ -150,11 +158,11 @@ public class ActivityLogService {
                    l.target_id, l.old_value, l.new_value, l.description, l.created_at
             FROM activity_logs l
             LEFT JOIN users u ON u.id = l.actor_id
-            WHERE l.actor_id = ? OR (l.target_type = 'USER' AND l.target_id = ?)
+            WHERE (l.actor_id = ? OR (l.target_type = 'USER' AND l.target_id = ?)) AND l.action <> ?
             ORDER BY l.created_at DESC, l.id DESC
             LIMIT ?
         """;
-        return jdbc.query(sql, ActivityLogService::mapRow, userId, userId, limit);
+        return jdbc.query(sql, ActivityLogService::mapRow, userId, userId, SIGN_IN, limit);
     }
 
     /** Một dòng của truy vấn nhật ký (đã nối với người thực hiện) thành bản ghi trả về. */

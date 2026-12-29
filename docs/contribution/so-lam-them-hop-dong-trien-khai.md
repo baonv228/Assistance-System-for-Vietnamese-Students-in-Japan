@@ -249,7 +249,8 @@ NIGHTCLUB "Câu lạc bộ đêm phục vụ rượu sau 0 giờ", ADULT "Dịch
   dates touched (start date − 0 … end date) by the old and new versions; if
   `WorkRuleEngine.needsConfirmation(before, after)` and the request's `confirmToken` ≠
   `WorkRuleEngine.confirmToken(after)` → 409 WMSG-05, message = message of the first LIMIT_EXCEEDED warning + " Bạn vẫn
-  muốn lưu?", data `{code, warnings (after, ≥ WARNING, of the range), confirmToken}`; nothing written. Decreasing
+  muốn lưu?" (deleting a vacation: " Bạn vẫn muốn xóa kỳ nghỉ này?"), data `{code, warnings (after, ≥ WARNING, of the
+  range), confirmToken}`; nothing written. Decreasing
   operations (cancel, delete, shorter) never need it.
 - Create: `completed: true` makes a COMPLETED shift with actual = planned = given (end must be ≤ now + 5 min, else
   field `end` "Ca chưa kết thúc thì chưa thể ghi là đã làm."); otherwise PLANNED (shows as PENDING if already ended).
@@ -433,7 +434,8 @@ list of dates), per date shifts (place colour + state text; cancelled struck thr
 Dialogs (`<dialog>`): shift form (place select defaulting to the last used, date, start, end with "+1 ngày" when end ≤
 start, break chips 0/15/30/45/60 + number, note folded; live preview via `/shifts/check` 400 ms after a change, in an
 `aria-live="polite"` region); a past date asks "Ca này đã làm xong?" → `completed: true`; the 409 WMSG-05 dialog lists
-the warnings, buttons "Sửa lại" (default focus) / "Vẫn lưu" (resends with `confirmToken`); "Kiểm tra nhận thêm ca"
+the warnings, buttons "Sửa lại" (default focus) / "Vẫn lưu" (resends with `confirmToken`), "Giữ lại" / "Vẫn xóa" when a
+vacation is deleted; "Kiểm tra nhận thêm ca"
 (same form, result + "Lưu thành ca"); copy-week preview with checkboxes and reasons; places (list, form with category
 select grouped, prohibited group shows the red warning + link to `/guides/39`, archive/unarchive, delete with the
 WMSG-10 dialog); vacations (list + form, the 学則 hint from the design); statistics (CSS bars like

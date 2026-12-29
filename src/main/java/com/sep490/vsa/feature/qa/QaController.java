@@ -3,6 +3,7 @@ package com.sep490.vsa.feature.qa;
 import com.sep490.vsa.common.dto.ApiResponse;
 import com.sep490.vsa.common.security.AppUserPrincipal;
 import com.sep490.vsa.feature.blog.BlogActionService;
+import com.sep490.vsa.feature.blog.BlogDetailController;
 import com.sep490.vsa.feature.blog.BlogDetailDtos.BlogDetail;
 import com.sep490.vsa.feature.blog.BlogDetailDtos.CommentRequest;
 import com.sep490.vsa.feature.blog.BlogDetailDtos.LikeState;
@@ -114,6 +115,9 @@ public class QaController {
     }
 
     private static String askedMessage(Created created) {
+        if (created.held() != null) {
+            return "Đã gửi. " + BlogWriteController.held("Câu hỏi", created.held());
+        }
         return "PROCESSING".equals(created.status())
                 ? "Đã gửi. Ảnh và video đang được quét, trong lúc này chỉ bạn thấy câu hỏi."
                 : "Câu hỏi của bạn đã được đăng.";                                             // MSG34
@@ -192,9 +196,11 @@ public class QaController {
     @PostMapping("/{id:\\d+}/answers")
     public ApiResponse<BlogDetail> answer(@PathVariable long id, @RequestBody CommentRequest request,
                                           @AuthenticationPrincipal AppUserPrincipal me) {
-        actionService.comment(me, KIND, id, request);
-        return ApiResponse.ok(request != null && request.parentId() != null ? "Đã gửi phản hồi." : "Đã đăng câu trả lời.",
-                detailService.detail(id, me, KIND));
+        long answerId = actionService.comment(me, KIND, id, request);
+        boolean reply = request != null && request.parentId() != null;
+        BlogDetail question = detailService.detail(id, me, KIND);
+        return ApiResponse.ok(BlogDetailController.sent(reply ? "Đã gửi phản hồi." : "Đã đăng câu trả lời.",
+                reply ? "Bình luận" : "Câu trả lời", question, answerId), question);
     }
 
     /** The asker marks one answer as "Câu trả lời hay nhất" (+5 points to its writer, moved if changed). */

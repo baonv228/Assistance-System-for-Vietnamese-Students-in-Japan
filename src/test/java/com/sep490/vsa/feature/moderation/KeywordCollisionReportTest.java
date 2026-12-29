@@ -120,17 +120,17 @@ class KeywordCollisionReportTest {
         assertThat(assertSortedByTierThenScore(md)).contains("A", "B", "C");
         // Kept: a dictionary word crosses the keyword ("bạn gái" / "gái gọi", "đề tài" / "số đề")
         assertThat(rows).anyMatch(row -> row.get(0).equals("gái gọi") && row.get(1).equals("bạn gái gọi"));
-        // "số đề tài" is refused today although harmless, but it holds "số đề" word for word: adding it would let
-        // "số đề tài, liên hệ ngay" through, so a person decides (section 1b) and no line is offered to paste. The
-        // same letters read "so đề tài" pass: in a text typed with accents the filter reads one bare word as written
+        // "số đề xuất" is refused today although harmless, but it holds "số đề" word for word: adding it would let
+        // "số đề xuất, liên hệ ngay" through, so a person decides (section 1b) and no line is offered to paste. The
+        // same letters read "so đề xuất" pass: in a text typed with accents the filter reads one bare word as written
         // ("so"), so no refused reading is named on this row
-        List<String> soDeTai = rows.stream().filter(r -> r.get(0).equals("số đề") && r.get(1).equals("số đề tài"))
+        List<String> soDeXuat = rows.stream().filter(r -> r.get(0).equals("số đề") && r.get(1).equals("số đề xuất"))
                 .findFirst().orElseThrow();
-        assertThat(soDeTai.subList(2, 17)).containsExactly("COMPOUND", "0", "2", soDeTai.get(5), "số đề", "",
-                "số để", "true", "false", "READER", "A", "số đề", "", "số đề tài, liên hệ ngay", "");
-        assertThat(rowOf(section(md, 1), "| số đề | số đề tài |")).contains("| chứa nguyên văn \"số đề\" | "
-                + "\"số đề tài, liên hệ ngay\" | chặn (số đề) | **qua** | có dấu: số đề | ");
-        assertThat(section(md, 0)).doesNotContain("| số đề tài |");
+        assertThat(soDeXuat.subList(2, 17)).containsExactly("COMPOUND", "0", "2", soDeXuat.get(5), "số đề", "",
+                "số để", "true", "false", "READER", "A", "số đề", "", "số đề xuất, liên hệ ngay", "");
+        assertThat(rowOf(section(md, 1), "| số đề | số đề xuất |")).contains("| chứa nguyên văn \"số đề\" | "
+                + "\"số đề xuất, liên hệ ngay\" | chặn (số đề) | **qua** | có dấu: số đề | ");
+        assertThat(section(md, 0)).doesNotContain("| số đề xuất |");
         // "lo đề xuất" and "ăn no hũ" write a keyword with one accent left out ("lo" for "lô", "no" for "nổ"): the
         // filter reads that one bare word as written, and their texts without accents pass thanks to "lo để" and
         // "nó hư", so nothing refuses them and there is nothing to decide
@@ -151,7 +151,7 @@ class KeywordCollisionReportTest {
         List<String> keywords = KeywordCollisionReport.keywords(
                 FrozenInputs.options(temp.resolve("keywords"), null, null, temp)).stream()
                 .map(SourcedKeyword::keyword).toList();
-        assertThat(FrozenInputs.probe().find("Số đề tài nghiên cứu", keywords, FrozenInputs.everydayPhrases()))
+        assertThat(FrozenInputs.probe().find("Số đề xuất hiện hôm nay", keywords, FrozenInputs.everydayPhrases()))
                 .contains("số đề");
         assertCostsAreReal(rows);
     }

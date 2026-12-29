@@ -469,10 +469,10 @@ class CreatePostTest extends PostWriteTestSupport {
     void bannedKeywordsAreRefusedWithMsg36AndNothingIsStored() throws Exception {
         long author = member(2);
         String t = token();
-        create(author, post("Tuyển gấp " + t, "Việc nhẹ, lương-cao cho du học sinh", List.of(topic("Kinh nghiệm")),
+        create(author, post("Tuyển gấp " + t, "Gái gọi, giá-rẻ cho du học sinh", List.of(topic("Kinh nghiệm")),
                 List.of()))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value(msg36("việc nhẹ lương cao")));
+                .andExpect(jsonPath("$.message").value(msg36("gái gọi giá rẻ")));
         create(author, post("Kèo fb88 hôm nay " + t, "Nội dung", List.of(topic("Kinh nghiệm")), List.of()))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value(msg36("fb88")));
@@ -491,7 +491,7 @@ class CreatePostTest extends PostWriteTestSupport {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value(MSG37));
         // Links before keywords
-        create(newbie, post("Vay nóng " + token(), "Xem https://example.com", topics, List.of()))
+        create(newbie, post("Soi kèo " + token(), "Xem https://example.com", topics, List.of()))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value(LINK_NEEDS_TAG));
         for (int i = 1; i <= 3; i++) {
@@ -502,7 +502,7 @@ class CreatePostTest extends PostWriteTestSupport {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value(LINK_NEEDS_TAG));
         // The daily limit before banned keywords
-        create(newbie, post("Bài 4 " + token(), "Cần vay nóng gấp", topics, List.of()))
+        create(newbie, post("Bài 4 " + token(), "Cần soi kèo gấp", topics, List.of()))
                 .andExpect(status().isTooManyRequests())
                 .andExpect(jsonPath("$.message").value(MSG44_POSTS));
         assertThat(postsBy(newbie)).isEqualTo(3);

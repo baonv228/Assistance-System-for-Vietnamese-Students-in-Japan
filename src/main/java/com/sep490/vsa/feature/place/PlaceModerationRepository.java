@@ -73,10 +73,13 @@ public class PlaceModerationRepository {
                 rs.getLong(12), rs.getString(13), rs.getTimestamp(14).toInstant());
     }
 
-    /** @param lock {@code FOR UPDATE}: two Moderators handling the same place wait for each other */
+    /**
+     * @param lock {@code FOR UPDATE}: two Moderators handling the same place wait for each other. The place only: its
+     *             author's users row comes last, after the review of a pin and the hold of that review, as everywhere
+     */
     public Optional<PlaceState> place(long id, boolean lock) {
         return jdbc.query("SELECT " + PLACE_COLUMNS + """
-                 FROM places p JOIN users u ON u.id = p.created_by WHERE p.id = ?""" + (lock ? " FOR UPDATE" : ""),
+                 FROM places p JOIN users u ON u.id = p.created_by WHERE p.id = ?""" + (lock ? " FOR UPDATE OF p" : ""),
                 (rs, i) -> placeState(rs), id).stream().findFirst();
     }
 
@@ -145,6 +148,11 @@ public class PlaceModerationRepository {
                 SELECT id, author_id, rating, content, status FROM reviews WHERE place_id = ? AND author_id = ?""",
                 (rs, i) -> new ReviewRef(rs.getLong(1), rs.getLong(2), rs.getInt(3), rs.getString(4), rs.getString(5)),
                 placeId, authorId).stream().findFirst();
+    }
+
+    /** The review's row stays locked until the transaction ends. */
+    public void lockReview(long reviewId) {
+        jdbc.queryForList("SELECT id FROM reviews WHERE id = ? FOR UPDATE", Long.class, reviewId);
     }
 
     public boolean hasReview(long placeId, long authorId) {

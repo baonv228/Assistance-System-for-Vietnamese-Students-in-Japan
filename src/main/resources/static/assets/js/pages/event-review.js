@@ -2,6 +2,7 @@
 // when they wrote one already. Stars + text + up to 5 photos and one video ≤ 30 s, as in the prototype.
 import { apiClient } from "../api/client.js";
 import { mountSiteHeader } from "../components/site-header.js";
+import { editNote } from "../lib/held-view.js";
 import { isImageFile, isVideoFile, MB, shrinkToJpeg, unreadableImage, videoLength } from "../lib/media-files.js";
 import { esc, eventRange, ic, loginUrl } from "../lib/ui.js";
 
@@ -85,6 +86,15 @@ function fill() {
 /** "Tài khoản mới, hôm nay: 1/3 bài viết và review · 0/2 ghim · 0/1 video" (BR-07), new reviews only. */
 function renderQuota() {
     const q = form.quota;
+    // Editing: why the review is not public yet, in the same place (edits do not count toward the limits)
+    const note = editing() ? editNote("REVIEW", form.review.status, form.review.held) : "";
+    if (note) {
+        const refused = form.review.status === "REJECTED";
+        els.quota.className = `alert quota ${refused ? "full" : ""}`;
+        els.quota.innerHTML = `${ic(refused ? "block" : "hourglass_top")}<span>${esc(note)}</span>`;
+        els.quota.hidden = false;
+        return;
+    }
     if (!q.newAccount || editing()) {
         els.quota.hidden = true;
         return;

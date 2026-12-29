@@ -342,6 +342,8 @@ class BrowseQuestionsTest extends QuestionTestSupport {
 
     private void sideCardsWith(String t, long asker, long senpai, int best) throws Exception {
         for (int i = 0; i < best; i++) {
+            // The questions before count as asked a day earlier: a member asks 5 a day at most
+            jdbc.update("UPDATE blogs SET created_at = created_at - INTERVAL 1 DAY WHERE author_id = ?", asker);
             long q = ask(asker, "Hỏi senpai " + i + " " + t, "");
             long a = answerQuestion(senpai, q, "Trả lời " + i);
             chooseBest(asker, q, a).andExpect(status().isOk());

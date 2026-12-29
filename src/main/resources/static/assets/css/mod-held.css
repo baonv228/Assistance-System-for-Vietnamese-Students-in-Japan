@@ -1,0 +1,32 @@
+/* "Chờ duyệt" (pages/moderator/held.html). Load after mod-places.css, whose list, card and action styles it uses. */
+
+.held-word { white-space: normal; overflow-wrap: anywhere; }
+.held-title { overflow-wrap: anywhere; }
+.held-excerpt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
+.held-ai .ic { font-size: 16px; vertical-align: -3px; margin-right: 4px; }
+.held-empty { justify-items: start; }
+.held-empty p:focus, .held-card h3:focus { outline: none; }
+
+/* the suspicious word, readable without colour too */
+.held-excerpt mark, .held-card mark { padding: 0 2px; border-radius: 3px; background: var(--lantern-soft); color: inherit;
+    font-weight: 700; text-decoration: underline; text-decoration-color: var(--lantern); text-underline-offset: 3px; }
+
+.mod-card-head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-start; justify-content: space-between; }
+.mod-card-head > div { flex: 1 1 240px; min-width: 0; }
+.held-card h3 { overflow-wrap: anywhere; }
+.held-card h3 + .note { overflow-wrap: anywhere; }
+.held-why { flex: 1 1 200px; min-width: 0; }
+.held-card > .row { align-items: flex-start; }
+.held-text { margin: 0; font-size: 15.5px; line-height: 1.65; }
+.held-context { padding-left: 12px; border-left: 3px solid var(--line); }
+.held-context .mod-text { margin: 2px 0 0; color: var(--muted); }
+.held-media a { display: block; border-radius: 8px; }
+.held-media a:focus-visible { outline: none; box-shadow: var(--focus); }
+.held-opinion { display: grid; gap: 4px; overflow-wrap: anywhere; }
+.held-opinion .note { margin: 0; }
+.held-card .mod-actions { align-items: start; }
+.held-fields { display: grid; gap: 10px; }
+.held-fields .select { width: 100%; min-width: 0; }
+.held-fields label { overflow-wrap: anywhere; }
+#tabs [data-count]:empty { display: none; }
+#detail[aria-busy="true"] { opacity: .6; }

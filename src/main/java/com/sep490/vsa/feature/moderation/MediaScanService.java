@@ -7,7 +7,13 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sep490.vsa.feature.media.MediaService;
 import com.sep490.vsa.feature.media.MediaService.MediaRow;
+import com.sep490.vsa.feature.moderation.ContentFilter.Everyday;
+import com.sep490.vsa.feature.moderation.ContentFilter.Finding;
+import com.sep490.vsa.feature.moderation.ContentFilter.Keyword;
+import com.sep490.vsa.feature.moderation.ContentFilter.Level;
 import com.sep490.vsa.feature.moderation.ContentFilter.LinkProblem;
+import com.sep490.vsa.feature.moderation.ContentFilter.Why;
+import com.sep490.vsa.feature.moderation.ContentFilter.Words;
 import com.sep490.vsa.feature.moderation.MediaReader.Flag;
 import com.sep490.vsa.feature.moderation.MediaReader.Outcome;
 import com.sep490.vsa.feature.moderation.MediaReader.Reading;
@@ -24,6 +30,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -78,6 +85,7 @@ public class MediaScanService {
     /** The texts and reason of a FLAG row are kept this long for an appeal (as removed content), then removed. */
     static final int TEXT_KEEP_DAYS = 30;
     private static final String STORAGE_ERROR = "{\"error\":\"file could not be read\"}";
+    private static final List<Keyword> EVERYDAY = ContentFilter.prepare(ContentFilter.EVERYDAY_PHRASES);
 
     // Why the reader's reading rejected a file: shown to the author after "vì" in the rejection notification
     static final String KEYWORD_REASON = "ảnh hoặc video có từ khóa không được phép “%s”";
@@ -229,14 +237,22 @@ public class MediaScanService {
 
     // ---------------------------------------------------------------- the reading
 
-    /** PASS, FLAG with the reason shown to the author (null: the generic text), or ERROR. */
-    private record Judgement(String result, String reason) {
+    /**
+     * PASS, FLAG with the reason shown to the author (null: the generic text), or ERROR.
+     *
+     * @param suspects the words of the keyword list read in a file that passes ({@link #everyKeyword}): whoever
+     *                 publishes the post or review holds it for a Moderator (feature/moderation/hold)
+     */
+    private record Judgement(String result, String reason, List<Finding> suspects) {
 
-        static final Judgement PASS = new Judgement("PASS", null);
-        static final Judgement ERROR = new Judgement("ERROR", null);
+        static final Judgement ERROR = new Judgement("ERROR", null, List.of());
+
+        static Judgement pass(List<Finding> suspects) {
+            return new Judgement("PASS", null, suspects);
+        }
 
         static Judgement flag(String reason) {
-            return new Judgement("FLAG", reason);
+            return new Judgement("FLAG", reason, List.of());
         }
     }
 
@@ -244,16 +260,16 @@ public class MediaScanService {
      * In this order, the first hit wins: a violation the reader saw (the reason of the first one that has its own); a
      * banned keyword in a line of the message text or in the speech; the link and contact rule (BR-22) in the message
      * text, then in the speech; a QR code (anywhere in the file) from an account without an identity tag. The scene
-     * text is never checked.
+     * text is never checked. A suspicious word refuses nothing: the file passes and its row remembers every such word.
      */
     private Judgement judge(Reading reading, long ownerId) {
         if (!reading.flags().isEmpty()) {
             return Judgement.flag(reading.flags().stream().map(FLAG_REASONS::get).filter(Objects::nonNull)
                     .findFirst().orElse(null));
         }
-        Optional<String> keyword = bannedKeyword(reading);
-        if (keyword.isPresent()) {
-            return Judgement.flag(KEYWORD_REASON.formatted(keyword.get()));
+        Finding keyword = keyword(reading).orElse(null);
+        if (keyword != null && keyword.level() == Level.BLOCK) {
+            return Judgement.flag(KEYWORD_REASON.formatted(keyword.keyword()));
         }
         // Each text on its own: glued, "… zalo" ending one and "minhanh99" starting the other would read as a chat id
         for (String text : List.of(reading.messageText(), reading.speech())) {
@@ -265,19 +281,52 @@ public class MediaScanService {
         if (reading.qrCode() && !filter.hasIdentityTag(ownerId)) {
             return Judgement.flag(QR_REASON);
         }
-        return Judgement.PASS;
+        return Judgement.pass(everyKeyword(reading, keyword));
+    }
+
+    /** The first BLOCK word, else the first suspicious one, in what was read. */
+    private Optional<Finding> keyword(Reading reading) {
+        return filter.inspect(checkedTexts(reading));
     }
 
     /**
-     * The first banned keyword in a line of the message text, each line on its own (glued together, "Về nhà" and
-     * "Cái này…" on the next line would read "nhà cái"), then in the speech as a whole.
+     * A line of the message text each on its own (glued together, "Về nhà" and "Cái này…" on the next line would read
+     * "nhà cái"), then the speech as a whole.
      */
-    private Optional<String> bannedKeyword(Reading reading) {
+    private static String[] checkedTexts(Reading reading) {
         return Stream.concat(reading.messageText().lines(), Stream.of(reading.speech()))
-                .filter(text -> !text.isBlank())
-                .map(filter::bannedKeyword)
-                .flatMap(Optional::stream)
-                .findFirst();
+                .filter(text -> !text.isBlank()).toArray(String[]::new);
+    }
+
+    /**
+     * Every word of the keyword list in a file that passes, {@code first} (the one {@link #keyword} found) before the
+     * others. The text itself is not kept, so all of them are: when the Admin deletes one or changes its level later,
+     * the file is judged by what else stands in it. A keyword whose words only meet across the end of a sentence is
+     * kept too, whatever its level: it does nothing today and would be looked at as a BLOCK keyword.
+     */
+    private List<Finding> everyKeyword(Reading reading, Finding first) {
+        String[] texts = checkedTexts(reading);
+        if (texts.length == 0) {
+            return List.of();
+        }
+        Map<Long, Finding> found = new LinkedHashMap<>();
+        if (first != null) {
+            found.put(first.keywordId(), first);
+        }
+        // Read as REVIEW keywords, which names a disguise as one; a level is asked for again when the file is judged
+        List<Keyword> keywords = jdbc.query("SELECT id, keyword FROM banned_keywords ORDER BY id",
+                        (rs, i) -> Keyword.of(rs.getLong(1), Level.REVIEW, rs.getString(2)))
+                .stream().flatMap(Optional::stream).toList();
+        for (String text : texts) {
+            Words words = Words.of(text);
+            Everyday everyday = Everyday.in(words, EVERYDAY);
+            for (Keyword keyword : keywords) {
+                keyword.foundIn(words, everyday).ifPresent(why -> found.merge(keyword.id(),
+                        new Finding(Level.REVIEW, keyword.id(), keyword.text(), why),
+                        (before, now) -> before.why() == Why.ACROSS_SENTENCES ? now : before));
+            }
+        }
+        return List.copyOf(found.values());
     }
 
     /** The reason naming the first link (the first shortened one) or contact detail the rule refused in the text. */
@@ -302,8 +351,8 @@ public class MediaScanService {
     /**
      * The row's detail: the reader's own detail object (anything else is kept under "reader"), plus for a reading the
      * QR code, the flags and either the texts of a FLAG (each cut to {@value #STORED_TEXT_MAX} characters, kept for an
-     * appeal until {@link #forgetOldTexts}) or only their lengths for a PASS (nothing it read is kept); "unreadable"
-     * when the reader could not read this file; the reason of a FLAG.
+     * appeal until {@link #forgetOldTexts}) or only their lengths for a PASS (nothing it read is kept but the words of
+     * the keyword list it held); "unreadable" when the reader could not read this file; the reason of a FLAG.
      */
     private String detail(Reading reading, Judgement judgement) {
         ObjectNode detail = readerDetail(reading.detail());
@@ -326,6 +375,12 @@ public class MediaScanService {
         }
         if (judgement.reason() != null) {
             detail.put("reason", judgement.reason());
+        }
+        if (!judgement.suspects().isEmpty()) {
+            // Read by HoldRepository.suspects
+            ArrayNode suspects = detail.putArray("suspects");
+            judgement.suspects().forEach(word -> suspects.addObject().put("id", word.keywordId())
+                    .put("keyword", word.keyword()).put("why", word.why().name()));
         }
         return detail.toString();
     }

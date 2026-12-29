@@ -8,6 +8,7 @@ import com.sep490.vsa.feature.blog.BlogWriteDtos.Created;
 import com.sep490.vsa.feature.blog.BlogWriteDtos.EditData;
 import com.sep490.vsa.feature.blog.BlogWriteDtos.ScamWarning;
 import com.sep490.vsa.feature.blog.BlogWriteDtos.UpdateRequest;
+import com.sep490.vsa.feature.moderation.hold.HoldGate;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -91,13 +92,24 @@ public class BlogWriteController {
 
     /** @param what "bài" or "câu hỏi" */
     public static String updatedMessage(Created saved, String what) {
+        if (saved.held() != null) {
+            return "Đã lưu thay đổi. " + held("bài".equals(what) ? "Bài" : "Câu hỏi", saved.held());
+        }
         if ("PROCESSING".equals(saved.status())) {
             return "Đã lưu thay đổi. Ảnh và video đang được quét, trong lúc này chỉ bạn thấy " + what + ".";
         }
         return "Đã lưu thay đổi.";
     }
 
+    /** @param what "Bài" or "Câu hỏi" */
+    public static String held(String what, String keyword) {
+        return HoldGate.waits(what, keyword) + " Bạn sẽ nhận thông báo khi có kết quả.";
+    }
+
     private static String message(Created created) {
+        if (created.held() != null) {
+            return "Đã gửi. " + held("Bài", created.held());
+        }
         if ("PROCESSING".equals(created.status())) {
             return "Đã gửi. Ảnh và video đang được quét, trong lúc này chỉ bạn thấy bài.";
         }

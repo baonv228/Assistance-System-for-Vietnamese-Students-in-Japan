@@ -20,14 +20,12 @@ public final class ReviewDtos {
     }
 
     /**
-     * @param status  PUBLISHED, or PROCESSING while photos/video are scanned (only the author sees it)
+     * @param status  PUBLISHED, or PROCESSING while photos/video are scanned or it waits for approval (only the author
+     *                sees it)
      * @param changed false when an edit changed nothing (nothing saved, no "đã sửa")
+     * @param held    the suspicious word it waits for approval because of, or null
      */
-    public record Saved(long id, long placeId, String status, boolean changed) {
-
-        public Saved(long id, long placeId, String status) {
-            this(id, placeId, status, true);
-        }
+    public record Saved(long id, long placeId, String status, boolean changed, String held) {
     }
 
     public record Limits(int contentMin, int contentMax, int imagesMax, int imageMaxMb, int videosMax,
@@ -46,8 +44,9 @@ public final class ReviewDtos {
     public record EditMedia(long id, String type, String url, String scanStatus) {
     }
 
+    /** @param held the suspicious word it waits for approval because of, or null */
     public record EditData(long id, long placeId, String placeName, int rating, String content, String status,
-                           List<EditMedia> media, Limits limits, Quota quota) {
+                           List<EditMedia> media, Limits limits, Quota quota, String held) {
     }
 
     // ---------------------------------------------------------------- new pin (UC-U19)
@@ -60,7 +59,8 @@ public final class ReviewDtos {
                              String address, Integer rating, String content, Boolean confirmDuplicate) {
     }
 
-    public record PinSaved(long placeId, long reviewId, String reviewStatus, boolean approved) {
+    /** @param held the suspicious word in the first review it waits for approval because of, or null */
+    public record PinSaved(long placeId, long reviewId, String reviewStatus, boolean approved, String held) {
     }
 
     /** An approved place within 200 m with a similar name. */

@@ -262,10 +262,10 @@ class UpdatePostTest extends PostWriteTestSupport {
                 List.of(), List.of()))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value(CONTACT_NEEDS_TAG));
-        update(author, id, edit("Tuyển gấp " + t, "Việc nhẹ, lương-cao cho du học sinh", List.of(topic("Kinh nghiệm")),
+        update(author, id, edit("Tuyển gấp " + t, "Gái gọi, giá-rẻ cho du học sinh", List.of(topic("Kinh nghiệm")),
                 List.of(), List.of()))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value(msg36("việc nhẹ lương cao")));
+                .andExpect(jsonPath("$.message").value(msg36("gái gọi giá rẻ")));
         assertThat(jdbc.queryForMap("SELECT title, content, is_edited FROM blogs WHERE id = ?", id))
                 .containsEntry("title", "Bài sạch " + t).containsEntry("is_edited", false);
     }

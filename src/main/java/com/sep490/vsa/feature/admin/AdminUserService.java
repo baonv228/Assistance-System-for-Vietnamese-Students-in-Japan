@@ -395,8 +395,9 @@ public class AdminUserService {
                 targetUserId,
                 Map.of("status", targetUser.status()),
                 newValue,
-                "Chuyển trạng thái người dùng " + targetUser.displayName() + " (" + targetUser.email() + ") thành "
-                        + newStatus.name() + "." + (cleanReason != null ? " Lý do: " + cleanReason : "")
+                "Chuyển trạng thái người dùng " + targetUser.displayName() + " (" + targetUser.email() + ") thành “"
+                        + (newStatus == UserStatus.LOCKED ? "Đã khóa" : "Đang hoạt động") + "”."
+                        + (cleanReason != null ? " Lý do: " + cleanReason : "")
         );
         return true;
     }

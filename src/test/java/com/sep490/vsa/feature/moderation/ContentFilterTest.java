@@ -411,6 +411,33 @@ class ContentFilterTest {
     }
 
     @Test
+    void findsBettingEndingsNumericAddressesAndHiddenSchemes() {
+        for (String text : List.of("vào abc.bet nhé", "ABC.BET", "abc.win", "xem abc.tk nhé", "abc.be", "youtu.be/abc",
+                "abc chấm win", "abc[.]bet", "abc.cyou", "abc.loan", "abc.website", "abc.ai/x", "abc.ga/x", "abc.casino/x",
+                "192.168.1.5/login", "192.168.1.5", "103.140.249.78:8080", "103.140.249.78", "10.0.0.1/admin",
+                "hxxps://abc-xyz", "hxxp://abc/x", "youtu . be/abc")) {
+            assertThat(ContentFilter.links(text)).as(text).isNotEmpty();
+        }
+        assertThat(ContentFilter.links("Xem http://192.168.1.5/x nhé")).containsExactly("http://192.168.1.5/x");
+    }
+
+    @Test
+    void namesNumbersAndSentencesMissingASpaceAreNotLinks() {
+        for (String text : List.of("Minh o Tokyo.co ai giup voi", "Mình ở Nippori.co ai ở gần không",
+                "Mình ở Shinjuku.to lắm", "hay lam.co ai di khong", "Mình học ASP.NET ở trường", "ASP.NET Core và VB.NET",
+                "Giá 1.250.100.200 đồng", "chương 1.2.3.4", "mục 1.2.3.4/5", "phiên bản 4.0.0.1", "ngày 28.12.2026",
+                "lương 20.tr/tháng", "2.ng/phòng", "mình ở Tokyo.ai biết chỉ với", "vui.la lắm", "chai 500.ml nước",
+                "điền dd.mm/yyyy", "999.300.1.5", "TP.HCM/Hà Nội")) {
+            assertThat(ContentFilter.links(text)).as(text).isEmpty();
+        }
+        // The same endings after a name that is no Vietnamese or Japanese word, or at the end: a domain
+        for (String text : List.of("vao nhanvisa.co nhe", "abc.co nhé", "xem mercari.to nha", "Tokyo.co", "tokyo.co/x nhé",
+                "asp.net/x")) {
+            assertThat(ContentFilter.links(text)).as(text).isNotEmpty();
+        }
+    }
+
+    @Test
     void recognisesShortenedLinks() {
         assertThat(ContentFilter.isShortened("https://bit.ly/abc")).isTrue();
         assertThat(ContentFilter.isShortened("tinyurl.com/x")).isTrue();
@@ -461,6 +488,21 @@ class ContentFilterTest {
                 "Đi tuyến Yamanote line", "line 3 ga Ueno", "Tòa thị chính Fukuoka 092-711-4111",
                 "Cục xuất nhập cảnh 0570-013904", "Gọi miễn phí 0800-123-4567", "tg: 10h30 sáng", "online 24/7")) {
             assertThat(ContentFilter.contacts(text)).as(text).isEmpty();
+        }
+    }
+
+    @Test
+    void aNumberRightAfterTheLabelOfACodeIsNotATelephone() {
+        for (String text : List.of("Mã hồ sơ 0351234567", "Mã hồ sơ của mình là: 0351234567", "ma ho so 0351234567",
+                "MST: 0312345678", "Mã số thuế 0312345678", "mã vận đơn #0901234567", "Số hồ sơ: 0781234567",
+                "受付番号 08012345678", "追跡番号：09012345678")) {
+            assertThat(ContentFilter.contacts(text)).as(text).isEmpty();
+        }
+        // A telephone is still one: another label, digits written in groups, a chat app, words in between
+        for (String text : List.of("Mã số 0901234567", "gọi 0351234567", "Mã hồ sơ 0901 234 567", "電話番号 09012345678",
+                "携帯番号 08012345678", "Mã hồ sơ zalo 0901234567", "Hỏi về mã hồ sơ thì gọi 0901234567",
+                "Mã hồ sơ 0351234567, gọi 0901234567")) {
+            assertThat(ContentFilter.contacts(text)).as(text).isNotEmpty();
         }
     }
 
@@ -570,10 +612,19 @@ class ContentFilterTest {
         verify(jdbc, times(1)).queryForObject(anyString(), eq(Long.class), eq(2L));
     }
 
+    /** What the query of the keyword list reads, ids from 1. */
+    private static List<ContentFilter.KeywordRow> rows(String... keywords) {
+        List<ContentFilter.KeywordRow> rows = new ArrayList<>();
+        for (String keyword : keywords) {
+            rows.add(new ContentFilter.KeywordRow(rows.size() + 1, keyword, ContentFilter.Level.BLOCK));
+        }
+        return rows;
+    }
+
     @Test
     void aBannedKeywordInWhatAQrCodeHoldsIsRefused() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
-        doReturn(List.of("fb88", "vay nóng")).when(jdbc).query(anyString(), any(RowMapper.class));
+        doReturn(rows("fb88", "vay nóng")).when(jdbc).query(anyString(), any(RowMapper.class));
         ContentFilter filter = new ContentFilter(jdbc, Clock.systemUTC());
 
         assertThatThrownBy(() -> filter.checkQrKeywords(List.of(List.of(), List.of("https://fb88.com/khuyen-mai"))))
@@ -589,7 +640,7 @@ class ContentFilterTest {
     @Test
     void theKeywordListIsReadOnceAMinuteAndRightAfterTheAdminChangesIt() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
-        doReturn(List.of("vay nóng")).when(jdbc).query(anyString(), any(RowMapper.class));
+        doReturn(rows("vay nóng")).when(jdbc).query(anyString(), any(RowMapper.class));
         MovableClock clock = new MovableClock();
         ContentFilter filter = new ContentFilter(jdbc, clock);
 
@@ -607,7 +658,7 @@ class ContentFilterTest {
         verify(jdbc, times(2)).query(anyString(), any(RowMapper.class));
 
         // The Admin adds a keyword: the very next check reads the list again
-        doReturn(List.of("vay nóng", "cá độ")).when(jdbc).query(anyString(), any(RowMapper.class));
+        doReturn(rows("vay nóng", "cá độ")).when(jdbc).query(anyString(), any(RowMapper.class));
         filter.keywordsChanged();
         assertThat(filter.bannedKeyword("ca do bong da")).contains("cá độ");
         verify(jdbc, times(3)).query(anyString(), any(RowMapper.class));

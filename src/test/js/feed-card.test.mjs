@@ -181,10 +181,10 @@ test("member: a toggle that shows the like; own post: no “Thích” at all; st
     assert.doesNotMatch(staff, /data-fbp="like"/);
 });
 
-test("a post still being scanned: flag, “only you”, no action bar and no “…” menu", () => {
+test("a post still being checked (files or a suspicious word): neutral flag, “only you”, no action bar and no “…” menu", () => {
     const html = feedCard(post({ status: "PROCESSING" }), "POST", { id: 3, role: "USER" });
     assert.match(html, /class="card fbp processing"/);
-    assert.match(html, /Đang quét ảnh\/video/);
+    assert.match(html, /Đang kiểm duyệt/);
     assert.match(html, /Chỉ mình bạn/);
     assert.doesNotMatch(html, /fbp-actions/);
     assert.doesNotMatch(html, /pmenu-btn|data-post-menu/);
@@ -257,7 +257,7 @@ test("“Dành cho bạn”: published, so a member can like it; topics open the
     const html = forYouCard(forYou({ liked: true }), member);
     assert.match(html, /class="fbp-act on" type="button" data-fbp="like" aria-pressed="true"/);
     assert.match(html, /data-fbp="share"/);
-    assert.doesNotMatch(html, /Đang quét|Đã ghim/);
+    assert.doesNotMatch(html, /Đang kiểm duyệt|Đã ghim/);
     assert.match(html, /<a class="badge topic" href="\/blog\?topics=2" title="Xem các bài thuộc chủ đề này">Thủ tục<\/a>/);
     assert.doesNotMatch(html, /data-topic=/);
 });

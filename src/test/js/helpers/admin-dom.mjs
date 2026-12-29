@@ -2,6 +2,7 @@
 export function installModalDocument(t, { lockReason = "" } = {}) {
     const previousDocument = globalThis.document;
     let active = null;
+    let focused = null;
 
     class Element extends EventTarget {
         constructor() {
@@ -12,6 +13,7 @@ export function installModalDocument(t, { lockReason = "" } = {}) {
 
         setAttribute(name, value) {
             this.attributes.set(name, value);
+            if (name === "disabled" && focused === this) focused = null;   // as browsers do
         }
         removeAttribute(name) {
             this.attributes.delete(name);
@@ -21,11 +23,27 @@ export function installModalDocument(t, { lockReason = "" } = {}) {
         }
 
         querySelector(selector) {
-            if (!this.children.has(selector)) this.children.set(selector, new Element());
+            if (!this.children.has(selector)) {
+                const child = new Element();
+                child.parent = this;
+                this.children.set(selector, child);
+            }
             return this.children.get(selector);
         }
 
+        contains(element) {
+            for (let at = element; at; at = at.parent) if (at === this) return true;
+            return false;
+        }
+        get isConnected() {
+            return active !== null && active.contains(this) || document.page.has(this);
+        }
+        focus() {
+            focused = this;
+        }
+
         remove() {
+            if (this.contains(focused)) focused = null;
             if (active === this) active = null;
         }
         click() {
@@ -35,6 +53,10 @@ export function installModalDocument(t, { lockReason = "" } = {}) {
 
     globalThis.document = {
         createElement: () => new Element(),
+        page: new Set(),                                    // what stands on the page under the dialog
+        get activeElement() {
+            return focused;
+        },
         body: {
             appendChild: (element) => {
                 active = element;

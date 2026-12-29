@@ -394,7 +394,9 @@ class AdminMutationRollbackFlowTest {
     }
 
     private long auditCount() {
-        return jdbc.queryForObject("SELECT COUNT(*) FROM activity_logs WHERE actor_id = ?", Long.class, adminId);
+        // the row of the Admin's own sign-in is no change that has to be undone
+        return jdbc.queryForObject("SELECT COUNT(*) FROM activity_logs WHERE actor_id = ? AND action <> 'SIGN_IN'",
+                Long.class, adminId);
     }
 
     private int openStreams() {

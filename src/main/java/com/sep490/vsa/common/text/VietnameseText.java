@@ -14,7 +14,20 @@ public final class VietnameseText {
     /** Combining marks except the Japanese voicing marks dakuten (U+3099) and handakuten (U+309A). */
     private static final Pattern MARKS_BUT_KANA_VOICING = Pattern.compile("[\\p{M}&&[^\\u3099\\u309A]]+");
 
+    /**
+     * Characters that leave nothing on the screen: spaces, control and format characters (zero-width space, word
+     * joiner), accents without a letter, and the letters drawn as nothing (Hangul fillers, the empty Braille cell).
+     * The same list is in {@code assets/js/lib/post-text.js}.
+     */
+    private static final Pattern SHOWN = Pattern.compile("[^\\s\\p{Z}\\p{Cc}\\p{Cf}\\p{Co}\\p{Cs}\\p{M}\\u115F\\u1160"
+            + "\\u2065\\u2800\\u3164\\uFFA0\\uFFF0-\\uFFF8\\x{E0000}-\\x{E0FFF}]");
+
     private VietnameseText() {
+    }
+
+    /** True when a reader sees something of the text: a letter, a digit, a sign or an emoji. */
+    public static boolean hasVisibleText(String text) {
+        return text != null && SHOWN.matcher(text).find();
     }
 
     /**

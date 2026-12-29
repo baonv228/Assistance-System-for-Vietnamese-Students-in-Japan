@@ -144,6 +144,12 @@ class WorkEvaluator {
      * token to send back; nothing is written. Otherwise the evaluation of {@code after}.
      */
     Evaluation requireConfirmation(State before, State after, List<DateRange> ranges, String confirmToken) {
+        return requireConfirmation(before, after, ranges, confirmToken, WorkException.ASK_TO_SAVE);
+    }
+
+    /** The same with the {@code question} that ends the message: a delete does not ask "Bạn vẫn muốn lưu?". */
+    Evaluation requireConfirmation(State before, State after, List<DateRange> ranges, String confirmToken,
+                                   String question) {
         Evaluation old = evaluate(before.context(), ranges);
         Evaluation now = evaluate(after.context(), ranges);
         if (WorkRuleEngine.needsConfirmation(old, now)) {
@@ -152,7 +158,7 @@ class WorkEvaluator {
                 List<WorkWarning> shown = atLeastWarning(now.warnings());
                 String first = shown.stream().filter(w -> w.severity() == Severity.LIMIT_EXCEEDED)
                         .map(WorkWarning::message).filter(Objects::nonNull).findFirst().orElse(OVER_LIMIT);
-                throw WorkException.confirmation(first + WorkException.ASK_TO_SAVE, shown, expected);
+                throw WorkException.confirmation(first + question, shown, expected);
             }
         }
         return now;

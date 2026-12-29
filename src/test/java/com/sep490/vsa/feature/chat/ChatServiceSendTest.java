@@ -621,7 +621,7 @@ class ChatServiceSendTest {
         @DisplayName("UTC-131 Tin có từ khóa cấm \"việc nhẹ lương cao\": 400 MSG36, không tạo gì")
         void utc131_bannedKeywordIsRefused() {
             givenNewConversation();
-            when(filter.bannedKeyword(KEYWORD_TEXT)).thenReturn(Optional.of(KEYWORD));
+            when(filter.refusedKeyword(KEYWORD_TEXT)).thenReturn(Optional.of(KEYWORD));
 
             assertApiError(() -> sendTo(KEYWORD_TEXT), HttpStatus.BAD_REQUEST, MSG36);
 
@@ -653,7 +653,7 @@ class ChatServiceSendTest {
         @DisplayName("UTC-133 Vừa có từ khóa cấm vừa có link: báo từ khóa trước, không xét link")
         void utc133_keywordsAreCheckedBeforeLinks() {
             String text = "Việc nhẹ lương cao, xem https://example.com";
-            when(filter.bannedKeyword(text)).thenReturn(Optional.of(KEYWORD));
+            when(filter.refusedKeyword(text)).thenReturn(Optional.of(KEYWORD));
             when(filter.linkProblem(text, ME_ID)).thenReturn(Optional.of(LinkProblem.LINK_NEEDS_TAG));
 
             assertApiError(() -> sendTo(text), HttpStatus.BAD_REQUEST, MSG36);
@@ -665,7 +665,7 @@ class ChatServiceSendTest {
         @DisplayName("UTC-134 Lan đã chặn Minh và tin có từ khóa cấm: báo UNAVAILABLE trước, không lọc nội dung")
         void utc134_relationshipIsCheckedBeforeContent() {
             when(repository.blocked(PEER_ID, ME_ID)).thenReturn(true);
-            when(filter.bannedKeyword(KEYWORD_TEXT)).thenReturn(Optional.of(KEYWORD));
+            when(filter.refusedKeyword(KEYWORD_TEXT)).thenReturn(Optional.of(KEYWORD));
 
             assertApiError(() -> sendTo(KEYWORD_TEXT), HttpStatus.FORBIDDEN, UNAVAILABLE);
 
@@ -789,7 +789,7 @@ class ChatServiceSendTest {
         @DisplayName("UTC-144 Vừa có từ khóa cấm vừa hết lượt cuộc mới: báo từ khóa trước, không đếm cuộc mới")
         void utc144_keywordsAreCheckedBeforeTheNewConversationLimit() {
             givenNewConversation();
-            when(filter.bannedKeyword(KEYWORD_TEXT)).thenReturn(Optional.of(KEYWORD));
+            when(filter.refusedKeyword(KEYWORD_TEXT)).thenReturn(Optional.of(KEYWORD));
             when(repository.countStartedBetween(eq(ME_ID), any(), any())).thenReturn(20);
 
             assertApiError(() -> sendTo(KEYWORD_TEXT), HttpStatus.BAD_REQUEST, MSG36);
@@ -1061,7 +1061,7 @@ class ChatServiceSendTest {
         @Test
         @DisplayName("UTC-166 Tin trả lời không còn và có từ khóa cấm: báo tin trả lời trước, không lọc nội dung")
         void utc166_quotedMessageIsCheckedBeforeTheText() {
-            when(filter.bannedKeyword(KEYWORD_TEXT)).thenReturn(Optional.of(KEYWORD));
+            when(filter.refusedKeyword(KEYWORD_TEXT)).thenReturn(Optional.of(KEYWORD));
 
             assertApiError(() -> service.send(ME, CONV_ID, new SendRequest(KEYWORD_TEXT, null, null, 854L)),
                     HttpStatus.BAD_REQUEST, REPLY_GONE);
@@ -1111,7 +1111,7 @@ class ChatServiceSendTest {
 
             assertThat(sent.message().content()).isEqualTo("Vẫn nhắn chữ được");
             assertThat(sent.status().encryption().notice().code()).isEqualTo("NO_KEY_PEER");
-            verify(filter).bannedKeyword("Vẫn nhắn chữ được");
+            verify(filter).refusedKeyword("Vẫn nhắn chữ được");
             verify(filter).linkProblem("Vẫn nhắn chữ được", ME_ID);
         }
 

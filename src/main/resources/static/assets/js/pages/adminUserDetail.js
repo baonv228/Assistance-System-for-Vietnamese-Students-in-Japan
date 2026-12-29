@@ -5,7 +5,7 @@ import { initAdminPage, formatDateTime } from "../components/admin-layout.js";
 import { adminClient } from "../api/admin-client.js";
 import { esc, ic } from "../lib/ui.js";
 import {
-    actionBadgeClass, actionLabel, formatDate, initialOf, paintTags, roleBadgeClass, statusBadgeClass, statusLabel,
+    actionBadgeClass, actionLabel, formatDate, initialOf, logRoleLabel, paintTags, roleBadgeClass, statusBadgeClass, statusLabel,
     tagChips
 } from "../lib/admin-ui.js";
 import { roleOptionsHtml, runRoleChange, runStatusFlow } from "../lib/admin-account-actions.js";
@@ -119,7 +119,7 @@ function logsHtml(items) {
     if (!items || items.length === 0) return `<p class="note">Chưa có hoạt động nào được ghi.</p>`;
     return `<ul class="admin-log-list">${items.map((log) => `
         <li><span><span class="badge ${actionBadgeClass(log.action)}">${esc(actionLabel(log.action))}</span>
-            <span class="note">${esc(formatDateTime(log.createdAt))} · ${esc(log.actorName)} · ${esc(log.actorRole || "Chưa lưu")}</span></span>
+            <span class="note">${esc(formatDateTime(log.createdAt))} · ${esc(log.actorName)} · ${esc(logRoleLabel(log.actorRole))}</span></span>
             <span>${esc(log.description || "-")}</span></li>`).join("")}</ul>`;
 }
 

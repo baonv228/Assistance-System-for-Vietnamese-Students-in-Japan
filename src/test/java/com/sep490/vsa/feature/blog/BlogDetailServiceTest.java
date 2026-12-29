@@ -11,6 +11,8 @@ import com.sep490.vsa.feature.blog.BlogDetailRepository.CommentRow;
 import com.sep490.vsa.feature.blog.BlogDtos.PlaceRef;
 import com.sep490.vsa.feature.blog.BlogDtos.Tag;
 import com.sep490.vsa.feature.blog.BlogDtos.TopicRef;
+import com.sep490.vsa.feature.moderation.ContentFilter;
+import com.sep490.vsa.feature.moderation.hold.HoldGates;
 import com.sep490.vsa.feature.report.ContentReportService;
 import com.sep490.vsa.feature.report.ContentReportService.Reason;
 import org.junit.jupiter.api.BeforeEach;
@@ -85,7 +87,7 @@ class BlogDetailServiceTest {
         repository = mock(BlogDetailRepository.class);
         feed = mock(BlogFeedRepository.class);
         reports = mock(ContentReportService.class);
-        service = new BlogDetailService(repository, feed, reports, BASE);
+        service = new BlogDetailService(repository, feed, reports, HoldGates.off(mock(ContentFilter.class)), BASE);
         when(reports.reasons()).thenReturn(REASONS);
     }
 
@@ -277,7 +279,7 @@ class BlogDetailServiceTest {
         @Test
         @DisplayName("UTC-071 Địa chỉ ảnh theo cấu hình app.media.public-base-url")
         void utc071_mediaUseTheConfiguredBase() {
-            service = new BlogDetailService(repository, feed, reports, "https://cdn.example/m/");
+            service = new BlogDetailService(repository, feed, reports, HoldGates.off(mock(ContentFilter.class)), "https://cdn.example/m/");
             givenBlog(post("PUBLISHED"));
 
             service.detail(POST_ID, null, "POST");
@@ -595,7 +597,7 @@ class BlogDetailServiceTest {
 
             verify(repository, never()).setBlogLike(anyLong(), anyLong(), anyBoolean(), any());
             verify(repository, never()).setSaved(anyLong(), anyLong(), anyBoolean(), any());
-            verify(repository, never()).insertComment(anyLong(), anyLong(), any(), anyString(), any());
+            verify(repository, never()).insertComment(anyLong(), anyLong(), any(), anyString(), anyString(), any());
             verify(repository, never()).recountComments(anyLong());
             verify(repository, never()).lockBlog(anyLong());
             verify(reports, never()).report(any(), anyLong(), any(), any());
