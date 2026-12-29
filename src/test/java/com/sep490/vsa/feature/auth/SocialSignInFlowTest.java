@@ -108,6 +108,26 @@ class SocialSignInFlowTest {
     }
 
     @Test
+    void aStaffSignInWithGoogleIsInTheActivityLogAndAMembersIsNot() throws Exception {
+        long moderator = user("mod", "ACTIVE", 0, null);
+        jdbc.update("UPDATE users SET role = 'MODERATOR' WHERE id = ?", moderator);
+        long member = user("member", "ACTIVE", 0, null);
+        assertThat(signInWithGoogle("g-mod-" + tag, email(moderator)).getRedirectedUrl()).isEqualTo("/moderator");
+        signInWithGoogle("g-member-" + tag, email(member));
+        assertThat(jdbc.queryForList("SELECT actor_role, description, new_value FROM activity_logs "
+                + "WHERE actor_id = ? AND action = 'SIGN_IN'", moderator)).singleElement().satisfies(row ->
+                assertThat(row).containsEntry("actor_role", "MODERATOR").containsEntry("description", "Đăng nhập bằng Google")
+                        .containsEntry("new_value", "{\"method\": \"GOOGLE\"}"));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM activity_logs WHERE actor_id = ?", Integer.class, member)).isZero();
+
+        // Refused: nothing is written
+        jdbc.update("UPDATE users SET status = 'LOCKED' WHERE id = ?", moderator);
+        signInWithGoogle("g-mod-" + tag, email(moderator));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM activity_logs WHERE actor_id = ?", Integer.class, moderator)).isEqualTo(1);
+        jdbc.update("DELETE FROM activity_logs WHERE actor_id = ?", moderator);
+    }
+
+    @Test
     void aSecondGoogleIdForAnAccountKeepsTheFirstLink() throws Exception {
         long id = user("twice", "ACTIVE", 0, null);
         jdbc.update("UPDATE users SET google_id = ? WHERE id = ?", "g-first-" + tag, id);

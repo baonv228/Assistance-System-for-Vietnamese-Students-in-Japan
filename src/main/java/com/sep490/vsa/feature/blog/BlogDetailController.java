@@ -11,6 +11,7 @@ import com.sep490.vsa.feature.blog.BlogDetailDtos.ReportRequest;
 import com.sep490.vsa.feature.blog.BlogDetailDtos.SaveState;
 import com.sep490.vsa.feature.blog.BlogDtos.Rating;
 import com.sep490.vsa.feature.blog.BlogDtos.RatingRequest;
+import com.sep490.vsa.feature.moderation.hold.HoldGate;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -103,8 +104,15 @@ public class BlogDetailController {
     @PostMapping("/api/blogs/{id:\\d+}/comments")
     public ApiResponse<BlogDetail> comment(@PathVariable long id, @RequestBody CommentRequest request,
                                            @AuthenticationPrincipal AppUserPrincipal me) {
-        actionService.comment(me, KIND, id, request);
-        return ApiResponse.ok("Đã đăng bình luận.", detailService.detail(id, me, KIND));
+        long commentId = actionService.comment(me, KIND, id, request);
+        BlogDetail post = detailService.detail(id, me, KIND);
+        return ApiResponse.ok(sent("Đã đăng bình luận.", "Bình luận", post, commentId), post);
+    }
+
+    /** {@code published}, or that the comment just sent waits for approval ({@code what}: "Bình luận", "Câu trả lời"). */
+    public static String sent(String published, String what, BlogDetail post, long commentId) {
+        String keyword = post == null ? null : BlogDetailService.heldComment(post, commentId);
+        return keyword == null ? published : "Đã gửi. " + HoldGate.waits(what, keyword);
     }
 
     // Shared with Hỏi-Đáp: the refreshed item is returned whatever its kind
@@ -144,7 +152,10 @@ public class BlogDetailController {
     public ApiResponse<BlogDetail> updateComment(@PathVariable long id, @RequestBody CommentUpdateRequest request,
                                                  @AuthenticationPrincipal AppUserPrincipal me) {
         long blogId = actionService.updateComment(me, id, request);
-        return ApiResponse.ok("Đã lưu bình luận.", detailService.detail(blogId, me, null));
+        BlogDetail post = detailService.detail(blogId, me, null);
+        String keyword = post == null ? null : BlogDetailService.heldComment(post, id);
+        return ApiResponse.ok(keyword == null ? "Đã lưu bình luận."
+                : "Đã lưu. " + HoldGate.waits("Bình luận", keyword), post);
     }
 
     /**

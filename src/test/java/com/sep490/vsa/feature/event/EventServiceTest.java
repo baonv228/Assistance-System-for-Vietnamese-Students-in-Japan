@@ -19,6 +19,8 @@ import com.sep490.vsa.feature.event.EventRules.CleanEvent;
 import com.sep490.vsa.feature.media.InvalidMediaException;
 import com.sep490.vsa.feature.media.MediaService;
 import com.sep490.vsa.feature.media.MediaService.Prepared;
+import com.sep490.vsa.feature.moderation.ContentFilter;
+import com.sep490.vsa.feature.moderation.hold.HoldGates;
 import com.sep490.vsa.feature.report.ContentReportService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.ClassOrderer;
@@ -114,7 +116,7 @@ class EventServiceTest {
     // ---------------------------------------------------------------- helpers
 
     private EventService serviceAt(Instant instant) {
-        return new EventService(repository, reports, media, activityLog, txManager,
+        return new EventService(repository, reports, media, activityLog, HoldGates.off(mock(ContentFilter.class)), txManager,
                 Clock.fixed(instant, ZoneOffset.UTC));
     }
 

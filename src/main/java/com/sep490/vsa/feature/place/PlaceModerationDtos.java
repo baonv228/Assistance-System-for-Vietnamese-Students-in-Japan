@@ -38,12 +38,18 @@ public final class PlaceModerationDtos {
                               int distance, boolean similar, int reviewCount) {
     }
 
-    /** The pin's first review as the author sent it ({@code status} PUBLISHED, PROCESSING or REJECTED). */
-    public record FirstReview(long id, int rating, String content, String status, List<ReviewMedia> media) {
+    /**
+     * The pin's first review as the author sent it ({@code status} PUBLISHED, PROCESSING or REJECTED).
+     *
+     * @param held the suspicious word it waits for approval because of ("Chờ duyệt"), or null
+     */
+    public record FirstReview(long id, int rating, String content, String status, List<ReviewMedia> media,
+                              String held) {
     }
 
     /**
-     * @param scanning the first review's files are still being scanned: "Duyệt" waits (UC-M06 AF3)
+     * @param scanning the first review's files are still being scanned (UC-M06 AF3) or the review is held because of a
+     *                 suspicious word: "Duyệt" waits
      */
     public record PinDetail(long id, String nameVi, String nameJa, String nameEn, String address, double lat,
                             double lng, CategoryRef category, long authorId, String authorName, Instant createdAt,

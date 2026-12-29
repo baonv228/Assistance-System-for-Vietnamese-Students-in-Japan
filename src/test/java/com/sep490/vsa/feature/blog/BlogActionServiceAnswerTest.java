@@ -11,6 +11,7 @@ import com.sep490.vsa.feature.blog.BlogDetailRepository.CommentText;
 import com.sep490.vsa.feature.blog.BlogDetailRepository.Member;
 import com.sep490.vsa.feature.media.MediaService;
 import com.sep490.vsa.feature.moderation.ContentFilter;
+import com.sep490.vsa.feature.moderation.hold.HoldGates;
 import com.sep490.vsa.feature.notification.NotificationService;
 import com.sep490.vsa.feature.report.ContentReportService;
 import com.sep490.vsa.feature.user.PointService;
@@ -102,7 +103,7 @@ class BlogActionServiceAnswerTest {
     private static final String TOO_DEEP = "Chuỗi trả lời đã quá dài. Hãy trả lời một bình luận ở phía trên.";
     private static final String COMMENT_NOT_FOUND = "Không tìm thấy bình luận này.";
     private static final String MSG36 =
-            "Chưa đăng được: nội dung chứa từ khóa không được phép “vay nóng”. Hãy sửa rồi gửi lại.";
+            "Chưa đăng được: nội dung chứa từ khóa không được phép “fb88”. Hãy sửa rồi gửi lại.";
     private static final String LINK_NEEDS_TAG = "Chỉ tài khoản đã có tag định danh mới được chèn link.";
     private static final String CONTACT_NEEDS_TAG =
             "Chỉ tài khoản đã có tag định danh mới được ghi số điện thoại hoặc tài khoản Zalo, LINE, Telegram.";
@@ -131,7 +132,7 @@ class BlogActionServiceAnswerTest {
         media = mock(MediaService.class);
         settings = mock(SystemSettings.class);
         service = new BlogActionService(repository, filter, reports, points, notifications, media, settings,
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                HoldGates.off(filter), mock(CommentPublishService.class), Clock.fixed(NOW, ZoneOffset.UTC));
 
         account(ME_ID, "USER", "ACTIVE", NOW.minus(Duration.ofDays(30)));
         account(ASKER_ID, "USER", "ACTIVE", NOW.minus(Duration.ofDays(90)));
@@ -142,7 +143,7 @@ class BlogActionServiceAnswerTest {
         when(settings.getInt(SystemSettings.NEW_ACCOUNT_DAYS, 7)).thenReturn(7);
 
         question("PUBLISHED", "ACTIVE", null);
-        when(repository.insertComment(anyLong(), anyLong(), any(), anyString(), any())).thenReturn(NEW_ID);
+        when(repository.insertComment(anyLong(), anyLong(), any(), anyString(), anyString(), any())).thenReturn(NEW_ID);
         when(repository.updateComment(anyLong(), anyString(), any())).thenReturn(true);
 
         // Answer 500: a published answer of "Minh" to question 200
@@ -219,7 +220,12 @@ class BlogActionServiceAnswerTest {
     }
 
     private void filterRefuses(String text, String message) {
-        doThrow(ApiException.badRequest(message)).when(filter).check(text, ME_ID);
+        ApiException refusal = ApiException.badRequest(message);
+        if (MSG36.equals(message)) {
+            doThrow(refusal).when(filter).screen(text);
+        } else {
+            doThrow(refusal).when(filter).checkLinks(text, ME_ID);
+        }
     }
 
     private void earlierElsewhere(CommentText... earlier) {
@@ -239,7 +245,7 @@ class BlogActionServiceAnswerTest {
     }
 
     private void verifyNothingSaved() {
-        verify(repository, never()).insertComment(anyLong(), anyLong(), any(), any(), any());
+        verify(repository, never()).insertComment(anyLong(), anyLong(), any(), any(), any(), any());
         verify(repository, never()).recountComments(anyLong());
         verifyNoInteractions(notifications, points, reports, media);
     }
@@ -272,7 +278,7 @@ class BlogActionServiceAnswerTest {
 
             assertThat(id).isEqualTo(NEW_ID);
             verify(repository).lockBlog(QUESTION_ID);
-            verify(repository).insertComment(QUESTION_ID, ME_ID, null, TEXT, NOW);
+            verify(repository).insertComment(QUESTION_ID, ME_ID, null, TEXT, "PUBLISHED", NOW);
             verify(repository).recountComments(QUESTION_ID);
         }
 
@@ -294,7 +300,7 @@ class BlogActionServiceAnswerTest {
             long id = service.comment(ME, "QA", QUESTION_ID, reply("Quầy số 3 ở tầng mấy vậy bạn?", 501L));
 
             assertThat(id).isEqualTo(NEW_ID);
-            verify(repository).insertComment(QUESTION_ID, ME_ID, 501L, "Quầy số 3 ở tầng mấy vậy bạn?", NOW);
+            verify(repository).insertComment(QUESTION_ID, ME_ID, 501L, "Quầy số 3 ở tầng mấy vậy bạn?", "PUBLISHED", NOW);
             verify(notifications).send(ASKER_ID, NotificationService.NEW_COMMENT, commented("Minh"), "QUESTION",
                     QUESTION_ID);
             verify(notifications).send(OTHER_ID, NotificationService.NEW_COMMENT, replied("Minh"), "QUESTION",
@@ -360,7 +366,7 @@ class BlogActionServiceAnswerTest {
             service.comment(ME, "QA", QUESTION_ID, answer("  " + "a".repeat(2000) + "  "));
 
             ArgumentCaptor<String> content = ArgumentCaptor.forClass(String.class);
-            verify(repository).insertComment(eq(QUESTION_ID), eq(ME_ID), any(), content.capture(), eq(NOW));
+            verify(repository).insertComment(eq(QUESTION_ID), eq(ME_ID), any(), content.capture(), eq("PUBLISHED"), eq(NOW));
             assertThat(content.getValue()).isEqualTo("a".repeat(2000));
         }
 
@@ -495,7 +501,7 @@ class BlogActionServiceAnswerTest {
             long parentId = chain(19);
 
             assertThat(service.comment(ME, "QA", QUESTION_ID, reply("Trả lời ở tầng 20", parentId))).isEqualTo(NEW_ID);
-            verify(repository).insertComment(QUESTION_ID, ME_ID, parentId, "Trả lời ở tầng 20", NOW);
+            verify(repository).insertComment(QUESTION_ID, ME_ID, parentId, "Trả lời ở tầng 20", "PUBLISHED", NOW);
         }
 
         @Test
@@ -511,11 +517,11 @@ class BlogActionServiceAnswerTest {
         // ------------------------------------------------------------ community rules
 
         @Test
-        @DisplayName("UTC-291 Từ khóa cấm \"vay nóng\": MSG36 nêu đúng từ khóa, không lưu gì")
+        @DisplayName("UTC-291 Từ khóa cấm \"fb88\": MSG36 nêu đúng từ khóa, không lưu gì")
         void utc291_bannedKeywordIsRefused() {
-            filterRefuses("Ai cần vay nóng thì nhắn mình nhé", MSG36);
+            filterRefuses("Ai cần fb88 thì nhắn mình nhé", MSG36);
 
-            assertApiError(() -> service.comment(ME, "QA", QUESTION_ID, answer("Ai cần vay nóng thì nhắn mình nhé")),
+            assertApiError(() -> service.comment(ME, "QA", QUESTION_ID, answer("Ai cần fb88 thì nhắn mình nhé")),
                     HttpStatus.BAD_REQUEST, MSG36);
             verify(repository, never()).lockUserDay(anyLong(), any());
             verifyNothingSaved();
@@ -557,7 +563,8 @@ class BlogActionServiceAnswerTest {
             String text = "Xem hướng dẫn ở https://www.moj.go.jp/isa/";
 
             assertThat(service.comment(ME, "QA", QUESTION_ID, answer(text))).isEqualTo(NEW_ID);
-            verify(filter).check(text, ME_ID);
+            verify(filter).screen(text);
+            verify(filter).checkLinks(text, ME_ID);
         }
 
         // ------------------------------------------------------------ limits
@@ -644,9 +651,10 @@ class BlogActionServiceAnswerTest {
             long blogId = service.updateComment(ME, ANSWER_ID, new CommentUpdateRequest("  " + NEW_TEXT + "  "));
 
             assertThat(blogId).isEqualTo(QUESTION_ID);
-            verify(filter).check(NEW_TEXT, ME_ID);
+            verify(filter).screen(NEW_TEXT);
+            verify(filter).checkLinks(NEW_TEXT, ME_ID);
             verify(repository).updateComment(ANSWER_ID, NEW_TEXT, NOW);
-            verify(repository).findBlog(QUESTION_ID);
+            verify(repository).lockBlog(QUESTION_ID);
         }
 
         @Test
@@ -770,9 +778,9 @@ class BlogActionServiceAnswerTest {
         @Test
         @DisplayName("UTC-315 Nội dung sửa chứa từ khóa cấm: MSG36, nội dung cũ giữ nguyên")
         void utc315_bannedKeywordIsRefused() {
-            filterRefuses("Cần vay nóng thì nhắn mình", MSG36);
+            filterRefuses("Cần fb88 thì nhắn mình", MSG36);
 
-            assertApiError(() -> service.updateComment(ME, ANSWER_ID, new CommentUpdateRequest("Cần vay nóng thì nhắn mình")),
+            assertApiError(() -> service.updateComment(ME, ANSWER_ID, new CommentUpdateRequest("Cần fb88 thì nhắn mình")),
                     HttpStatus.BAD_REQUEST, MSG36);
             verifyNotEdited();
         }

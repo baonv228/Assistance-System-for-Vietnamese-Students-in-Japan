@@ -7,6 +7,8 @@ import com.sep490.vsa.feature.moderation.ContentFilter;
 import com.sep490.vsa.feature.moderation.ImageModerator;
 import com.sep490.vsa.feature.moderation.ImageModerator.Verdict;
 import com.sep490.vsa.feature.moderation.MediaScanService;
+import com.sep490.vsa.feature.moderation.hold.HoldAiStep;
+import com.sep490.vsa.feature.moderation.hold.HoldGate;
 import com.sep490.vsa.feature.notification.NotificationService;
 import com.sep490.vsa.feature.user.PointService;
 import com.sep490.vsa.feature.tag.TagTestSupport;
@@ -93,6 +95,12 @@ class BlogWriteFlowTest {
     private MediaStorage storage;
     @Autowired
     private ContentFilter contentFilter;
+    @Autowired
+    private HoldGate holdGate;
+    @Autowired
+    private HoldAiStep holdAiStep;
+    @Autowired
+    private HeldPosts heldPosts;
     @Autowired
     private PointService pointService;
     @Autowired
@@ -238,7 +246,7 @@ class BlogWriteFlowTest {
     // ---------------------------------------------------------------- step 3: new-account limit (MSG44)
 
     @Test
-    void newAccountPostsAtMostThreeTimesADayOlderAccountsAreNotLimited() throws Exception {
+    void newAccountPostsAtMostThreeTimesADayOlderAccountsFiveTimes() throws Exception {
         for (int i = 1; i <= 3; i++) {
             send(newbie, post("POST", "Bài " + i, "nội dung", List.of(experience), List.of())).andExpect(status().isOk());
         }
@@ -247,9 +255,123 @@ class BlogWriteFlowTest {
                 .andExpect(jsonPath("$.message").value(containsString("giới hạn đăng bài trong ngày của tài khoản mới")));
         assertThat(postsBy(newbie)).isEqualTo(3);
 
-        for (int i = 1; i <= 4; i++) {
-            send(veteran, post("POST", "Bài " + i, "nội dung", List.of(experience), List.of())).andExpect(status().isOk());
+        // Every post earns points, so an older account has a limit too: posts and questions together
+        mvc.perform(get("/api/blogs/compose").session(session(veteran, "USER")))
+                .andExpect(jsonPath("$.data.dailyPosts.used").value(0))
+                .andExpect(jsonPath("$.data.dailyPosts.limit").value(5));
+        long last = 0;
+        for (int i = 1; i <= 5; i++) {
+            last = created(send(veteran, post(i % 2 == 0 ? "QA" : "POST", "Bài " + i, "nội dung", List.of(experience),
+                    List.of())));
         }
+        send(veteran, post("POST", "Bài 6", "nội dung", List.of(experience), List.of()))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.message").value(containsString("đăng đủ 5 bài viết và câu hỏi")));
+        assertThat(postsBy(veteran)).isEqualTo(5);
+        assertThat(points(veteran)).isEqualTo(5 * PointService.BLOG_POST);
+        mvc.perform(get("/api/blogs/compose").session(session(veteran, "USER")))
+                .andExpect(jsonPath("$.data.dailyPosts.used").value(5));
+
+        // Posts of an earlier day do not count
+        jdbc.update("UPDATE blogs SET created_at = created_at - INTERVAL 1 DAY WHERE id = ?", last);
+        send(veteran, post("POST", "Bài 6", "nội dung", List.of(experience), List.of())).andExpect(status().isOk());
+    }
+
+    @Test
+    void theSamePostIsNotPublishedTwice() throws Exception {
+        String text = "Tuần đầu ở Tokyo mình cần làm thẻ cư trú, mở ngân hàng và mua SIM.";
+        long first = created(send(veteran, post("POST", "Tuần đầu ở Tokyo", text, List.of(experience), List.of())));
+        send(veteran, post("POST", "Tuần đầu ở Tokyo", text, List.of(experience), List.of()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value(containsString("ở bài viết “Tuần đầu ở Tokyo”")));
+        // Another title or the other section does not make it another post
+        send(veteran, post("QA", "Tuần đầu của mình", text + "!", List.of(experience), List.of()))
+                .andExpect(status().isConflict());
+        assertThat(postsBy(veteran)).isEqualTo(1);
+        assertThat(points(veteran)).isEqualTo(PointService.BLOG_POST);
+
+        // Someone else may write the same; its author may save the post again, and send a refused one again
+        send(tagged, post("POST", "Tuần đầu ở Tokyo", text, List.of(experience), List.of())).andExpect(status().isOk());
+        mvc.perform(multipart(org.springframework.http.HttpMethod.PUT, "/api/blogs/" + first)
+                        .file(json(post("POST", "Tuần đầu ở Tokyo", text, List.of(scam), List.of())))
+                        .session(session(veteran, "USER")).cookie(new Cookie("XSRF-TOKEN", CSRF))
+                        .header("X-XSRF-TOKEN", CSRF))
+                .andExpect(status().isOk());
+        jdbc.update("UPDATE blogs SET status = 'REJECTED' WHERE id = ?", first);
+        send(veteran, post("POST", "Tuần đầu ở Tokyo", text, List.of(experience), List.of())).andExpect(status().isOk());
+    }
+
+    @Test
+    void theSamePostSentTwiceAtOnceIsPublishedOnce() throws Exception {
+        String text = "Mình kể lại chuyến đi Nikko cuối tuần rồi, đường đi và chi phí ở dưới nhé.";
+        java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+        try (var pool = new AutoClosingPool(4)) {
+            List<java.util.concurrent.Future<Integer>> answers = new ArrayList<>();
+            for (int i = 0; i < 4; i++) {
+                answers.add(pool.executor().submit(() -> {
+                    start.await();
+                    return send(veteran, post("POST", "Đi Nikko", text, List.of(experience), List.of()))
+                            .andReturn().getResponse().getStatus();
+                }));
+            }
+            start.countDown();
+            List<Integer> statuses = new ArrayList<>();
+            for (var answer : answers) {
+                statuses.add(answer.get(30, java.util.concurrent.TimeUnit.SECONDS));
+            }
+            assertThat(statuses).containsExactlyInAnyOrder(200, 409, 409, 409);
+        }
+        assertThat(postsBy(veteran)).isEqualTo(1);
+        assertThat(points(veteran)).isEqualTo(PointService.BLOG_POST);
+    }
+
+    private record AutoClosingPool(java.util.concurrent.ExecutorService executor) implements AutoCloseable {
+        AutoClosingPool(int threads) {
+            this(java.util.concurrent.Executors.newFixedThreadPool(threads));
+        }
+
+        @Override
+        public void close() {
+            executor.shutdownNow();
+        }
+    }
+
+    // ---------------------------------------------------------------- the account the page was opened with
+
+    @Test
+    void aPageOpenedByAnotherAccountDoesNotPostUnderThisOne() throws Exception {
+        for (String kind : List.of("POST", "QA")) {
+            sendFromPageOf(tagged, veteran, post(kind, "Viết dở ở thẻ kia", "nội dung", List.of(experience), List.of()))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.success").value(false))
+                    .andExpect(jsonPath("$.message").value(containsString("vừa đăng nhập tài khoản “UC11 Test”")));
+        }
+        assertThat(postsBy(veteran) + postsBy(tagged)).isZero();
+        assertThat(points(veteran)).isZero();
+
+        // The same account, and a client that does not say (the mobile app)
+        sendFromPageOf(veteran, veteran, post("POST", "Đúng tài khoản", "nội dung", List.of(experience), List.of()))
+                .andExpect(status().isOk());
+        send(veteran, post("QA", "Không gửi tài khoản", "", List.of(experience), List.of())).andExpect(status().isOk());
+        assertThat(postsBy(veteran)).isEqualTo(2);
+    }
+
+    /** Sent by the page {@code openedBy} opened, while {@code signedIn} is the account of the session. */
+    private ResultActions sendFromPageOf(long openedBy, long signedIn, Body body) throws Exception {
+        return mvc.perform(multipart("QA".equals(body.kind()) ? "/api/questions" : "/api/blogs").file(json(body))
+                .session(session(signedIn, "USER")).cookie(new Cookie("XSRF-TOKEN", CSRF)).header("X-XSRF-TOKEN", CSRF)
+                .header("X-Page-Account", openedBy));
+    }
+
+    @Test
+    void invisibleCharactersAreNotAPost() throws Exception {
+        send(veteran, post("POST", "\u200B\u3164", "\u2060\u200B", List.of(experience), List.of()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(BlogWriteRules.MSG37))
+                .andExpect(jsonPath("$.data.title").value("Hãy nhập tiêu đề."))
+                .andExpect(jsonPath("$.data.content").value("Hãy nhập nội dung bài viết."));
+        assertThat(postsBy(veteran)).isZero();
+        assertThat(points(veteran)).isZero();
     }
 
     @Test
@@ -269,9 +391,9 @@ class BlogWriteFlowTest {
 
     @Test
     void bannedKeywordIsRefusedAndNothingIsSaved() throws Exception {
-        send(veteran, post("POST", "Tuyển gấp", "Việc nhẹ, lương-cao cho du học sinh", List.of(experience), List.of()))
+        send(veteran, post("POST", "Tuyển gấp", "Gái gọi, giá-rẻ cho du học sinh", List.of(experience), List.of()))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value(containsString("“việc nhẹ lương cao”")));
+                .andExpect(jsonPath("$.message").value(containsString("“gái gọi giá rẻ”")));
         assertThat(postsBy(veteran)).isZero();
         assertThat(usage(veteran)).containsEntry("posts", 0);
     }
@@ -302,7 +424,8 @@ class BlogWriteFlowTest {
                             .delete("/api/admin/keywords/" + keywordId).session(session(admin, "ADMIN"))
                             .cookie(new Cookie("XSRF-TOKEN", CSRF)).header("X-XSRF-TOKEN", CSRF))
                     .andExpect(status().isOk());
-            created(send(veteran, text));
+            created(send(veteran, post("POST", "Thử lại từ khóa", "Bài có " + keyword + " nhé", List.of(experience),
+                    List.of())));
             assertThat(postsBy(veteran)).isEqualTo(2);
         } finally {
             jdbc.update("DELETE FROM banned_keywords WHERE keyword = ?", keyword);
@@ -316,47 +439,49 @@ class BlogWriteFlowTest {
                 List.of()))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value(containsString("“fb88”")));
-        send(veteran, post("QA", "Ai biết chỗ tìm sugar daddy ở Tokyo không?", "", List.of(experience), List.of()))
+        send(veteran, post("QA", "Ai biết chỗ gái gọi giá rẻ ở Tokyo không?", "", List.of(experience), List.of()))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value(containsString("“sugar daddy”")));
-        send(veteran, post("POST", "Nhận bao nuôi", "パパ活募集中", List.of(experience), List.of()))
+                .andExpect(jsonPath("$.message").value(containsString("“gái gọi giá rẻ”")));
+        send(veteran, post("POST", "Dịch vụ kích dục", "Liên hệ mình", List.of(experience), List.of()))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value(containsString("“nhận bao nuôi”")));
+                .andExpect(jsonPath("$.message").value(containsString("“kích dục”")));
         assertThat(postsBy(veteran)).isZero();
     }
 
     @Test
-    void generalProstitutionAndGamblingWordsAreRefusedButEverydayPhrasesPass() throws Exception {
+    void generalProstitutionAndGamblingWordsWaitForApprovalButEverydayPhrasesPass() throws Exception {
         // The post that went through before V6: title and text "mại dâm"
         send(veteran, post("POST", "mại dâm", "mại dâm", List.of(experience), List.of()))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value(
-                        "Chưa đăng được: nội dung chứa từ khóa không được phép “mại dâm”. Hãy sửa rồi gửi lại."));
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("PROCESSING"))
+                .andExpect(jsonPath("$.data.held").value("mại dâm"));
         send(veteran, post("QA", "Pachinko có phải là cờ bạc không?", "", List.of(experience), List.of()))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value(containsString("“cờ bạc”")));
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("PROCESSING"));
         send(veteran, post("POST", "Kinh nghiệm", "Tối nay rủ nhau chơi co bac online", List.of(experience), List.of()))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value(containsString("“cờ bạc”")));
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.held").value("cờ bạc"));
         send(veteran, post("POST", "Làm thêm", "Du học sinh làm ở quán 風俗 được không", List.of(experience), List.of()))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value(containsString("“風俗”")));
-        assertThat(postsBy(veteran)).isZero();
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.held").value("風俗"));
+        assertThat(postsBy(veteran)).isEqualTo(4);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM blogs WHERE author_id = ? AND status = 'PUBLISHED'",
+                Integer.class, veteran)).isZero();
 
-        // Everyday phrases that look like those words are not refused
+        // Everyday phrases that look like those words are published at once
         long id = created(send(veteran, post("QA", "Co bac nao biet cho doi bang lai khong?",
                 "Bạn gái gọi điện bảo con gái bao nhiêu tuổi thì được đi du học. Mình đi khách sạn ở Osaka.",
                 List.of(experience), List.of())));
-        assertThat(postsBy(veteran)).isEqualTo(1);
+        assertThat(blogStatus(id)).isEqualTo("PUBLISHED");
 
-        // A comment or answer holding such a word is refused the same way, a new one and an edit alike
+        // An answer holding a solicitation is refused; one edited into a general word waits
         mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                         .post("/api/questions/" + id + "/answers").session(session(tagged, "USER"))
                         .cookie(new Cookie("XSRF-TOKEN", CSRF)).header("X-XSRF-TOKEN", CSRF)
                         .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
-                        .content("{\"content\":\"Ra sòng bạc mà hỏi\"}"))
+                        .content("{\"content\":\"Vào soi kèo mà hỏi\"}"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value(containsString("“sòng bạc”")));
+                .andExpect(jsonPath("$.message").value(containsString("“soi kèo”")));
         mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                         .post("/api/questions/" + id + "/answers").session(session(tagged, "USER"))
                         .cookie(new Cookie("XSRF-TOKEN", CSRF)).header("X-XSRF-TOKEN", CSRF)
@@ -369,10 +494,10 @@ class BlogWriteFlowTest {
                         .cookie(new Cookie("XSRF-TOKEN", CSRF)).header("X-XSRF-TOKEN", CSRF)
                         .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
                         .content("{\"content\":\"Ra trung tâm hoặc đi mua dâm\"}"))
-                .andExpect(status().isBadRequest())
+                .andExpect(status().isOk())
                 .andExpect(jsonPath("$.message").value(containsString("“mua dâm”")));
-        assertThat(jdbc.queryForObject("SELECT content FROM comments WHERE id = ?", String.class, answer))
-                .isEqualTo("Ra trung tâm sát hạch nhé");
+        assertThat(jdbc.queryForMap("SELECT content, status FROM comments WHERE id = ?", answer))
+                .containsEntry("content", "Ra trung tâm hoặc đi mua dâm").containsEntry("status", "PROCESSING");
     }
 
     @Test
@@ -420,16 +545,16 @@ class BlogWriteFlowTest {
     @Test
     void checksRunInTheAgreedOrder() throws Exception {
         // Link (step 2) is reported before the keyword (step 4)
-        send(veteran, post("POST", "vay nóng", "https://www.example.com", List.of(experience), List.of()))
+        send(veteran, post("POST", "soi kèo", "https://www.example.com", List.of(experience), List.of()))
                 .andExpect(jsonPath("$.message").value(containsString("tag định danh")));
         // Daily limit (step 3) is reported before the keyword (step 4)
         jdbc.update("""
                 INSERT INTO usage_counters (usage_date, owner_key, user_id, counter, amount)
                 VALUES (?, ?, ?, 'POSTS', 3)""", java.sql.Date.valueOf(today()), newbie, newbie);
-        send(newbie, post("POST", "vay nóng", "nội dung", List.of(experience), List.of()))
+        send(newbie, post("POST", "soi kèo", "nội dung", List.of(experience), List.of()))
                 .andExpect(status().isTooManyRequests());
         // Missing fields (step 1) come before everything else
-        send(newbie, post("POST", "vay nóng", "", List.of(experience), List.of()))
+        send(newbie, post("POST", "soi kèo", "", List.of(experience), List.of()))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.data.content").exists());
     }
@@ -510,8 +635,8 @@ class BlogWriteFlowTest {
     @Test
     void theRetryJobReachesANewerPostAlthoughOlderOnesStayStuck() throws Exception {
         // A job of its own, which starts at the oldest waiting post like the application's after a restart
-        BlogPublishService job = new BlogPublishService(writeRepository, scanner, mediaService, contentFilter,
-                pointService, notifications, transactionManager, Clock.systemUTC());
+        BlogPublishService job = new BlogPublishService(writeRepository, scanner, mediaService, holdGate, holdAiStep,
+                heldPosts, pointService, notifications, transactionManager, Clock.systemUTC());
         Instant sent = Instant.now().minus(Duration.ofMinutes(30));
         List<Long> posts = new ArrayList<>();
         try {
@@ -526,10 +651,10 @@ class BlogWriteFlowTest {
                     INSERT INTO moderation_scans (target_type, target_id, engine, result, detail, created_at)
                     SELECT 'MEDIA', id, 'OPENAI', 'ERROR', '{}', ? FROM media WHERE blog_id = ?""",
                     Timestamp.from(Instant.now().minus(Duration.ofMinutes(5))), newer);
-            // Waiting posts before it in the job's order (21 here, unless other runs left some): one page of 20 each
-            long before = jdbc.queryForObject("""
-                    SELECT COUNT(*) FROM blogs WHERE status = 'PROCESSING' AND id < ?
-                      AND created_at < UTC_TIMESTAMP() - INTERVAL 1 MINUTE""", Long.class, newer);
+            // Waiting posts before it in the job's order (21 here, unless other runs left some; the ones a Moderator has
+            // to decide on are not in this list): one page of 20 each
+            long before = writeRepository.processingBlogIds(Instant.now().minus(Duration.ofMinutes(1)), 0, 100_000, false)
+                    .stream().filter(id -> id < newer).count();
             int runsNeeded = (int) (before / 20) + 1;
 
             int runs = 0;

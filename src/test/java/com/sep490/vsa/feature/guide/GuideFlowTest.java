@@ -19,12 +19,14 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextImpl;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import javax.imageio.ImageIO;
 
@@ -349,6 +351,100 @@ class GuideFlowTest {
                         .cookie(new Cookie("XSRF-TOKEN", "token")).header("X-XSRF-TOKEN", "token"))
                 .andExpect(status().isNotFound());
         assertThat(jdbc.queryForObject("SELECT deleted_at IS NOT NULL FROM guide_items WHERE id=?", Boolean.class, id)).isTrue();
+    }
+
+    @Test
+    void theActivityLogSaysWhoWroteEditedAndDeletedAGuide() throws Exception {
+        var moderator = session("MODERATOR");
+        long me = principal(moderator).id();
+        String title = "Nhật ký " + UUID.randomUUID();
+        var sections = List.of(new GuideRequest.Section("Bước một", "Nội dung bí mật một", null, null),
+                new GuideRequest.Section("Bước hai", "Nội dung bí mật hai", null, "https://example.org/reference"));
+        var draft = new GuideRequest(title, "Tóm tắt", "PRE", sections, "LIVING", null, "DRAFT", null, false);
+        long id = json.readTree(save(null, draft, moderator).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsByteArray()).get("data").get("id").asLong();
+        assertThat(logs(me)).singleElement().satisfies(row -> {
+            assertThat(row).containsEntry("action", "GUIDE_CREATED").containsEntry("actor_role", "MODERATOR")
+                    .containsEntry("target_type", "GUIDE").containsEntry("target_id", id)
+                    .containsEntry("description", "Tạo bản nháp cẩm nang “" + title + "”");
+            assertThat(row.get("old_value")).isNull();
+            assertThat(json.readTree((String) row.get("new_value"))).isEqualTo(json.readTree(
+                    "{\"title\":\"" + title + "\",\"stage\":\"" + stageName("PRE") + "\",\"topic\":\"" + topicName("LIVING")
+                            + "\",\"status\":\"DRAFT\",\"sections\":2,\"tasks\":0}"));
+        });
+
+        // The same form saved again changes nothing: no second row
+        save(id, draft, moderator).andExpect(status().isOk());
+        assertThat(logs(me)).hasSize(1);
+        // Nor does a save that is refused
+        save(id, new GuideRequest(title, "Tóm tắt", "PRE", sections, "NO_SUCH", null, "PUBLISHED", null, false), moderator)
+                .andExpect(status().isBadRequest());
+        assertThat(logs(me)).hasSize(1);
+
+        // Published, with a new title and one section changed
+        var edited = new GuideRequest(title + " (mới)", "Tóm tắt", "PRE",
+                List.of(sections.get(0), new GuideRequest.Section("Bước hai", "Nội dung khác", null, "https://example.org/reference")),
+                "LIVING", null, "PUBLISHED", null, false);
+        save(id, edited, moderator).andExpect(status().isOk());
+        assertThat(logs(me)).hasSize(2).last().satisfies(row -> {
+            assertThat(row).containsEntry("action", "GUIDE_UPDATED").containsEntry("target_id", id)
+                    .containsEntry("description", "Sửa cẩm nang “" + title + " (mới)”: tiêu đề, nội dung, đăng công khai");
+            assertThat(json.readTree((String) row.get("old_value")).get("status").asText()).isEqualTo("DRAFT");
+            assertThat(json.readTree((String) row.get("old_value")).get("title").asText()).isEqualTo(title);
+            assertThat(json.readTree((String) row.get("new_value")).get("status").asText()).isEqualTo("PUBLISHED");
+        });
+
+        // The checklist, the topic, the stage, the source and a cover, then back to a draft
+        var checklist = new GuideRequest(title + " (mới)", "Tóm tắt khác", "ARR", edited.sections(), "PROCEDURES",
+                "https://example.org/source", "PUBLISHED", 0, false, true,
+                List.of(new GuideRequest.PreparationTask(null, "Hộ chiếu", "Còn hạn")));
+        save(id, checklist, moderator, photo()).andExpect(status().isOk());
+        assertThat(logs(me)).hasSize(3).last().satisfies(row -> assertThat(row).containsEntry("description", "Sửa cẩm nang “"
+                + title + " (mới)”: tóm tắt, giai đoạn, chủ đề, nguồn, ảnh bìa, danh sách chuẩn bị"));
+        long task = guideService.moderatorDetail(id).preparationTasks().get(0).id();
+        var hidden = new GuideRequest(checklist.title(), checklist.summary(), "ARR", checklist.sections(), "PROCEDURES",
+                checklist.sourceUrl(), "DRAFT", null, false, true,
+                List.of(new GuideRequest.PreparationTask(task, "Hộ chiếu", "Còn hạn")));
+        save(id, hidden, moderator).andExpect(status().isOk());
+        assertThat(logs(me)).hasSize(4).last().satisfies(row -> assertThat(row)
+                .containsEntry("description", "Sửa cẩm nang “" + title + " (mới)”: chuyển về bản nháp"));
+
+        // Deleted once; a second try finds nothing and leaves no row
+        for (int i = 0; i < 2; i++) {
+            mvc.perform(delete("/api/moderator/guides/" + id).session(moderator)
+                            .cookie(new Cookie("XSRF-TOKEN", "token")).header("X-XSRF-TOKEN", "token"))
+                    .andExpect(i == 0 ? status().isOk() : status().isNotFound());
+        }
+        assertThat(logs(me)).hasSize(5).last().satisfies(row -> {
+            assertThat(row).containsEntry("action", "GUIDE_DELETED").containsEntry("target_id", id)
+                    .containsEntry("description", "Xóa cẩm nang “" + title + " (mới)”");
+            assertThat(row.get("new_value")).isNull();
+        });
+        // Titles only: the text of a guide is not copied into the log
+        assertThat(logs(me).toString()).doesNotContain("bí mật", "Nội dung khác", "Còn hạn");
+    }
+
+    private List<Map<String, Object>> logs(long actor) {
+        return jdbc.queryForList("SELECT action, actor_role, target_type, target_id, description, old_value, new_value "
+                + "FROM activity_logs WHERE actor_id = ? ORDER BY id", actor);
+    }
+
+    private String stageName(String code) {
+        return jdbc.queryForObject("SELECT name FROM catalog_items WHERE scope = 'GUIDE_STAGE' AND code = ?", String.class, code);
+    }
+
+    private String topicName(String code) {
+        return jdbc.queryForObject("SELECT name FROM catalog_items WHERE scope = 'GUIDE_TOPIC' AND code = ?", String.class, code);
+    }
+
+    private ResultActions save(Long id, GuideRequest guide, MockHttpSession moderator, MockMultipartFile... photos) throws Exception {
+        var request = multipart("/api/moderator/guides" + (id == null ? "" : "/" + id))
+                .file(new MockMultipartFile("guide", "guide.json", "application/json", json.writeValueAsBytes(guide)));
+        for (var photo : photos) {
+            request.file(photo);
+        }
+        return mvc.perform(request.with(r -> { r.setMethod(id == null ? "POST" : "PUT"); return r; }).session(moderator)
+                .cookie(new Cookie("XSRF-TOKEN", "token")).header("X-XSRF-TOKEN", "token"));
     }
 
     @Test

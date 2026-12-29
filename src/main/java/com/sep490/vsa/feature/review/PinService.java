@@ -9,6 +9,8 @@ import com.sep490.vsa.feature.area.AreaService;
 import com.sep490.vsa.feature.media.MediaService;
 import com.sep490.vsa.feature.media.MediaService.Prepared;
 import com.sep490.vsa.feature.moderation.ContentFilter;
+import com.sep490.vsa.feature.moderation.hold.HoldGate;
+import com.sep490.vsa.feature.moderation.hold.HoldGate.Suspicion;
 import com.sep490.vsa.feature.review.ReviewDtos.Duplicate;
 import com.sep490.vsa.feature.review.ReviewDtos.PinCompose;
 import com.sep490.vsa.feature.review.ReviewDtos.PinRequest;
@@ -18,6 +20,7 @@ import com.sep490.vsa.feature.review.ReviewRepository.NearPlace;
 import com.sep490.vsa.feature.user.PointService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
@@ -33,6 +36,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.stream.Stream;
 
 /**
@@ -67,10 +71,12 @@ public class PinService {
     private final PointService points;
     private final AreaService areas;
     private final ActivityLogService activityLog;
+    private final HoldGate gate;
 
     public PinService(ReviewRepository repository, ReviewService reviews, MediaService media, ContentFilter filter,
                       SystemSettings settings, PlatformTransactionManager transactionManager, Clock clock,
-                      PointService points, AreaService areas, ActivityLogService activityLog) {
+                      PointService points, AreaService areas, ActivityLogService activityLog, HoldGate gate) {
+        this.gate = gate;
         this.areas = areas;
         this.activityLog = activityLog;
         this.points = points;
@@ -80,6 +86,10 @@ public class PinService {
         this.filter = filter;
         this.settings = settings;
         this.tx = new TransactionTemplate(transactionManager);
+        // READ COMMITTED: the keyword check may read the database before the member's DAY row is locked. With one snapshot
+        // for the whole transaction the day's automatic approvals were then counted as they stood before that lock, so two
+        // pins sent together both passed pin_auto_per_day
+        this.tx.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
         this.clock = clock;
     }
 
@@ -181,7 +191,9 @@ public class PinService {
         Stream.of(nameVi, nameJa, nameEn, address).filter(Objects::nonNull).forEach(filter::checkKeywords);
         filter.checkLinks(content, userId);
         filter.checkQrCodes(MediaService.qrCodesOfPhotos(files), userId);
-        filter.checkKeywords(content);
+        // The pin's names and address refuse every keyword (checked above); a suspicious word in the review holds the
+        // review only, the pin goes its own way
+        Optional<Suspicion> suspicion = gate.screen(HoldGate.REVIEW, null, userId, List.of(), content);
         filter.checkQrKeywords(MediaService.qrCodesOfPhotos(files));
 
         Instant now = clock.instant();
@@ -197,6 +209,10 @@ public class PinService {
             throw ApiException.conflict("Có thể trùng với địa điểm đã có.");
         }
 
+        boolean waiting = !files.isEmpty() || suspicion.isPresent();
+        if (!waiting) {
+            points.lockAccounts(userId);                 // paid at the end: before any row that refers to the author
+        }
         long placeId = repository.insertPin(userId, nameVi, nameJa, nameEn, r.categoryId(), address, r.lat(), r.lng(),
                 areaId, now);
         Map<String, Object> created = new LinkedHashMap<>();
@@ -205,9 +221,8 @@ public class PinService {
         created.put("categoryId", r.categoryId());
         activityLog.recordPlaceEvent(userId, "PIN_CREATED", placeId, null, created,
                 Map.of("source", "USER", "via", "PIN"), "Cắm ghim “" + nameVi + "”", now);
-        boolean withMedia = !files.isEmpty();
-        long reviewId = repository.insert(userId, placeId, r.rating(), content, withMedia ? "PROCESSING" : "PUBLISHED",
-                now);
+        String status = waiting ? "PROCESSING" : "PUBLISHED";
+        long reviewId = repository.insert(userId, placeId, r.rating(), content, status, now);
         int order = 0;
         for (Prepared file : files) {
             repository.linkMedia(reviewId, media.save(userId, "review", file), order++);
@@ -223,8 +238,9 @@ public class PinService {
                     "Ghim “" + nameVi + "” được duyệt tự động", now);
             points.add(userId, PointService.PIN_APPROVED, "PIN_APPROVED", "PLACE", placeId);
         }
-        reviews.afterSave(userId, reviewId, withMedia);
-        return new PinSaved(placeId, reviewId, withMedia ? "PROCESSING" : "PUBLISHED", approved);
+        suspicion.ifPresent(s -> gate.hold(HoldGate.REVIEW, reviewId, s, false));
+        reviews.afterSave(userId, reviewId, waiting);
+        return new PinSaved(placeId, reviewId, status, approved, suspicion.map(Suspicion::keyword).orElse(null));
     }
 
     private static String clean(String value, int max, String field, String tooLong, Map<String, String> errors) {

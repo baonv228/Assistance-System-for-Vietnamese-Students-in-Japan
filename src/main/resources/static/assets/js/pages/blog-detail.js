@@ -3,6 +3,7 @@
 import { apiClient } from "../api/client.js";
 import { mountSiteHeader } from "../components/site-header.js";
 import { commentOrderButton, openCommentOrderMenu, RELEVANT, sortComments } from "../lib/comment-order.js";
+import { commentHold, hasHeldComment, heldLabel, heldNote, heldToast, heldWordIn, noticeTime } from "../lib/held-view.js";
 import { loadLeaflet, OSM_CREDIT, OSM_TILES } from "../lib/map.js";
 import { closePostMenu, openMenu, openPostMenu, postMenuButton, postMenuItems } from "../lib/post-menu.js";
 import { commentStarsButton, commentStarsMenuHtml, commentStarsSummary, countCommentStars, countMatches,
@@ -47,7 +48,7 @@ const MSG = {
 const STATUS_NOTE = {
     PROCESSING: ["hourglass_top", "warn", "Ảnh hoặc video của bài đang được quét. Trong lúc này chỉ bạn thấy bài."],
     HIDDEN: ["visibility_off", "crit", "Bài đang tạm ẩn vì có nhiều báo cáo, chờ Moderator xem xét."],
-    REJECTED: ["block", "crit", "Bài chưa được đăng vì vi phạm Quy tắc cộng đồng. Bạn có thể sửa rồi gửi lại."]
+    REJECTED: ["block", "crit", "Bài chưa được đăng vì chưa hợp với Quy tắc cộng đồng. Lý do có trong thông báo gửi cho bạn; bạn có thể sửa rồi gửi lại."]
 };
 const COMMENT_MAX = 2000;
 const MAX_INDENT = 3;
@@ -67,6 +68,7 @@ let ratingOpen = null;      // comment id whose row of stars ("Đánh giá") is 
 let reportTarget = null;    // { kind: "blog" | "comment", id }
 let commentOrder = RELEVANT; // "Phù hợp nhất" (the server's order) or "Mới nhất" (lib/comment-order.js), while the page is open
 let commentStars = null;    // "Số sao": null = every comment, else 1–5 (lib/star-filter.js), while the page is open
+const heldWords = new Map(); // comment id → the suspicious word its last save was held for (named by the answer only)
 
 // ---------------------------------------------------------------- drafts
 // What the user is typing in the comment box and in each reply box, so that redrawing the page (a like, the map, a
@@ -144,6 +146,27 @@ async function load() {
 }
 
 /**
+ * Reads the post again behind what the member is doing: nothing changes when it cannot be read, and a box being typed
+ * in keeps its text (drafts, `editing`), the focus and the place of the cursor.
+ */
+async function reloadQuietly() {
+    let data;
+    try {
+        data = await API.get(blogId);
+    } catch {
+        return;
+    }
+    const box = document.activeElement?.closest?.(".comment-form textarea");
+    const typing = box && { edit: box.form.dataset.edit, id: box.id, start: box.selectionStart, end: box.selectionEnd };
+    render(data);
+    const again = typing && content.querySelector(typing.edit ? `[data-edit="${typing.edit}"] textarea` : `#${typing.id}`);
+    if (again) {
+        again.focus({ preventScroll: true });
+        again.setSelectionRange(typing.start, typing.end);
+    }
+}
+
+/**
  * Questions used to open on the Blog detail page, so old bookmarks and shared links point there. When the id belongs to
  * the other kind, move to that page (keeping the query string) instead of showing "not found".
  */
@@ -171,12 +194,14 @@ function render(data) {
     document.title = `${data.title} – Senpai ơi`;
     const question = data.type === "QA";
     const v = data.viewer;
-    const status = STATUS_NOTE[data.status];
+    const status = data.held && data.status === "PROCESSING"       // waits for approval (its files are scanned first)
+        ? [STATUS_NOTE.PROCESSING[0], "warn", heldNote(data.type, data.held)] : STATUS_NOTE[data.status];
     content.innerHTML = `
         <article class="card post-full">
             ${status ? `<div class="alert ${status[1] === "crit" ? "error" : "warnbox"}">${ic(status[0])} ${esc(status[2])}</div>` : ""}
             <div class="row meta">
                 <span class="badge ${question ? "lan" : "br"}">${ic(question ? "help" : "article")}${question ? "Hỏi đáp" : "Bài viết"}</span>
+                ${heldLabel(data) ? `<span class="badge warn">${ic("hourglass_top")}${heldLabel(data)}</span>` : ""}
                 ${question && data.bestCommentId ? `<span class="badge ok">${ic("check_circle")}Đã giải quyết</span>` : ""}
                 ${question && !data.bestCommentId && data.status === "PUBLISHED" ? `<span class="badge">${ic("contact_support")}Câu hỏi chờ trả lời</span>` : ""}
                 ${data.pinned ? `<span class="badge">${ic("keep")}Đã ghim</span>` : ""}
@@ -580,28 +605,34 @@ function commentHtml(c, depth) {
         return `<li class="comment removed depth-${indent}" id="c-${c.id}">
             <p class="note">${ic("delete")} Bình luận đã bị xóa.</p>${replies}</li>`;
     }
-    const { canAct, rateable, target, editable } = commentFlags(c, depth);
-    return `<li class="comment depth-${indent}${c.best ? " best" : ""}${c.starMatch === false ? " cstars-ctx" : ""}" id="c-${c.id}" data-id="${c.id}" data-depth="${depth}">
+    const { canAct, rateable, target, editable, hold } = commentFlags(c, depth);
+    return `<li class="comment depth-${indent}${c.best ? " best" : ""}${hold ? " held" : ""}${c.starMatch === false ? " cstars-ctx" : ""}" id="c-${c.id}" data-id="${c.id}" data-depth="${depth}">
         ${c.starMatch === false ? `<p class="note cstars-ctx-note">${ic("subdirectory_arrow_right")}Không khớp số sao đã chọn, hiện để bạn xem trả lời bên dưới.</p>` : ""}
-        ${c.best ? `<span class="badge ok best-badge">${ic("verified")}Câu trả lời hay nhất</span>` : ""}
+        ${c.best && !hold ? `<span class="badge ok best-badge">${ic("verified")}Câu trả lời hay nhất</span>` : ""}
         <div class="row byline">${authorHtml(c.author)}<span class="note">·</span>
             <time class="note" datetime="${esc(c.createdAt)}" title="${esc(fullDate(c.createdAt))}">${timeAgo(c.createdAt)}</time>
             ${c.edited ? `<span class="note">· đã sửa</span>` : ""}</div>
+        ${hold ? `<p class="comment-hold"><span class="badge ${hold.tone}">${ic(hold.icon)}${esc(hold.label)}</span>
+            <span class="note">${esc(hold.note)}</span></p>` : ""}
         ${editing?.id === c.id && editable ? editForm(c) : `<div class="comment-body">${richText(c.content)}</div>
         <div class="row comment-actions">${commentActions(c, depth)}</div>`}
         ${rateable && canAct && ratingOpen === c.id && editing?.id !== c.id
             ? commentRatingPicker(c.rating, { target, busy: rateGate.busy(commentKey(c.id)), reportAct: "report-comment" })
             : ""}
-        <div class="reply-slot">${replyTo === c.id ? commentForm(c.id) : ""}</div>
+        <div class="reply-slot">${replyTo === c.id && !hold ? commentForm(c.id) : ""}</div>
         ${replies}
     </li>`;
 }
 
-/** What the viewer may do with a comment at `depth` (0 = top level). */
+/**
+ * What the viewer may do with a comment at `depth` (0 = top level). `hold` = the viewer's own comment that waits for
+ * approval or was refused (nobody else gets it from the server): only "Sửa" and "Xóa" are left.
+ */
 function commentFlags(c, depth) {
     const canAct = user && post.viewer.canInteract;
     return {
         canAct,
+        hold: commentHold(c, post.type === "QA" && depth === 0 ? "ANSWER" : "COMMENT", c.held || heldWords.get(c.id)),
         rateable: !c.mine && post.status === "PUBLISHED",
         target: commentTarget(post.type === "QA", depth),        // answer, comment or reply: its labels and wording
         editable: c.mine && canAct && post.status === "PUBLISHED"
@@ -611,8 +642,9 @@ function commentFlags(c, depth) {
 /** The row under a comment: Thích, its stars and "Đánh giá", Trả lời, Sửa / Xóa or Nhắn tin / Báo cáo, best answer. */
 function commentActions(c, depth) {
     const v = post.viewer;
-    const { canAct, rateable, target, editable } = commentFlags(c, depth);
+    const { canAct, rateable, target, editable, hold } = commentFlags(c, depth);
     const actions = [];
+    if (hold) return ownCommentButtons(editable);
     if (c.mine) {
         if (c.likeCount) actions.push(`<span class="stat sm">${ic("favorite")}${c.likeCount}</span>`);
     } else {
@@ -627,10 +659,7 @@ function commentActions(c, depth) {
             : `<a class="btn sm ghost" href="${esc(ROUTES.login())}">${ic("reply")}Trả lời</a>`);
     }
     if (c.mine) {
-        if (editable) {
-            actions.push(`<button class="btn sm ghost" type="button" data-act="edit-comment">${ic("edit")}Sửa</button>`);
-        }
-        actions.push(`<button class="btn sm ghost dan" type="button" data-act="delete-comment">${ic("delete")}Xóa</button>`);
+        actions.push(ownCommentButtons(editable));
     } else {
         actions.push(messageButton(c.author));
         actions.push(actionButton({ act: "report-comment", icon: "flag", label: "Báo cáo", disabled: user && !canAct }));
@@ -641,6 +670,10 @@ function commentActions(c, depth) {
     }
     return actions.join("");
 }
+
+const ownCommentButtons = (editable) =>
+    `${editable ? `<button class="btn sm ghost" type="button" data-act="edit-comment">${ic("edit")}Sửa</button>` : ""}`
+    + `<button class="btn sm ghost dan" type="button" data-act="delete-comment">${ic("delete")}Xóa</button>`;
 
 /**
  * Redraws only a comment's row of actions (its stars, "Đánh giá" / "Bạn: n★"), leaving the rest of the page as it is;
@@ -734,11 +767,16 @@ async function saveEdit(form) {
         return;
     }
     try {
-        const data = await busy(form.querySelector('[type="submit"]'), () => apiClient.updateComment(commentId, text));
+        const { data, message } = await busy(form.querySelector('[type="submit"]'), () => apiClient.updateComment(commentId, text));
         editing = null;
         if (signedOut) forgetStash();                      // signed in again (in another tab): nothing to bring back
+        heldWords.set(commentId, heldWordIn(message));
         render(data);
-        toast(QUESTION && !findComment(data.comments, commentId)?.parentId ? "Đã lưu câu trả lời." : "Đã lưu bình luận.");
+        const saved = findComment(data.comments, commentId);
+        const answer = QUESTION && !saved?.parentId;
+        toast(saved?.status === "PROCESSING"
+            ? heldToast(answer ? "ANSWER" : "COMMENT", saved.held || heldWords.get(commentId), { edited: true })
+            : answer ? "Đã lưu câu trả lời." : "Đã lưu bình luận.");
         content.querySelector(`#c-${commentId}`)?.classList.add("flash");
     } catch (err) {
         if (err.status === 401) {
@@ -1024,8 +1062,12 @@ content.addEventListener("submit", async (event) => {
     const parentId = form.dataset.parent ? Number(form.dataset.parent) : null;
     drafts.set(draftKey(parentId), form.content.value);
     try {
-        const data = await busy(submit, () => API.comment(blogId, { content: text, parentId }));
+        const { data, message } = await busy(submit, () => API.comment(blogId, { content: text, parentId }));
         const before = new Set(allIds(post.comments));
+        const added = allIds(data.comments).find((id) => !before.has(id));
+        const sent = added && findComment(data.comments, added);
+        const held = sent?.status === "PROCESSING";         // waits for approval: only its writer sees it
+        if (held) heldWords.set(added, heldWordIn(message));
         // This box is sent: empty it (a reply box closes); any other open box keeps its text
         drafts.delete(draftKey(parentId));
         if (parentId !== null && replyTo === parentId) replyTo = null;
@@ -1034,9 +1076,10 @@ content.addEventListener("submit", async (event) => {
         const unfiltered = commentStars !== null;
         commentStars = null;
         render(data);
-        toast((QUESTION && !parentId ? "Đã đăng câu trả lời." : "Đã đăng bình luận.")
+        const answer = QUESTION && !parentId;
+        toast((held ? heldToast(answer ? "ANSWER" : "COMMENT", sent.held || heldWords.get(added))
+            : answer ? "Đã đăng câu trả lời." : "Đã đăng bình luận.")
             + (unfiltered ? " Đã bỏ lọc số sao để bạn thấy nội dung vừa gửi." : ""));
-        const added = allIds(data.comments).find((id) => !before.has(id));
         const node = added && document.querySelector(`#c-${added}`);
         if (node) {
             node.classList.add("flash");
@@ -1146,20 +1189,21 @@ function toast(message, kind = "ok") {
     toastBox.className = `toast ${kind}`;
     toastBox.hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { toastBox.hidden = true; }, 3500);
+    toastTimer = setTimeout(() => { toastBox.hidden = true; }, noticeTime(message));
 }
 
 // ---------------------------------------------------------------- start
 
 user = await mountSiteHeader(QUESTION ? "qa" : "blog");
 if (user) restoreDrafts();      // back from signing in after a 401: the boxes are filled in again
-// The bell heard that the photos/video of this post were scanned: show the post as it is now (published or refused).
-// Listened to before the first load, which may have read the post just before the scan ended.
+// The bell heard that this post, or one of the member's own comments on it that waited for approval, was published or
+// refused: show the page as it is now. Listened to before the first load, which may have read the post just before.
 let firstLoad = null;
 window.addEventListener("asvsj:notification", async ({ detail }) => {
     if (detail.link !== `${ROUTES.list}/${blogId}`) return;
     await firstLoad;
     if (post?.status === "PROCESSING") load();
+    else if (/^CONTENT_/.test(detail.type) && hasHeldComment(post?.comments)) reloadQuietly();
 });
 firstLoad = load();
 await firstLoad;
@@ -1183,10 +1227,11 @@ function announceCreated() {
     history.replaceState(null, "", `${location.pathname}${params.size ? `?${params}` : ""}`);
     if (edited) {
         toast(post.status === "PROCESSING"
-            ? `Đã lưu thay đổi. Ảnh và video đang được quét, trong lúc này chỉ bạn thấy ${QUESTION ? "câu hỏi" : "bài"}.`
+            ? post.held ? heldToast(post.type, post.held, { edited: true })
+                : `Đã lưu thay đổi. Ảnh và video đang được quét, trong lúc này chỉ bạn thấy ${QUESTION ? "câu hỏi" : "bài"}.`
             : "Đã lưu thay đổi.");
     } else if (post.status === "PROCESSING") {
-        toast("Đã gửi. Ảnh và video đang được quét, trong lúc này chỉ bạn thấy bài.");
+        toast(post.held ? heldToast(post.type, post.held) : "Đã gửi. Ảnh và video đang được quét, trong lúc này chỉ bạn thấy bài.");
     } else if (post.status === "PUBLISHED") {
         toast(QUESTION ? "Câu hỏi của bạn đã được đăng." : "Bài viết của bạn đã được đăng.");
     }

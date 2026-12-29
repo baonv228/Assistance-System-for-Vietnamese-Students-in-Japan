@@ -88,7 +88,7 @@ public class SocialLoginSuccessHandler implements AuthenticationSuccessHandler {
                 response.sendRedirect(LOGIN + "?error=account_locked");
                 return;
             }
-            sessionSignIn.signIn(existing.get(), request, response);
+            sessionSignIn.signIn(existing.get(), profile.provider(), request, response);
             response.sendRedirect(existing.get().getRole().homePath());
             return;
         }

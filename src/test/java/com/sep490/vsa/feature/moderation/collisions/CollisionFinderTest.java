@@ -398,14 +398,18 @@ class CollisionFinderTest {
     @Test
     void aPhraseHoldingABannedKeywordWordForWordIsLeftToAReader() {
         CollisionFinder finder = finder(Settings.defaults());
-        Finding soDeTai = finding(finder, "số đề", "số đề tài");
-        Status s = soDeTai.status();
+        Finding danhDeTai = finding(new CollisionFinder(lexicon, probe, List.of("đánh đề"), Settings.defaults()),
+                "đánh đề", "đánh đề tài");
+        Status s = danhDeTai.status();
         assertThat(s.fixIfAdded()).isTrue();
         assertThat(s.verdict()).isEqualTo(Verdict.READER);
-        assertThat(s.doubt()).isEqualTo(new Doubt("số đề", null, "số đề tài, liên hệ ngay", "số đề", true, null));
+        assertThat(s.doubt()).isEqualTo(new Doubt("đánh đề", null, "đánh đề tài, liên hệ ngay", "đánh đề", true, null));
         // The advertisement is refused today and would pass once the phrase is added: shown as a leak
-        assertThat(find("số đề tài, liên hệ ngay", probe.everydayPhrases())).isEqualTo("số đề");
-        assertThat(s.leaks()).contains("số đề tài, liên hệ ngay");
+        assertThat(probe.find("đánh đề tài, liên hệ ngay", List.of("đánh đề"), probe.everydayPhrases()))
+                .contains("đánh đề");
+        assertThat(s.leaks()).contains("đánh đề tài, liên hệ ngay");
+        // "số đề tài" is on ContentFilter.AS_TYPED_PHRASES: harmless, so there is nothing to decide
+        assertThat(finding(finder, "số đề", "số đề tài").status().blocked()).isFalse();
         assertThat(s.stillBlocksEvasion()).isFalse();
         // Every kept candidate holding a keyword word for word and blocked needs a reader, never "add"
         for (String keyword : KEYWORDS) {

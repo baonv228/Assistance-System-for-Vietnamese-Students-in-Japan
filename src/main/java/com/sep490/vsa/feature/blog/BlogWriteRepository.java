@@ -3,6 +3,8 @@ package com.sep490.vsa.feature.blog;
 import com.sep490.vsa.common.usage.UsageCounters;
 import com.sep490.vsa.feature.blog.BlogWriteDtos.ScamWarning;
 import com.sep490.vsa.feature.blog.BlogWriteDtos.TopicOption;
+import com.sep490.vsa.feature.moderation.hold.HoldGate;
+import com.sep490.vsa.feature.moderation.hold.HoldRepository;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -70,10 +72,41 @@ public class BlogWriteRepository {
                 UsageCounters.VIDEOS));
     }
 
+    /**
+     * The author's users row, locked for writing until the transaction ends. For a post that earns its points in the
+     * same transaction: taken before the first row that refers to the author, whose foreign key would only share the
+     * row ({@link com.sep490.vsa.feature.user.PointService}: a shared row changed at the end can deadlock).
+     */
+    public void lockAuthor(long authorId) {
+        jdbc.queryForList("SELECT id FROM users WHERE id = ? FOR UPDATE", Long.class, authorId);
+    }
+
     /** Counts a new post (or review) and a video; 0 adds nothing. After {@link #lockUsage} in the same transaction. */
     public void addUsage(long userId, LocalDate day, int posts, int videos) {
         UsageCounters.add(jdbc, userId, day, UsageCounters.POSTS, posts);
         UsageCounters.add(jdbc, userId, day, UsageCounters.VIDEOS, videos);
+    }
+
+    /** Posts and questions the member wrote in [from, to) that still exist (one they deleted gave its points back). */
+    public int countPosts(long authorId, Instant from, Instant to) {
+        Integer n = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM blogs WHERE author_id = ? AND created_at >= ? AND created_at < ?",
+                Integer.class, authorId, Timestamp.from(from), Timestamp.from(to));
+        return n == null ? 0 : n;
+    }
+
+    /** @param type POST or QA */
+    public record OwnPost(String type, String title, String content) {
+    }
+
+    /** The member's posts and questions since {@code since}, newest first; refused ones may be sent again. */
+    public List<OwnPost> ownPostsSince(long authorId, Instant since, int limit) {
+        return jdbc.query("""
+                SELECT blog_type, title, content FROM blogs
+                WHERE author_id = ? AND created_at >= ? AND status <> 'REJECTED'
+                ORDER BY id DESC LIMIT ?""",
+                (rs, i) -> new OwnPost(rs.getString(1), rs.getString(2), rs.getString(3)),
+                authorId, Timestamp.from(since), limit);
     }
 
     private static Usage usage(Map<String, Integer> counters) {
@@ -314,11 +347,28 @@ public class BlogWriteRepository {
     /**
      * One page of the posts still waiting for their scan that were sent before {@code before} (for the retry job), in
      * id order after {@code afterId}: the job walks through all of them page by page, so posts that stay stuck (a
-     * missing file, a scanner that keeps failing on them) never keep newer ones from being tried.
+     * missing file, a scanner that keeps failing on them) never keep newer ones from being tried. Nothing is done any
+     * more for a deleted account.
      */
     public List<Long> processingBlogIds(Instant before, long afterId, int limit) {
+        return processingBlogIds(before, afterId, limit, "");
+    }
+
+    /**
+     * The same in two halves, so posts that wait for a Moderator for days take no place among the others (V46 only).
+     *
+     * @param forModerator true = the posts only a Moderator's decision is missing for, false = all the others
+     */
+    public List<Long> processingBlogIds(Instant before, long afterId, int limit, boolean forModerator) {
+        return processingBlogIds(before, afterId, limit, (forModerator ? "AND " : "AND NOT ")
+                + HoldRepository.waitsForModerator(HoldGate.BLOG, "b.id", "blog_id"));
+    }
+
+    private List<Long> processingBlogIds(Instant before, long afterId, int limit, String only) {
         return jdbc.query("""
-                SELECT id FROM blogs WHERE status = 'PROCESSING' AND created_at < ? AND id > ? ORDER BY id LIMIT ?""",
+                SELECT b.id FROM blogs b JOIN users u ON u.id = b.author_id
+                WHERE b.status = 'PROCESSING' AND b.created_at < ? AND b.id > ? AND u.status <> 'DELETED' %s
+                ORDER BY b.id LIMIT ?""".formatted(only),
                 (rs, i) -> rs.getLong(1), Timestamp.from(before), afterId, limit);
     }
 }

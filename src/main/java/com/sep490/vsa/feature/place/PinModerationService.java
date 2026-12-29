@@ -5,6 +5,7 @@ import com.sep490.vsa.common.settings.SystemSettings;
 import com.sep490.vsa.common.text.VietnameseText;
 import com.sep490.vsa.feature.admin.ActivityLogService;
 import com.sep490.vsa.feature.media.MediaService;
+import com.sep490.vsa.feature.moderation.hold.HoldGate;
 import com.sep490.vsa.feature.notification.NotificationService;
 import com.sep490.vsa.feature.place.PlaceModerationDtos.ApproveRequest;
 import com.sep490.vsa.feature.place.PlaceModerationDtos.CategoryRef;
@@ -25,6 +26,7 @@ import com.sep490.vsa.feature.user.PointService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
@@ -61,13 +63,14 @@ public class PinModerationService {
     private final NotificationService notifications;
     private final ActivityLogService activityLog;
     private final SystemSettings settings;
+    private final HoldGate gate;
     private final Clock clock;
     private final String mediaBaseUrl;
 
     public PinModerationService(PlaceModerationRepository repository, MapRepository mapRepository, MediaService media,
                                 PointService points, ContentReportService reports,
                                 NotificationService notifications, ActivityLogService activityLog,
-                                SystemSettings settings, Clock clock,
+                                SystemSettings settings, HoldGate gate, Clock clock,
                                 @Value("${app.media.public-base-url:/media/}") String mediaBaseUrl) {
         this.repository = repository;
         this.mapRepository = mapRepository;
@@ -77,6 +80,7 @@ public class PinModerationService {
         this.notifications = notifications;
         this.activityLog = activityLog;
         this.settings = settings;
+        this.gate = gate;
         this.clock = clock;
         this.mediaBaseUrl = mediaBaseUrl;
     }
@@ -108,7 +112,7 @@ public class PinModerationService {
         ReviewRef review = repository.reviewOf(id, p.createdBy()).orElse(null);
         FirstReview first = review == null ? null : new FirstReview(review.id(), review.rating(), review.content(),
                 review.status(), mapRepository.media(List.of(review.id()), null, mediaBaseUrl)
-                .getOrDefault(review.id(), List.of()));
+                .getOrDefault(review.id(), List.of()), held(review));
         return new PinDetail(p.id(), p.nameVi(), p.nameJa(), p.nameEn(), p.address(), p.lat(), p.lng(),
                 categoryOf(p.categoryId()), p.createdBy(), p.authorName(), p.createdAt(), first, nearby(p),
                 repository.reasons("PIN_REJECT"), repository.categories(), scanning(review));
@@ -116,7 +120,7 @@ public class PinModerationService {
 
     // ---------------------------------------------------------------- UC-M06 Duyệt / Từ chối / Gộp
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Done approve(long moderatorId, long id, ApproveRequest request) {
         PlaceState p = pending(id);
         String nameVi = request == null || request.nameVi() == null || request.nameVi().isBlank()
@@ -130,6 +134,11 @@ public class PinModerationService {
             throw ApiException.invalid("Hãy chọn danh mục.", Map.of("categoryId", "Hãy chọn danh mục."));
         }
         ReviewRef review = repository.reviewOf(id, p.createdBy()).orElse(null);
+        String held = review == null ? null : held(review);
+        if (held != null) {
+            throw ApiException.conflict("Review đầu tiên của ghim đang chờ duyệt vì có từ “" + held
+                    + "”. Hãy duyệt hoặc từ chối review đó ở “Chờ duyệt” trước.");
+        }
         if (scanning(review)) {
             throw ApiException.conflict("Ảnh của review đầu tiên đang được quét. Hãy duyệt sau khi có kết quả.");
         }
@@ -156,7 +165,7 @@ public class PinModerationService {
     }
 
     /** The pin becomes REJECTED and its first review is deleted (its points taken back, its files discarded). */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Done reject(long moderatorId, long id, RejectRequest request) {
         if (request == null || request.reasonId() == null) {
             throw ApiException.invalid("Hãy chọn lý do từ chối.", Map.of("reasonId", "Hãy chọn lý do từ chối."));
@@ -183,7 +192,7 @@ public class PinModerationService {
      * there yet; otherwise it is deleted), the pin becomes MERGED into that place. The review keeps the points it
      * earned when it was published.
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Done merge(long moderatorId, long id, MergeRequest request) {
         if (request == null || request.targetId() == null) {
             throw ApiException.invalid("Hãy chọn địa điểm để gộp vào.", Map.of("targetId", "Hãy chọn địa điểm để gộp vào."));
@@ -373,13 +382,20 @@ public class PinModerationService {
         return "USER".equals(p.source()) && p.lat() != null;
     }
 
+    /** The suspicious word the first review waits for approval because of, or null. */
+    private String held(ReviewRef review) {
+        return "PROCESSING".equals(review.status()) ? gate.keyword(HoldGate.REVIEW, review.id()).orElse(null) : null;
+    }
+
     private boolean scanning(ReviewRef review) {
         return review != null && ("PROCESSING".equals(review.status()) || repository.mediaScanning(review.id()));
     }
 
     /** Like the author deleting it: report cases closed, points taken back, files discarded. */
     private void deleteReview(ReviewRef review) {
+        repository.lockReview(review.id());   // before its report case and its hold, as every decision about it does
         reports.closeCasesOf("REVIEW", List.of(review.id()));
+        gate.drop(HoldGate.REVIEW, review.id());
         points.withdrawAll(review.authorId(), "REVIEW", review.id(), "CONTENT_DELETED");
         media.discard(repository.reviewMediaIds(review.id()));
         repository.deleteReview(review.id());

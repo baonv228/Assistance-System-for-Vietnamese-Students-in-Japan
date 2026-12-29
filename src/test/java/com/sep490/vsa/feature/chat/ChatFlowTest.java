@@ -7,6 +7,7 @@ import com.sep490.vsa.common.security.AppUserPrincipal;
 import com.sep490.vsa.feature.chat.ChatDtos.SendRequest;
 import com.sep490.vsa.feature.moderation.ImageModerator;
 import com.sep490.vsa.feature.moderation.ImageModerator.Verdict;
+import com.sep490.vsa.feature.moderation.KeywordHits;
 import com.sep490.vsa.feature.tag.TagTestSupport;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.AfterEach;
@@ -55,6 +56,7 @@ import static org.springframework.security.web.context.HttpSessionSecurityContex
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.forwardedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
@@ -86,6 +88,8 @@ class ChatFlowTest {
     private ObjectMapper json;
     @Autowired
     private ChatService chats;
+    @Autowired
+    private KeywordHits keywordHits;
     @MockBean
     private ImageModerator moderator;
 
@@ -390,6 +394,58 @@ class ChatFlowTest {
         send(plain, peer, "a".repeat(ChatService.MESSAGE_MAX)).andExpect(status().isOk());
         send(plain, peer, "Phường Arakawa: 03-3802-3111").andExpect(status().isOk());
         send(tagged, peer, "Hướng dẫn ở https://www.city.arakawa.tokyo.jp nhé").andExpect(status().isOk());
+    }
+
+    @Test
+    void aRefusedMessageCountsForItsKeywordAndIsNotStored() throws Exception {
+        long me = user("Người gửi");
+        long peer = user("Người nhận");
+        long keyword = jdbc.queryForObject("SELECT id FROM banned_keywords WHERE keyword = 'việc nhẹ lương cao'",
+                Long.class);
+        String marker = UUID.randomUUID().toString();
+        long before = refusals(keyword);
+
+        send(me, peer, "Có việc nhẹ lương cao " + marker).andExpect(status().isBadRequest());
+        assertThat(refusals(keyword)).isEqualTo(before + 1);
+        assertThat(count("SELECT COUNT(*) FROM chat_conversations WHERE started_by = ?", me)).isZero();
+
+        // Ordinary text counts nothing; an edit is refused, and counted, the same way
+        send(me, peer, "Chào bạn").andExpect(status().isOk());
+        assertThat(refusals(keyword)).isEqualTo(before + 1);
+        long conversation = jdbc.queryForObject("SELECT id FROM chat_conversations WHERE started_by = ?", Long.class,
+                me);
+        sendIn(me, conversation, "Làm việc nhẹ lương cao đi " + marker).andExpect(status().isBadRequest());
+        long message = jdbc.queryForObject("SELECT MAX(id) FROM chat_messages WHERE sender_id = ?", Long.class, me);
+        mvc.perform(withCsrf(put(API + "/" + conversation + "/messages/" + message), me)
+                .contentType(MediaType.APPLICATION_JSON).content(body("việc nhẹ lương cao " + marker)))
+                .andExpect(status().isBadRequest());
+        assertThat(refusals(keyword)).isEqualTo(before + 3);
+        assertThat(jdbc.queryForList("SELECT content FROM chat_messages WHERE sender_id = ?", String.class, me))
+                .containsExactly("Chào bạn");
+
+        // What is written for the count is a day, a counter and a number
+        keywordHits.flush();
+        assertThat(count("SELECT COUNT(*) FROM usage_counters WHERE counter = ? AND owner_key = 0",
+                "KW_BLOCK_" + keyword)).isPositive();
+        assertThat(tablesHolding(marker)).isEmpty();
+    }
+
+    /** The "blocked30" of the Admin's keyword list. */
+    private long refusals(long keywordId) {
+        KeywordHits.Hits hits = keywordHits.last30Days().get(keywordId);
+        return hits == null ? 0 : hits.blocked();
+    }
+
+    /** Every text or JSON column of the database that holds {@code marker}. */
+    private List<String> tablesHolding(String marker) {
+        return jdbc.query("""
+                SELECT table_name AS t, column_name AS c FROM information_schema.columns
+                WHERE table_schema = DATABASE() AND data_type IN ('varchar', 'text', 'mediumtext', 'longtext', 'json')
+                AND table_name IN (SELECT table_name FROM information_schema.tables
+                                   WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE')""",
+                (rs, i) -> rs.getString("t") + "." + rs.getString("c")).stream()
+                .filter(column -> count("SELECT COUNT(*) FROM `" + column.replace(".", "` WHERE `")
+                        + "` LIKE ?", "%" + marker + "%") > 0).toList();
     }
 
     // ---------------------------------------------------------------- limits

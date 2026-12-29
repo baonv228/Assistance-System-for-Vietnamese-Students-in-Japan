@@ -21,7 +21,8 @@ import java.util.function.ToIntFunction;
  * <ul>
  *   <li>Published comments are shown. Hidden, rejected or deleted comments, and comments of locked or deleted
  *       accounts ({@link ActiveAuthors}), are left out, unless they still have visible replies: then they stay as an
- *       empty placeholder (no writer, no text) so the replies keep their context.</li>
+ *       empty placeholder (no writer, no text) so the replies keep their context. A comment that waits for approval or
+ *       was refused is shown to its writer only.</li>
  *   <li>Order ({@link CommentOrder}, the same for posts and questions and for every viewer): top level the best
  *       answer first, then the comments with more 4–5★ ratings ({@link Ratings#helpfulForOrder}; a placeholder counts
  *       none), then oldest first; replies always oldest first, each under its parent.</li>
@@ -45,16 +46,24 @@ final class CommentTree {
         return build(rows, viewerId, bestCommentId, likedByViewer, author, r -> null, r -> 0);
     }
 
+    /** The tree without the keywords comments wait for approval because of. */
+    static List<CommentNode> build(List<CommentRow> rows, Long viewerId, Long bestCommentId, Set<Long> likedByViewer,
+                                   Function<CommentRow, Author> author, Function<CommentRow, Rating> rating,
+                                   ToIntFunction<CommentRow> helpful) {
+        return build(rows, viewerId, bestCommentId, likedByViewer, author, rating, helpful, Map.of());
+    }
+
     /**
      * @param bestCommentId the best answer while it is shown (null: none, or a post); listed first
      * @param author        turns a comment row into its author (name, tags, rank)
      * @param rating        the stars given to a shown comment ({@link Ratings}); placeholders get none
      * @param helpful       the 4–5★ ratings a comment brings to the order ({@link Ratings#helpfulForOrder}); read only
      *                      for top-level rows, and 0 for a row not shown as itself, whoever looks
+     * @param held          the viewer's own waiting comments: id → the keyword they wait for approval because of
      */
     static List<CommentNode> build(List<CommentRow> rows, Long viewerId, Long bestCommentId, Set<Long> likedByViewer,
                                    Function<CommentRow, Author> author, Function<CommentRow, Rating> rating,
-                                   ToIntFunction<CommentRow> helpful) {
+                                   ToIntFunction<CommentRow> helpful, Map<Long, String> held) {
         Map<Long, List<CommentRow>> children = new HashMap<>();
         List<CommentRow> roots = new ArrayList<>();
         Map<Long, Long> shownUnder = shownParents(rows);
@@ -71,7 +80,7 @@ final class CommentTree {
         ToIntFunction<CommentRow> shownHelpful = r -> visible(r, null) ? helpful.applyAsInt(r) : 0;
         Comparator<CommentRow> topOrder = CommentOrder.topLevel(bestCommentId, shownHelpful);
 
-        Builder builder = new Builder(children, viewerId, bestCommentId, likedByViewer, author, rating,
+        Builder builder = new Builder(children, viewerId, bestCommentId, likedByViewer, author, rating, held,
                 CommentOrder.REPLIES);
         return roots.stream().sorted(topOrder).map(builder::node).filter(n -> n != null).toList();
     }
@@ -115,15 +124,16 @@ final class CommentTree {
         return shownUnder;
     }
 
-    /** Shown with its text: published (or the viewer's own still being processed), by an active account. */
+    /** Shown with its text: published (or the viewer's own waiting for approval or refused), by an active account. */
     static boolean visible(CommentRow r, Long viewerId) {
-        return r.authorActive() && ("PUBLISHED".equals(r.status())
-                || ("PROCESSING".equals(r.status()) && viewerId != null && viewerId.equals(r.authorId())));
+        return r.authorActive() && ("PUBLISHED".equals(r.status()) || viewerId != null && viewerId.equals(r.authorId())
+                && ("PROCESSING".equals(r.status()) || "REJECTED".equals(r.status())));
     }
 
     private record Builder(Map<Long, List<CommentRow>> children, Long viewerId, Long bestCommentId,
                            Set<Long> liked, Function<CommentRow, Author> author,
-                           Function<CommentRow, Rating> rating, Comparator<CommentRow> order) {
+                           Function<CommentRow, Rating> rating, Map<Long, String> held,
+                           Comparator<CommentRow> order) {
 
         /** The node, or null when neither the comment nor any reply below it is visible. */
         CommentNode node(CommentRow r) {
@@ -136,11 +146,11 @@ final class CommentTree {
             boolean mine = viewerId != null && viewerId.equals(r.authorId());
             if (!shown) {
                 return new CommentNode(r.id(), r.parentId(), null, "", false, true, false, false, false, 0,
-                        r.createdAt(), replies, null);
+                        r.createdAt(), replies, null, null, null);
             }
             return new CommentNode(r.id(), r.parentId(), author.apply(r), r.content(), r.edited(), false,
                     r.id().equals(bestCommentId), mine, liked.contains(r.id()), r.likeCount(), r.createdAt(), replies,
-                    rating.apply(r));
+                    rating.apply(r), r.status(), held.get(r.id()));
         }
     }
 }

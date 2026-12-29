@@ -273,6 +273,19 @@ export const ruleTitle = (code) => RULE_TITLES[code] ?? code ?? "";
 
 export const UNVERIFIED_LABEL = "Chưa có quy định chính thức";
 
+/**
+ * The words of the 409 WMSG-05 dialog (a limit goes over) apart from the server's own sentence: a save is changed or
+ * saved all the same; deleting a vacation is not a save, so it is kept or deleted all the same.
+ */
+export const CONFIRM_SAVE = {
+    no: "Sửa lại", yes: "Vẫn lưu",
+    note: "Sổ ghi đúng giờ bạn làm thực tế. Nếu bạn vẫn lưu, cảnh báo sẽ hiện trên trang. Hãy kiểm tra thêm với nhà trường."
+};
+export const CONFIRM_DELETE_VACATION = {
+    no: "Giữ lại", yes: "Vẫn xóa",
+    note: "Các ca đã ghi vẫn được giữ. Nếu bạn vẫn xóa kỳ nghỉ, cảnh báo sẽ hiện trên trang. Hãy kiểm tra thêm với nhà trường."
+};
+
 /** Name of the category group that may be a venue where students may not work at all (BR-W14). */
 export const PROHIBITED_GROUP = "Có thể là cơ sở bị cấm";
 

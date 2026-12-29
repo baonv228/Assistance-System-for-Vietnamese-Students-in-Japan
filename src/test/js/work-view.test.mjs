@@ -689,6 +689,18 @@ test("the page has \"Kỳ nghỉ dài\" but no \"Ca mẫu\" (user decisions 22/1
     assert.match(script, /d\.vacationText/);
 });
 
+test("the limit question: a save asks to save, deleting a vacation asks to delete", () => {
+    const page = read(`${STATIC}pages/work.html`);
+    const script = read(`${STATIC}assets/js/pages/work.js`);
+    const textOf = (id) => new RegExp(`id="${id}"[^>]*>([^<]*)<`).exec(page)?.[1];
+    assert.deepEqual({ no: textOf("confirm-no"), yes: textOf("confirm-yes"), note: textOf("confirm-note") }, V.CONFIRM_SAVE);
+    assert.equal(V.CONFIRM_DELETE_VACATION.no, "Giữ lại");
+    assert.equal(V.CONFIRM_DELETE_VACATION.yes, "Vẫn xóa");
+    assert.doesNotMatch(Object.values(V.CONFIRM_DELETE_VACATION).join(" "), /lưu/);
+    assert.match(script, /workDeleteVacation\([^\n]*\n\s*\{ words: V\.CONFIRM_DELETE_VACATION \}\)/);
+    assert.equal(script.split("CONFIRM_DELETE_VACATION").length - 1, 1);
+});
+
 test("workCardModel: the Home's card only with a workplace", () => {
     assert.equal(V.workCardModel(null), null);
     assert.equal(V.workCardModel({ hasPlaces: false }), null);

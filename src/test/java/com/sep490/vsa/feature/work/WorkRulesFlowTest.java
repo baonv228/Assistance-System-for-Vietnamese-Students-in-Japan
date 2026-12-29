@@ -127,8 +127,16 @@ class WorkRulesFlowTest extends WorkTestSupport {
         ResultActions asked = deleteAs(me, BASE + "/vacations/" + vacation);
         assertThat(status(asked)).isEqualTo(409);
         assertThat(tree(asked).at("/data/code").asText()).isEqualTo("WMSG-05");
+        assertThat(tree(asked).get("message").asText()).startsWith("Tổng giờ dự kiến của 7 ngày")
+                .endsWith(" Bạn vẫn muốn xóa kỳ nghỉ này?").doesNotContain("lưu");
         String token = tree(asked).at("/data/confirmToken").asText();
         assertThat(count("work_vacations", me)).isEqualTo(1);
+
+        // Shortening it to leave those dates out is a save, and asks as one
+        ResultActions shortened = putAs(me, BASE + "/vacations/" + vacation,
+                "{\"name\":\"Nghỉ xuân\",\"startDate\":\"2027-02-10\",\"endDate\":\"2027-02-14\"}");
+        assertThat(status(shortened)).isEqualTo(409);
+        assertThat(tree(shortened).get("message").asText()).endsWith(" Bạn vẫn muốn lưu?");
         assertThat(status(deleteAs(me, BASE + "/vacations/" + vacation + "?confirmToken=" + token))).isEqualTo(200);
         assertThat(count("work_vacations", me)).isZero();
     }

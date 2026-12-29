@@ -2,6 +2,8 @@ package com.sep490.vsa.feature.blog;
 
 import com.sep490.vsa.common.usage.UsageCounters;
 import com.sep490.vsa.feature.blog.BlogDetailDtos.Media;
+import com.sep490.vsa.feature.moderation.hold.HoldGate;
+import com.sep490.vsa.feature.moderation.hold.HoldRepository;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
@@ -106,6 +108,32 @@ public class BlogDetailRepository {
     public Optional<CommentRow> lockComment(long id) {
         return jdbc.query(SELECT_COMMENT + " WHERE c.id = ? FOR UPDATE OF c", BlogDetailRepository::comment, id)
                 .stream().findFirst();
+    }
+
+    /**
+     * Comments, answers and replies still waiting that were sent before {@code before}, at most {@code limit}, in id
+     * order after {@code afterId}, for the background job. No index holds the status: the job reads the table by its
+     * primary key, which stays cheap for the few thousand comments of this site.
+     */
+    public List<Long> processingCommentIds(Instant before, long afterId, int limit) {
+        return processingCommentIds(before, afterId, limit, "");
+    }
+
+    /**
+     * The same in two halves, so comments that wait for a Moderator for days take no place among the others (V46 only).
+     *
+     * @param forModerator true = those only a Moderator's decision is missing for, false = all the others
+     */
+    public List<Long> processingCommentIds(Instant before, long afterId, int limit, boolean forModerator) {
+        return processingCommentIds(before, afterId, limit, (forModerator ? "AND " : "AND NOT ")
+                + HoldRepository.waitsForModerator(HoldGate.COMMENT, "c.id", null));
+    }
+
+    private List<Long> processingCommentIds(Instant before, long afterId, int limit, String only) {
+        return jdbc.query("""
+                SELECT c.id FROM comments c JOIN users u ON u.id = c.author_id
+                WHERE c.status = 'PROCESSING' AND c.created_at < ? AND c.id > ? AND u.status <> 'DELETED' %s
+                ORDER BY c.id LIMIT ?""".formatted(only), (rs, i) -> rs.getLong(1), Timestamp.from(before), afterId, limit);
     }
 
     /** The comment's parent id; null for a top-level comment or a comment that no longer exists. */
@@ -375,19 +403,21 @@ public class BlogDetailRepository {
 
     // ---------------------------------------------------------------- comments
 
-    public long insertComment(long blogId, long authorId, Long parentId, String content, Instant now) {
+    /** @param status PUBLISHED, or PROCESSING while the comment waits for approval */
+    public long insertComment(long blogId, long authorId, Long parentId, String content, String status, Instant now) {
         Timestamp at = Timestamp.from(now);
         KeyHolder key = new GeneratedKeyHolder();
         jdbc.update(connection -> {
             PreparedStatement ps = connection.prepareStatement("""
                     INSERT INTO comments (blog_id, author_id, parent_id, content, status, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, 'PUBLISHED', ?, ?)""", Statement.RETURN_GENERATED_KEYS);
+                    VALUES (?, ?, ?, ?, ?, ?, ?)""", Statement.RETURN_GENERATED_KEYS);
             ps.setLong(1, blogId);
             ps.setLong(2, authorId);
             ps.setObject(3, parentId);
             ps.setString(4, content);
-            ps.setTimestamp(5, at);
+            ps.setString(5, status);
             ps.setTimestamp(6, at);
+            ps.setTimestamp(7, at);
             return ps;
         }, key);
         return key.getKey().longValue();
@@ -426,11 +456,18 @@ public class BlogDetailRepository {
                 .formatted(SHOWN_COMMENTS.formatted("b.id", ActiveAuthors.of("c"))), userId);
     }
 
-    /** New text of a published comment, marked "đã sửa". Likes, replies and the best-answer mark stay. */
+    /** New text of a comment its writer may edit, marked "đã sửa". Likes, replies and the best-answer mark stay. */
     public boolean updateComment(long commentId, String content, Instant now) {
         return jdbc.update("""
                 UPDATE comments SET content = ?, is_edited = TRUE, updated_at = ?
-                WHERE id = ? AND status = 'PUBLISHED'""", content, Timestamp.from(now), commentId) > 0;
+                WHERE id = ? AND status IN ('PUBLISHED', 'PROCESSING', 'REJECTED')""",
+                content, Timestamp.from(now), commentId) > 0;
+    }
+
+    /** Moves the comment from one status to another; false when it was no longer in {@code from}. */
+    public boolean setCommentStatus(long commentId, String from, String to) {
+        return jdbc.update("UPDATE comments SET status = ?, updated_at = updated_at WHERE id = ? AND status = ?",
+                to, commentId, from) > 0;
     }
 
     public void deleteComment(long commentId) {

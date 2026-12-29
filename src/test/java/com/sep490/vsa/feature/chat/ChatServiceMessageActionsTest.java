@@ -350,7 +350,7 @@ class ChatServiceMessageActionsTest {
         void utc255_newTextIsStripped() {
             service.edit(ME, CONV_ID, MY_MSG, new EditRequest("   Mai 8 giờ gặp ở ga nhé \n ", null));
 
-            verify(filter).bannedKeyword("Mai 8 giờ gặp ở ga nhé");
+            verify(filter).refusedKeyword("Mai 8 giờ gặp ở ga nhé");
             verify(filter).linkProblem("Mai 8 giờ gặp ở ga nhé", ME_ID);
             verify(repository).updateBody(MY_MSG, "Mai 8 giờ gặp ở ga nhé", null, NOW);
         }
@@ -394,7 +394,7 @@ class ChatServiceMessageActionsTest {
         @Test
         @DisplayName("UTC-260 Nội dung mới chứa từ khóa cấm: lỗi MSG36 nêu từ khóa, không lưu gì")
         void utc260_bannedKeywordIsRefused() {
-            when(filter.bannedKeyword("Bên mình có việc nhẹ lương cao")).thenReturn(Optional.of("việc nhẹ lương cao"));
+            when(filter.refusedKeyword("Bên mình có việc nhẹ lương cao")).thenReturn(Optional.of("việc nhẹ lương cao"));
 
             assertApiError(() -> service.edit(ME, CONV_ID, MY_MSG,
                             new EditRequest("Bên mình có việc nhẹ lương cao", null)), HttpStatus.BAD_REQUEST,
@@ -419,7 +419,7 @@ class ChatServiceMessageActionsTest {
         @DisplayName("UTC-262 Vừa có từ khóa cấm vừa có link: báo từ khóa trước, không kiểm tra link")
         void utc262_keywordIsCheckedBeforeLinks() {
             String text = "việc nhẹ lương cao https://example.com";
-            when(filter.bannedKeyword(text)).thenReturn(Optional.of("việc nhẹ lương cao"));
+            when(filter.refusedKeyword(text)).thenReturn(Optional.of("việc nhẹ lương cao"));
             when(filter.linkProblem(text, ME_ID)).thenReturn(Optional.of(LinkProblem.LINK_NEEDS_TAG));
 
             ApiException e = apiError(() -> service.edit(ME, CONV_ID, MY_MSG, new EditRequest(text, null)));

@@ -2,6 +2,7 @@ package com.sep490.vsa.feature.review;
 
 import com.sep490.vsa.common.dto.ApiResponse;
 import com.sep490.vsa.common.security.AppUserPrincipal;
+import com.sep490.vsa.feature.moderation.hold.HoldGate;
 import com.sep490.vsa.feature.review.ReviewDtos.Duplicate;
 import com.sep490.vsa.feature.review.ReviewDtos.PinCompose;
 import com.sep490.vsa.feature.review.ReviewDtos.PinRequest;
@@ -58,7 +59,9 @@ public class PinController {
     }
 
     private static ApiResponse<PinSaved> saved(PinSaved pin) {
-        return ApiResponse.ok(pin.approved() ? "Ghim đã lên bản đồ. +15 điểm."
-                : "Đã gửi ghim kèm review. Chờ Moderator duyệt.", pin);
+        String message = pin.approved() ? "Ghim đã lên bản đồ. +15 điểm."
+                : "Đã gửi ghim kèm review. Chờ Moderator duyệt.";
+        return ApiResponse.ok(pin.held() == null ? message
+                : message + " " + HoldGate.waits("Review đầu tiên", pin.held()), pin);
     }
 }

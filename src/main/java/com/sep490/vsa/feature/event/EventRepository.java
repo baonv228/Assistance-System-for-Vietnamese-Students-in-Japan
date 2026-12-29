@@ -6,6 +6,8 @@ import com.sep490.vsa.feature.event.EventDtos.Media;
 import com.sep490.vsa.feature.event.EventDtos.PlacePick;
 import com.sep490.vsa.feature.event.EventDtos.Tag;
 import com.sep490.vsa.feature.event.EventRules.CleanEvent;
+import com.sep490.vsa.feature.moderation.hold.HoldGate;
+import com.sep490.vsa.feature.moderation.hold.HoldRepository;
 import com.sep490.vsa.feature.tag.HeldTags;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -451,11 +453,31 @@ public class EventRepository {
                 (rs, i) -> new MediaState(rs.getLong(1), rs.getString(2)), reviewId);
     }
 
-    /** Event reviews still PROCESSING that were sent before {@code before}, after id {@code afterId}, oldest first. */
+    /**
+     * Event reviews still PROCESSING that were sent before {@code before}, after id {@code afterId}, oldest first.
+     * Nothing is done any more for a deleted event or account.
+     */
     public List<Long> processingReviewIds(Instant before, long afterId, int limit) {
+        return processingReviewIds(before, afterId, limit, "");
+    }
+
+    /**
+     * The same in two halves, so reviews that wait for a Moderator for days take no place among the others (V46 only).
+     *
+     * @param forModerator true = those only a Moderator's decision is missing for, false = all the others
+     */
+    public List<Long> processingReviewIds(Instant before, long afterId, int limit, boolean forModerator) {
+        return processingReviewIds(before, afterId, limit, (forModerator ? "AND " : "AND NOT ")
+                + HoldRepository.waitsForModerator(HoldGate.REVIEW, "r.id", "review_id"));
+    }
+
+    private List<Long> processingReviewIds(Instant before, long afterId, int limit, String only) {
         return jdbc.query("""
-                SELECT id FROM reviews WHERE event_id IS NOT NULL AND status = 'PROCESSING' AND updated_at < ? AND id > ?
-                ORDER BY id LIMIT ?""", (rs, i) -> rs.getLong(1), Timestamp.from(before), afterId, limit);
+                SELECT r.id FROM reviews r JOIN events e ON e.id = r.event_id JOIN users u ON u.id = r.author_id
+                WHERE r.status = 'PROCESSING' AND r.updated_at < ? AND r.id > ?
+                  AND e.deleted_at IS NULL AND u.status <> 'DELETED' %s
+                ORDER BY r.id LIMIT ?""".formatted(only), (rs, i) -> rs.getLong(1), Timestamp.from(before), afterId,
+                limit);
     }
 
     /** Whether the review's points were paid already (its first publication), so they are never paid twice. */
@@ -491,6 +513,11 @@ public class EventRepository {
     public int likeCount(long reviewId) {
         Integer n = jdbc.queryForObject("SELECT like_count FROM reviews WHERE id = ?", Integer.class, reviewId);
         return n == null ? 0 : n;
+    }
+
+    public String authorName(long reviewId) {
+        return jdbc.queryForObject("SELECT u.display_name FROM reviews r JOIN users u ON u.id = r.author_id WHERE r.id = ?",
+                String.class, reviewId);
     }
 
     /** Whether the author of the review is an ACTIVE account (hidden content answers 404 to actions). */

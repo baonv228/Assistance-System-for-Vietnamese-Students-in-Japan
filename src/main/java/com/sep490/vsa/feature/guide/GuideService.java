@@ -3,20 +3,26 @@ package com.sep490.vsa.feature.guide;
 import com.sep490.vsa.common.db.OldTopicCodeMirror;
 import com.sep490.vsa.common.exception.ApiException;
 import com.sep490.vsa.common.security.AppUserPrincipal;
+import com.sep490.vsa.feature.admin.ActivityLogService;
 import com.sep490.vsa.feature.media.MediaService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.net.URI;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.function.Function;
 
 @Service
 @Transactional(readOnly = true)
@@ -41,10 +47,12 @@ public class GuideService {
     private final MediaService media;
     private final String mediaBaseUrl;
     private final GuidePreparationService preparation;
+    private final ActivityLogService activityLog;
 
     public GuideService(JdbcTemplate jdbc, MediaService media,
                         @Value("${app.media.public-base-url:/media/}") String mediaBaseUrl,
-                        GuidePreparationService preparation) {
+                        GuidePreparationService preparation, ActivityLogService activityLog) {
+        this.activityLog = activityLog;
         this.jdbc = jdbc;
         this.media = media;
         this.mediaBaseUrl = mediaBaseUrl;
@@ -180,7 +188,8 @@ public class GuideService {
         return save(request, me, images, null);
     }
 
-    @Transactional
+    /** READ COMMITTED: the guide is read again after its row is locked, so the log compares with what is there now. */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public GuideResponse updateWithImages(long id, GuideRequest request, AppUserPrincipal me, List<GuideUploadService.Image> images) {
         return save(request, me, images, id);
     }
@@ -213,6 +222,7 @@ public class GuideService {
         });
 
         long id;
+        GuideResponse before = null;
         List<Long> removedMedia = new java.util.ArrayList<>();
         var retainedMedia = new java.util.HashSet<Long>();
         if (existingId == null) {
@@ -236,6 +246,7 @@ public class GuideService {
             var rows = jdbc.query("SELECT id FROM guide_items WHERE id = ? AND deleted_at IS NULL FOR UPDATE", (rs, n) -> rs.getLong(1), existingId);
             if (rows.isEmpty()) throw new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy cẩm nang.");
             id = existingId;
+            before = moderatorDetail(id);
             removedMedia.addAll(jdbc.query("SELECT media_id FROM guide_sections WHERE guide_id = ? AND media_id IS NOT NULL", (rs, n) -> rs.getLong(1), id));
             var existingUrls = jdbc.query("SELECT image_url FROM guide_sections WHERE guide_id = ? AND image_url IS NOT NULL", (rs, n) -> rs.getString(1), id);
             for (var section : request.sections()) {
@@ -282,12 +293,71 @@ public class GuideService {
         removedMedia.removeAll(retainedMedia);
         media.discard(removedMedia);
         preparation.saveTasks(id, request);
-        return moderatorDetail(id);
+        GuideResponse saved = moderatorDetail(id);
+        recordSave(before, saved, me);
+        return saved;
+    }
+
+    // ---------------------------------------------------------------- activity log
+
+    /** One row for the Admin's activity log; a save that changes nothing leaves none. */
+    private void recordSave(GuideResponse before, GuideResponse saved, AppUserPrincipal me) {
+        if (before == null) {
+            activityLog.recordLog(me.id(), "GUIDE_CREATED", "GUIDE", saved.id(), null, logValues(saved),
+                    (saved.published() ? "Đăng cẩm nang “" : "Tạo bản nháp cẩm nang “") + saved.title() + "”");
+            return;
+        }
+        List<String> changes = changes(before, saved);
+        if (!changes.isEmpty()) {
+            activityLog.recordLog(me.id(), "GUIDE_UPDATED", "GUIDE", saved.id(), logValues(before), logValues(saved),
+                    "Sửa cẩm nang “" + saved.title() + "”: " + String.join(", ", changes));
+        }
+    }
+
+    /** What the log keeps of a guide: how much it holds, never its text. */
+    private static Map<String, Object> logValues(GuideResponse g) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        values.put("title", g.title());
+        values.put("stage", g.stageName());
+        values.put("topic", g.topicCode() == null ? null : g.topicName());
+        values.put("status", g.status());
+        values.put("sections", g.sections().size());
+        values.put("tasks", g.preparationTasks().size());
+        return values;
+    }
+
+    /** The parts a save changed, in the order of the form. */
+    private static List<String> changes(GuideResponse before, GuideResponse after) {
+        List<String> parts = new ArrayList<>();
+        addChange(parts, "tiêu đề", before, after, GuideResponse::title);
+        addChange(parts, "tóm tắt", before, after, g -> blankToNull(g.summary()));
+        addChange(parts, "giai đoạn", before, after, GuideResponse::category);
+        addChange(parts, "chủ đề", before, after, GuideResponse::topicCode);
+        addChange(parts, "nguồn", before, after, g -> blankToNull(g.sourceUrl()));
+        addChange(parts, "ảnh bìa", before, after, GuideResponse::coverImageUrl);
+        // an empty link and no link are the same
+        addChange(parts, "nội dung", before, after, g -> g.sections().stream().map(s -> new GuideRequest.Section(
+                s.heading(), s.content(), blankToNull(s.imageUrl()), blankToNull(s.referenceUrl()), null, s.mediaId()))
+                .toList());
+        addChange(parts, "danh sách chuẩn bị", before, after, g -> List.of(g.preparationEnabled(),
+                g.preparationTasks().stream().map(t -> List.of(t.title(), t.notes() == null ? "" : t.notes().trim()))
+                        .toList()));
+        if (before.published() != after.published()) {
+            parts.add(after.published() ? "đăng công khai" : "chuyển về bản nháp");
+        }
+        return parts;
+    }
+
+    private static void addChange(List<String> parts, String name, GuideResponse before, GuideResponse after,
+                                  Function<GuideResponse, Object> part) {
+        if (!Objects.equals(part.apply(before), part.apply(after))) {
+            parts.add(name);
+        }
     }
 
     private static String blankToNull(String value) { return value == null || value.isBlank() ? null : value.trim(); }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void delete(long id, AppUserPrincipal me) {
         if (me == null || !"MODERATOR".equals(me.role())) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Chỉ Moderator được xóa cẩm nang.");
@@ -295,8 +365,11 @@ public class GuideService {
         var rows = jdbc.query("SELECT id FROM guide_items WHERE id=? AND deleted_at IS NULL FOR UPDATE",
                 (rs, n) -> rs.getLong(1), id);
         if (rows.isEmpty()) throw new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy cẩm nang.");
+        GuideResponse guide = moderatorDetail(id);
         // Preserve content and progress history; all readers exclude deleted guides.
         jdbc.update("UPDATE guide_items SET deleted_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP, updated_by=? WHERE id=?",
                 me.id(), id);
+        activityLog.recordLog(me.id(), "GUIDE_DELETED", "GUIDE", id, logValues(guide), null,
+                "Xóa cẩm nang “" + guide.title() + "”");
     }
 }

@@ -7,6 +7,7 @@ import com.sep490.vsa.feature.blog.BlogDetailRepository.BlogRow;
 import com.sep490.vsa.feature.blog.BlogDetailRepository.Member;
 import com.sep490.vsa.feature.media.MediaService;
 import com.sep490.vsa.feature.moderation.ContentFilter;
+import com.sep490.vsa.feature.moderation.hold.HoldGates;
 import com.sep490.vsa.feature.notification.NotificationService;
 import com.sep490.vsa.feature.report.ContentReportService;
 import com.sep490.vsa.feature.user.PointService;
@@ -92,7 +93,7 @@ class BlogActionServiceDeletePostTest {
         media = mock(MediaService.class);
         settings = mock(SystemSettings.class);
         service = new BlogActionService(repository, filter, reports, points, notifications, media, settings,
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                HoldGates.off(filter), mock(CommentPublishService.class), Clock.fixed(NOW, ZoneOffset.UTC));
         when(repository.member(MEMBER_ID)).thenReturn(Optional.of(new Member("USER", "ACTIVE",
                 NOW.minus(Duration.ofDays(30)))));
         when(repository.lockBlog(BLOG_ID)).thenReturn(Optional.of(blog(MEMBER_ID, "POST", "PUBLISHED")));

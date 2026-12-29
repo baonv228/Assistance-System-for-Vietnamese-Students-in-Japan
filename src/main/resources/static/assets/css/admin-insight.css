@@ -117,21 +117,35 @@
 .admin-param .note { margin: 0; }
 .admin-savebar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 
-/* Từ khóa cấm: huy hiệu đỏ có nút xóa */
+/* Từ khóa cấm: huy hiệu có nút xóa. "Chặn ngay" nền đỏ, "Chờ duyệt" nền vàng viền nét đứt và biểu tượng riêng */
+.admin-kw-levels { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 14px; }
+.admin-kw-levels .ic { font-size: 18px; }
+.admin-kw-help summary { cursor: pointer; font-size: 13.5px; font-weight: 600; color: var(--brand-text); width: fit-content; border-radius: 6px; }
+.admin-kw-help summary:focus-visible { outline: none; box-shadow: var(--focus); }
+.admin-kw-help .note { margin: 6px 0 0; }
 .admin-kw-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; }
-.admin-kw-form .field { flex: 1 1 260px; }
-.admin-kw-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.admin-kw-form .field { flex: 1 1 260px; min-width: 0; }
+.admin-kw-form .admin-kw-level { flex: 0 1 150px; }
+.admin-kw-form > .btn { margin-top: 27px; }
+@media (max-width: 340px) { .admin-kw-form > .btn { margin-top: 0; } }
+.admin-kw-tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.admin-kw-filter { display: flex; flex-wrap: wrap; gap: 6px; }
+.admin-kw-filter [data-count] { font-weight: 500; font-variant-numeric: tabular-nums; }
+.admin-kw-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
 .admin-kw {
     display: inline-flex;
     align-items: center;
     gap: 2px;
-    padding: 2px 4px 2px 12px;
-    border-radius: 999px;
+    max-width: 100%;
+    padding: 1px 4px 1px 6px;
+    border: 1px solid transparent;
+    border-radius: 18px;
     background: var(--crit-soft);
     color: var(--crit);
     font-size: 14px;
     font-weight: 600;
 }
+.admin-kw.review { background: var(--warn-soft); border: 1px dashed var(--warn); color: var(--warn); }
 .admin-kw-text, .admin-kw-x {
     border: none;
     background: none;
@@ -140,11 +154,16 @@
     cursor: pointer;
     border-radius: 999px;
 }
-.admin-kw-text { padding: 4px 6px; }
+.admin-kw-text { display: inline-flex; align-items: center; gap: 4px; min-width: 0; padding: 4px 6px; text-align: left; overflow-wrap: anywhere; }
+.admin-kw-text > .ic { font-size: 16px; }
+.admin-kw-text small { font-size: 12px; font-weight: 500; color: var(--muted); }
 .admin-kw-x { padding: 2px; display: inline-flex; }
 .admin-kw-text:focus-visible, .admin-kw-x:focus-visible { outline: none; box-shadow: var(--focus); }
-.admin-kw-edit { display: inline-flex; gap: 4px; align-items: center; padding: 2px 0; }
-.admin-kw-edit .admin-input { height: 32px; width: 200px; }
+.admin-kw-editing { display: grid; gap: 4px; max-width: 100%; }
+.admin-kw-edit { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 2px 0; }
+.admin-kw-edit .admin-input { height: 34px; width: 200px; }
+.admin-kw-edit .admin-filter-select { height: 34px; }
+.admin-kw-edit-buttons { display: inline-flex; gap: 6px; }
 
 @media (max-width: 860px) {
     .admin-split { grid-template-columns: minmax(0, 1fr); }

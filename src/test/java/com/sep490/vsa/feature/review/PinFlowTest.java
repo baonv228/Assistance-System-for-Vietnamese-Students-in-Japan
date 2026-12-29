@@ -260,6 +260,11 @@ class PinFlowTest {
                 .andExpect(jsonPath("$.data.minPoints").value(50));
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM activity_logs WHERE actor_id = ? AND action = 'SETTING_UPDATE'",
                 Long.class, moderator)).isEqualTo(logsBefore + 2);       // perDay was unchanged: not logged
+        // the Admin reads the settings by the names of the settings page, not by their keys
+        assertThat(jdbc.queryForList("SELECT description FROM activity_logs WHERE actor_id = ? AND action = 'SETTING_UPDATE' "
+                + "ORDER BY id DESC LIMIT 2", String.class, moderator))
+                .allSatisfy(text -> assertThat(text).startsWith("Đổi cài đặt “").doesNotContain("pin_auto"))
+                .anySatisfy(text -> assertThat(text).endsWith("”: 100 → 50"));
         mvc.perform(get("/api/moderator/pin-settings").session(session(author))).andExpect(status().isForbidden());
     }
 

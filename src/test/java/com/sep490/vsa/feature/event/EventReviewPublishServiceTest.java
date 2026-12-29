@@ -6,6 +6,8 @@ import com.sep490.vsa.feature.event.EventRepository.ReviewState;
 import com.sep490.vsa.feature.media.MediaService;
 import com.sep490.vsa.feature.moderation.ContentFilter;
 import com.sep490.vsa.feature.moderation.MediaScanService;
+import com.sep490.vsa.feature.moderation.hold.HoldAiStep;
+import com.sep490.vsa.feature.moderation.hold.HoldGates;
 import com.sep490.vsa.feature.notification.NotificationService;
 import com.sep490.vsa.feature.user.PointService;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,6 +29,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 
+import static com.sep490.vsa.feature.moderation.hold.HoldGates.blocked;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -76,14 +79,14 @@ class EventReviewPublishServiceTest {
         filter = mock(ContentFilter.class);
         points = mock(PointService.class);
         notifications = mock(NotificationService.class);
-        service = new EventReviewPublishService(repository, scanner, media, filter, points, notifications,
+        service = new EventReviewPublishService(repository, scanner, media, HoldGates.off(filter),
+                mock(HoldAiStep.class), mock(HeldEventReviews.class), points, notifications,
                 mock(PlatformTransactionManager.class), Clock.fixed(NOW, ZoneOffset.UTC));
 
         review("PROCESSING");
         when(repository.event(EVENT_ID)).thenReturn(Optional.of(new EventRow(EVENT_ID, TITLE,
                 LocalDate.of(2026, 11, 19), LocalDate.of(2026, 11, 21), "Sông Sumida", null, null, "Miễn phí", null,
                 null, null, "Moderator A")));
-        when(filter.bannedKeyword(anyString())).thenReturn(Optional.empty());
         when(repository.setStatus(eq(REVIEW_ID), anyString(), anyString())).thenReturn(true);
     }
 
@@ -194,7 +197,7 @@ class EventReviewPublishServiceTest {
         @Test
         @DisplayName("UTC-179 GBR-26 Từ khóa cấm mới thêm trước khi quét: từ chối, không gửi tệp đi quét")
         void utc179_bannedKeywordBeforeScan_rejectedWithoutScanning() {
-            when(filter.bannedKeyword(CONTENT)).thenReturn(Optional.of("fb88"));
+            when(filter.inspect(CONTENT)).thenReturn(blocked("fb88"));
             when(repository.mediaStates(REVIEW_ID)).thenReturn(List.of(file(1, "PROCESSING")));
 
             service.process(REVIEW_ID);
@@ -209,7 +212,7 @@ class EventReviewPublishServiceTest {
         @Test
         @DisplayName("UTC-180 GBR-26 Từ khóa cấm thêm trong lúc quét: kiểm tra lần cuối từ chối, không đăng")
         void utc180_bannedKeywordAddedDuringScan_rejected() {
-            when(filter.bannedKeyword(CONTENT)).thenReturn(Optional.empty(), Optional.of("cá cược"));
+            when(filter.inspect(CONTENT)).thenReturn(Optional.empty(), blocked("soi kèo"));
             when(repository.mediaStates(REVIEW_ID)).thenReturn(List.of(file(1, "PROCESSING")),
                     List.of(file(1, "PASSED")));
 

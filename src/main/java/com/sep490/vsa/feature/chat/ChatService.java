@@ -492,7 +492,7 @@ public class ChatService {
 
     /** Banned keywords (MSG36), then links and contacts (BR-22): plain messages and their edits. */
     private void checkText(String content, long authorId) {
-        filter.bannedKeyword(content).ifPresent(keyword -> {
+        filter.refusedKeyword(content).ifPresent(keyword -> {
             throw ApiException.badRequest("Chưa gửi được: tin nhắn chứa từ khóa không được phép “" + keyword
                     + "”. Hãy sửa rồi gửi lại.");                                            // MSG36
         });

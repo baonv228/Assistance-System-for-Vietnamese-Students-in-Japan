@@ -114,12 +114,14 @@ public final class MapDtos {
     /**
      * One review on the place.
      *
-     * @param status  PUBLISHED, or PROCESSING for the viewer's own review whose photos are still being scanned
+     * @param status  PUBLISHED, or PROCESSING for the viewer's own review whose photos are still being scanned or which
+     *                waits for approval
      * @param helpful more than 10 likes ("Hữu ích")
+     * @param held    the suspicious word the viewer's own review waits for approval because of, else null
      */
     public record ReviewItem(long id, Author author, int rating, String content, List<ReviewMedia> media,
                              Instant createdAt, boolean edited, String status, int likeCount, boolean liked,
-                             boolean mine, boolean helpful) {
+                             boolean mine, boolean helpful, String held) {
     }
 
     public record ReviewPage(List<ReviewItem> items, int page, int size, long total) {

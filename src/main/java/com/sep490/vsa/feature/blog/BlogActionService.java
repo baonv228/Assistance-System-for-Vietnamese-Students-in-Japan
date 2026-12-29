@@ -17,6 +17,8 @@ import com.sep490.vsa.feature.blog.BlogDetailRepository.Member;
 import com.sep490.vsa.feature.blog.BlogDtos.Rating;
 import com.sep490.vsa.feature.media.MediaService;
 import com.sep490.vsa.feature.moderation.ContentFilter;
+import com.sep490.vsa.feature.moderation.hold.HoldGate;
+import com.sep490.vsa.feature.moderation.hold.HoldGate.Suspicion;
 import com.sep490.vsa.feature.notification.NotificationService;
 import com.sep490.vsa.feature.report.ContentReportService;
 import com.sep490.vsa.feature.report.ContentReportService.Target;
@@ -32,6 +34,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
 
@@ -52,6 +55,10 @@ import java.util.function.Supplier;
  * <p>
  * A post, question, comment or answer of a locked or deleted account is hidden ({@link ActiveAuthors}): acting on
  * it answers "not found", like on a hidden one. Writers may still delete their own comments under such a post.
+ * <p>
+ * A comment that holds a suspicious word waits in PROCESSING until it is approved ({@link HoldGate},
+ * {@link CommentPublishService}); only its writer sees it, and may edit or delete it. So a waiting or refused (REJECTED)
+ * comment is not counted, nobody is notified of it, and nobody else can act on it.
  */
 @Service
 @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -85,11 +92,14 @@ public class BlogActionService {
     private final NotificationService notifications;
     private final MediaService media;
     private final SystemSettings settings;
+    private final HoldGate gate;
+    private final CommentPublishService commentPublisher;
     private final Clock clock;
 
     public BlogActionService(BlogDetailRepository repository, ContentFilter filter, ContentReportService reports,
                              PointService points, NotificationService notifications, MediaService media,
-                             SystemSettings settings, Clock clock) {
+                             SystemSettings settings, HoldGate gate, CommentPublishService commentPublisher,
+                             Clock clock) {
         this.repository = repository;
         this.filter = filter;
         this.reports = reports;
@@ -97,6 +107,8 @@ public class BlogActionService {
         this.notifications = notifications;
         this.media = media;
         this.settings = settings;
+        this.gate = gate;
+        this.commentPublisher = commentPublisher;
         this.clock = clock;
     }
 
@@ -179,12 +191,16 @@ public class BlogActionService {
         long userId = member(me);
         BlogRow blog = repository.lockBlog(blogId)
                 .filter(b -> kind.equals(b.type()) && !"REMOVED".equals(b.status()))
+                .filter(b -> b.authorId() == userId || shown(b))
                 .orElseThrow(BlogActionService::notFound);
         if (blog.authorId() != userId) {
             throw new ApiException(HttpStatus.FORBIDDEN, NO_PERMISSION);
         }
-        reports.closeCasesOf("COMMENT", repository.commentIds(blogId));
+        List<Long> commentIds = repository.commentIds(blogId);
+        reports.closeCasesOf("COMMENT", commentIds);
         reports.closeCasesOf("BLOG", List.of(blogId));
+        gate.close(HoldGate.BLOG, blogId);
+        gate.close(HoldGate.COMMENT, commentIds);
         points.withdrawAll(userId, "BLOG", blogId, "CONTENT_DELETED");
         media.discard(repository.mediaIds(blogId));
         repository.deleteBlog(blogId);
@@ -215,8 +231,11 @@ public class BlogActionService {
             return;
         }
         if (blog.bestCommentId() != null) {
-            repository.findComment(blog.bestCommentId()).ifPresent(previous ->
-                    points.withdrawAll(previous.authorId(), "COMMENT", previous.id(), "BEST_ANSWER_CHANGED"));
+            repository.findComment(blog.bestCommentId()).ifPresent(previous -> {
+                // Both writers at once: another asker may be moving the points the other way at this moment
+                points.lockAccounts(previous.authorId(), answer.authorId());
+                points.withdrawAll(previous.authorId(), "COMMENT", previous.id(), "BEST_ANSWER_CHANGED");
+            });
         }
         repository.setBestComment(blogId, commentId);
         points.add(answer.authorId(), PointService.BEST_ANSWER, "BEST_ANSWER", "COMMENT", commentId);
@@ -229,8 +248,9 @@ public class BlogActionService {
 
     /**
      * Adds a comment (or an answer on a question), or a reply when {@code parentId} is set. The text goes
-     * through the keyword and link checks and is published at once (comments have no media to scan).
-     * The post's author, and the author of the comment being replied to, get a notification.
+     * through the keyword and link checks and is published at once (comments have no media to scan), unless it holds a
+     * suspicious word: then it waits for approval.
+     * The post's author, and the author of the comment being replied to, get a notification once it is published.
      * <p>
      * Anti-spam limits ("cần chốt", see the constants): one new comment every 15 s, 20 a day for a new account, and
      * the same long text on at most 3 other posts a day. Replies nest at most {@link #MAX_REPLY_DEPTH} deep.
@@ -249,43 +269,75 @@ public class BlogActionService {
                 throw ApiException.badRequest("Chuỗi trả lời đã quá dài. Hãy trả lời một bình luận ở phía trên.");
             }
         }
-        filter.check(content, userId);
+        Optional<Suspicion> suspicion = gate.screen(HoldGate.COMMENT, null, userId, List.of(), content);
+        filter.checkLinks(content, userId);
 
         Instant now = clock.instant();
         checkCommentLimits(userId, account.createdAt(), blogId, content, now);
-        long id = repository.insertComment(blogId, userId, parent == null ? null : parent.id(), content, now);
+        Long parentId = parent == null ? null : parent.id();
+        if (suspicion.isPresent()) {
+            long id = repository.insertComment(blogId, userId, parentId, content, "PROCESSING", now);
+            hold(id, suspicion.get(), false);
+            return id;
+        }
+        long id = repository.insertComment(blogId, userId, parentId, content, "PUBLISHED", now);
         repository.recountComments(blogId);
-
-        String who = me.displayName();
-        String word = "QA".equals(blog.type()) && parent == null ? "trả lời câu hỏi" : "bình luận bài";
-        if (blog.authorId() != userId) {
-            notifications.send(blog.authorId(), NotificationService.NEW_COMMENT,
-                    who + " đã " + word + " “" + blog.title() + "” của bạn.", refType(blog), blogId);
-        }
-        if (parent != null && parent.authorId() != userId && !parent.authorId().equals(blog.authorId())) {
-            notifications.send(parent.authorId(), NotificationService.NEW_COMMENT,
-                    who + " đã trả lời bình luận của bạn trong “" + blog.title() + "”.", refType(blog), blogId);
-        }
+        HeldComments.announce(notifications, blog, userId, me.displayName(), parent != null, parent);
         return id;
+    }
+
+    private void hold(long commentId, Suspicion suspicion, boolean announced) {
+        gate.hold(HoldGate.COMMENT, commentId, suspicion, announced);
+        HoldGate.afterCommit(() -> commentPublisher.judgeSoon(commentId));
     }
 
     /**
      * The writer changes the text of their own comment, reply or answer. The new text goes through the same
      * length, keyword and link checks as a new comment; the comment shows "đã sửa". Likes, replies and the
      * best-answer mark stay, and nobody is notified. A placeholder left by a deleted comment cannot be edited.
+     * <p>
+     * A text with a suspicious word hides the comment until it is approved (its replies stay under a placeholder, a
+     * best answer stops counting meanwhile). A waiting or refused comment whose new text holds none is published now;
+     * if it never was before, the people a new comment concerns are notified then.
+     * <p>
+     * The post and then the comment are locked first, so an edit and a Moderator's decision run one after the other.
      *
      * @return the post the comment belongs to, so the page can reload it
      */
     public long updateComment(AppUserPrincipal me, long commentId, CommentUpdateRequest request) {
         long userId = member(me);
-        CommentRow comment = publishedComment(commentId);
+        CommentRow comment = repository.findComment(commentId).filter(c -> editable(c, userId))
+                .orElseThrow(BlogActionService::commentNotFound);
+        BlogRow blog = lockedPublishedBlog(comment.blogId(), null);
         if (comment.authorId() != userId) {
             throw new ApiException(HttpStatus.FORBIDDEN, NO_PERMISSION);
         }
         String content = commentText(request == null ? null : request.content());
-        filter.check(content, userId);
+        comment = repository.lockComment(commentId).filter(c -> editable(c, userId))
+                .orElseThrow(BlogActionService::commentNotFound);
+        Optional<Suspicion> suspicion = gate.screen(HoldGate.COMMENT, commentId, userId, List.of(), content);
+        filter.checkLinks(content, userId);
         repository.updateComment(commentId, content, clock.instant());
-        return comment.blogId();
+
+        boolean published = "PUBLISHED".equals(comment.status());
+        if (published && suspicion.isEmpty()) {
+            return blog.id();
+        }
+        boolean announced = published || gate.announced(HoldGate.COMMENT, commentId);
+        if (suspicion.isPresent()) {
+            repository.setCommentStatus(commentId, comment.status(), "PROCESSING");
+            hold(commentId, suspicion.get(), announced);
+        } else {
+            repository.setCommentStatus(commentId, comment.status(), "PUBLISHED");
+            gate.close(HoldGate.COMMENT, commentId);
+        }
+        repository.recountComments(blog.id());
+        if (suspicion.isEmpty() && !announced) {
+            CommentRow parent = comment.parentId() == null ? null
+                    : repository.findComment(comment.parentId()).orElse(null);
+            HeldComments.announce(notifications, blog, userId, me.displayName(), comment.parentId() != null, parent);
+        }
+        return blog.id();
     }
 
     /** The post and then the comment are locked before the like is written (same reason as {@link #likeBlog}). */
@@ -395,9 +447,11 @@ public class BlogActionService {
     public long deleteComment(AppUserPrincipal me, long commentId) {
         long userId = member(me);
         CommentRow comment = repository.findComment(commentId)
-                .filter(BlogActionService::deletable)
+                .filter(c -> c.authorId() == userId ? deletable(c) : shown(c))
                 .orElseThrow(BlogActionService::commentNotFound);
         if (comment.authorId() != userId) {
+            repository.findBlog(comment.blogId()).filter(BlogActionService::shown)
+                    .orElseThrow(BlogActionService::commentNotFound);
             throw new ApiException(HttpStatus.FORBIDDEN, NO_PERMISSION);
         }
         BlogRow blog = repository.lockBlog(comment.blogId()).orElseThrow(BlogActionService::commentNotFound);
@@ -408,6 +462,7 @@ public class BlogActionService {
         }
         points.withdrawAll(userId, "COMMENT", commentId, "CONTENT_DELETED");
         reports.closeCasesOf("COMMENT", List.of(commentId));
+        gate.close(HoldGate.COMMENT, commentId);
         if (repository.hasReplies(commentId)) {
             repository.blankComment(commentId, clock.instant());
         } else {
@@ -522,21 +577,18 @@ public class BlogActionService {
 
     /**
      * Actions need a published post of the expected kind (null = either) by an active account; anything else is
-     * "not found" (MSG19).
+     * "not found" (MSG19). The post row stays locked until the action ends (see the class comment).
      */
-    private BlogRow publishedBlog(long blogId, String kind) {
-        return repository.findBlog(blogId)
-                .filter(b -> kind == null || kind.equals(b.type()))
-                .filter(b -> "PUBLISHED".equals(b.status()) && b.authorActive())
-                .orElseThrow(BlogActionService::notFound);
-    }
-
-    /** {@link #publishedBlog}, with the post row locked until the action ends (see the class comment). */
     private BlogRow lockedPublishedBlog(long blogId, String kind) {
         return repository.lockBlog(blogId)
                 .filter(b -> kind == null || kind.equals(b.type()))
-                .filter(b -> "PUBLISHED".equals(b.status()) && b.authorActive())
+                .filter(BlogActionService::shown)
                 .orElseThrow(BlogActionService::notFound);
+    }
+
+    /** A post others can see and act on: published, by an active account. To others anything else is "not found". */
+    private static boolean shown(BlogRow blog) {
+        return "PUBLISHED".equals(blog.status()) && blog.authorActive();
     }
 
     /** What a notification opens: BLOG for a post, QUESTION for a question (the Hỏi-Đáp page). */
@@ -545,18 +597,16 @@ public class BlogActionService {
     }
 
     /** A comment others can see and act on: published, by an active account. */
-    private static boolean shown(CommentRow comment) {
+    static boolean shown(CommentRow comment) {
         return "PUBLISHED".equals(comment.status()) && comment.authorActive();
     }
 
-    private CommentRow publishedComment(long commentId) {
-        CommentRow comment = repository.findComment(commentId).filter(BlogActionService::shown)
-                .orElseThrow(BlogActionService::commentNotFound);
-        publishedBlog(comment.blogId(), null);
-        return comment;
+    /** What this member finds when they edit: a shown comment, or their own while it waits or after it was refused. */
+    private static boolean editable(CommentRow comment, long userId) {
+        return shown(comment) || comment.authorId() == userId && deletable(comment);
     }
 
-    /** {@link #publishedComment} with the post row and then the comment row locked until the action ends. */
+    /** A shown comment of a published post, with the post row and then the comment row locked until the action ends. */
     private CommentRow lockedShownComment(long commentId) {
         CommentRow comment = repository.findComment(commentId).filter(BlogActionService::shown)
                 .orElseThrow(BlogActionService::commentNotFound);
@@ -565,9 +615,9 @@ public class BlogActionService {
                 .orElseThrow(BlogActionService::commentNotFound);
     }
 
-    /** The writer may delete a published comment, or one of theirs still being processed. */
+    /** The writer may delete a published comment, or one of theirs that waits for approval or was refused. */
     private static boolean deletable(CommentRow comment) {
-        return "PUBLISHED".equals(comment.status()) || "PROCESSING".equals(comment.status());
+        return Set.of("PUBLISHED", "PROCESSING", "REJECTED").contains(comment.status());
     }
 
     private static ApiException notFound() {

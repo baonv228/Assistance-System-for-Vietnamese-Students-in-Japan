@@ -47,8 +47,8 @@ abstract class QuestionTestSupport extends UseCaseTestBase {
             + "viết hoặc review mỗi ngày). Vui lòng thử lại vào ngày mai.";
     static final String VIDEO_LIMIT = "Bạn đã đạt giới hạn video trong ngày của tài khoản mới (tối đa 1 video mỗi "
             + "ngày). Hãy bỏ video hoặc thử lại vào ngày mai.";
-    static final String BANNED = "vay nóng";
-    static final String MSG36 = "Chưa đăng được: nội dung chứa từ khóa không được phép “vay nóng”. Hãy sửa rồi gửi lại.";
+    static final String BANNED = "soi kèo";
+    static final String MSG36 = "Chưa đăng được: nội dung chứa từ khóa không được phép “soi kèo”. Hãy sửa rồi gửi lại.";
 
     /** "Hãy nhập …" and friends are 400 with one message per field in {@code data}. */
     static final String KEYWORD_TOO_LONG = "Từ khóa tìm kiếm tối đa 100 ký tự.";

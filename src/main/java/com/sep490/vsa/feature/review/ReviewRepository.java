@@ -1,6 +1,8 @@
 package com.sep490.vsa.feature.review;
 
 import com.sep490.vsa.common.usage.UsageCounters;
+import com.sep490.vsa.feature.moderation.hold.HoldGate;
+import com.sep490.vsa.feature.moderation.hold.HoldRepository;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
@@ -37,6 +39,10 @@ public class ReviewRepository {
         return jdbc.query("SELECT id, role, status, created_at FROM users WHERE id = ? AND deleted_at IS NULL",
                 (rs, i) -> new Account(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getTimestamp(4).toInstant()),
                 userId).stream().findFirst();
+    }
+
+    public String displayName(long userId) {
+        return jdbc.queryForObject("SELECT display_name FROM users WHERE id = ?", String.class, userId);
     }
 
     public record PlaceRef(long id, String name, String status, Long mergedIntoId) {
@@ -112,8 +118,16 @@ public class ReviewRepository {
     public record ReviewRow(long id, long authorId, Long placeId, int rating, String content, String status) {
     }
 
-    /** @param lock {@code SELECT … FOR UPDATE}, for edits and deletes */
+    /**
+     * @param lock {@code SELECT … FOR UPDATE}, for edits, deletes and publishing (READ COMMITTED). The place is locked
+     *             first, shared: a new status needs that lock anyway (the foreign key lies on idx_reviews_place, which
+     *             holds the status), and a Moderator who rejects a pin or merges places locks the place, then its reviews
+     */
     public Optional<ReviewRow> review(long reviewId, boolean lock) {
+        if (lock) {
+            jdbc.queryForList("SELECT p.id FROM reviews r JOIN places p ON p.id = r.place_id WHERE r.id = ? FOR SHARE OF p",
+                    Long.class, reviewId);
+        }
         return jdbc.query("SELECT id, author_id, place_id, rating, content, status FROM reviews WHERE id = ?"
                         + (lock ? " FOR UPDATE" : ""),
                 (rs, i) -> new ReviewRow(rs.getLong(1), rs.getLong(2), (Long) rs.getObject(3), rs.getInt(4),
@@ -142,14 +156,31 @@ public class ReviewRepository {
     }
 
     /**
-     * Place reviews still PROCESSING since before {@code before}, oldest first (picked up by the retry job). Event
-     * reviews are left to {@code EventReviewPublishService}.
+     * Place reviews still PROCESSING since before {@code before}, after id {@code afterId}, oldest first (picked up by
+     * the retry job page by page, so reviews that wait long never keep the others from being looked at). Event reviews
+     * are left to {@code EventReviewPublishService}; nothing is done any more for a deleted account.
      */
-    public List<Long> processingIds(Instant before, int limit) {
+    public List<Long> processingIds(Instant before, long afterId, int limit) {
+        return processingIds(before, afterId, limit, "");
+    }
+
+    /**
+     * The same in two halves, so reviews that wait for a Moderator for days take no place among the others (V46 only).
+     *
+     * @param forModerator true = those only a Moderator's decision is missing for, false = all the others
+     */
+    public List<Long> processingIds(Instant before, long afterId, int limit, boolean forModerator) {
+        return processingIds(before, afterId, limit, (forModerator ? "AND " : "AND NOT ")
+                + HoldRepository.waitsForModerator(HoldGate.REVIEW, "r.id", "review_id"));
+    }
+
+    private List<Long> processingIds(Instant before, long afterId, int limit, String only) {
         return jdbc.query("""
-                SELECT id FROM reviews WHERE status = 'PROCESSING' AND event_id IS NULL AND updated_at < ?
-                ORDER BY updated_at LIMIT ?""",
-                (rs, i) -> rs.getLong(1), Timestamp.from(before), limit);
+                SELECT r.id FROM reviews r JOIN users u ON u.id = r.author_id
+                WHERE r.status = 'PROCESSING' AND r.event_id IS NULL AND r.updated_at < ? AND r.id > ?
+                  AND u.status <> 'DELETED' %s
+                ORDER BY r.id LIMIT ?""".formatted(only),
+                (rs, i) -> rs.getLong(1), Timestamp.from(before), afterId, limit);
     }
 
     public boolean awarded(long reviewId) {

@@ -226,9 +226,9 @@ class QaFlowTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.data.title").value("Hãy nhập câu hỏi."));
         mvc.perform(withCsrf(post("/api/questions"), asker).contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"title\":\"Ai biết chỗ vay nóng " + word + "?\",\"topicIds\":[" + topic + "]}"))
+                        .content("{\"title\":\"Ai biết chỗ soi kèo " + word + "?\",\"topicIds\":[" + topic + "]}"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("“vay nóng”")));
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("“soi kèo”")));
         mvc.perform(post("/api/questions").contentType(MediaType.APPLICATION_JSON)
                         .cookie(new Cookie("XSRF-TOKEN", CSRF)).header("X-XSRF-TOKEN", CSRF)
                         .content("{\"title\":\"t\",\"topicIds\":[" + topic + "]}"))

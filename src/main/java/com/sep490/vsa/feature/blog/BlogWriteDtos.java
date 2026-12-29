@@ -40,9 +40,11 @@ public final class BlogWriteDtos {
     /**
      * Answer of create and update.
      *
-     * @param status PUBLISHED, or PROCESSING (photos/video are being scanned, only the author sees it)
+     * @param status PUBLISHED, or PROCESSING (photos/video are being scanned or it waits for approval, only the author
+     *               sees it)
+     * @param held   the suspicious word it waits for approval because of, or null
      */
-    public record Created(Long id, String type, String status) {
+    public record Created(Long id, String type, String status, String held) {
     }
 
     /**
@@ -58,9 +60,11 @@ public final class BlogWriteDtos {
      * The edit form ("Sửa bài" / "Sửa câu hỏi"): what the post holds now plus the same options as a new post.
      *
      * @param status PUBLISHED, PROCESSING or REJECTED
+     * @param held   the suspicious word it waits for approval because of, or null
      */
     public record EditData(Long id, String type, String status, String title, String content, List<Long> topicIds,
-                           List<BlogDtos.PlaceRef> places, List<EditMedia> media, ComposeOptions options) {
+                           List<BlogDtos.PlaceRef> places, List<EditMedia> media, ComposeOptions options,
+                           String held) {
     }
 
     /**
@@ -84,8 +88,13 @@ public final class BlogWriteDtos {
                         int pinsUsed, int pinsLimit, int videosUsed, int videosLimit) {
     }
 
+    /** Posts and questions written today against the limit of every member, whatever the age of the account. */
+    public record DailyPosts(int used, int limit) {
+    }
+
     /** @param canPostLinks the author has an identity tag (BR-22) */
-    public record ComposeOptions(List<TopicOption> topics, Limits limits, Quota quota, boolean canPostLinks) {
+    public record ComposeOptions(List<TopicOption> topics, Limits limits, Quota quota, boolean canPostLinks,
+                                 DailyPosts dailyPosts) {
     }
 
     /** A published "Cảnh báo lừa đảo" post (not a question) linked to a place: the Map shows "!" on that pin (BR-13). */

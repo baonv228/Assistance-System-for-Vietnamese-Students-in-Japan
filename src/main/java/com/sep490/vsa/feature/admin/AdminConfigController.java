@@ -69,19 +69,19 @@ public class AdminConfigController {
     public ApiResponse<BannedKeywordItem> addBannedKeyword(
             @RequestBody CreateBannedKeywordRequest request,
             @AuthenticationPrincipal AppUserPrincipal me) {
-        BannedKeywordItem item = configService.addBannedKeyword(request.keyword(), me);
+        BannedKeywordItem item = configService.addBannedKeyword(request.keyword(), request.level(), me);
         return ApiResponse.ok("Thêm từ khóa cấm thành công", item);
     }
 
     /**
-     * Sửa chữ của một từ khóa cấm. Chữ mới giống hệt chữ cũ thì không ghi gì và trả lời "không có thay đổi".
+     * Sửa chữ hoặc mức xử lý của một từ khóa cấm. Cả hai như cũ thì không ghi gì và trả lời "không có thay đổi".
      */
     @PutMapping("/keywords/{id}")
     public ApiResponse<BannedKeywordItem> updateBannedKeyword(
             @PathVariable("id") Long id,
             @RequestBody CreateBannedKeywordRequest request,
             @AuthenticationPrincipal AppUserPrincipal me) {
-        BannedKeywordItem item = configService.updateBannedKeyword(id, request.keyword(), me);
+        BannedKeywordItem item = configService.updateBannedKeyword(id, request.keyword(), request.level(), me);
         return item == null
                 ? ApiResponse.ok(AdminUserController.NO_CHANGE, null)
                 : ApiResponse.ok("Sửa từ khóa cấm thành công", item);

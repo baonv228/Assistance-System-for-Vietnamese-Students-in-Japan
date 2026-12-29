@@ -6,6 +6,7 @@ import com.sep490.vsa.common.settings.SystemSettings;
 import com.sep490.vsa.feature.blog.BlogWriteDtos.ComposeOptions;
 import com.sep490.vsa.feature.blog.BlogWriteDtos.CreateRequest;
 import com.sep490.vsa.feature.blog.BlogWriteDtos.Created;
+import com.sep490.vsa.feature.blog.BlogWriteDtos.DailyPosts;
 import com.sep490.vsa.feature.blog.BlogWriteDtos.EditData;
 import com.sep490.vsa.feature.blog.BlogWriteDtos.EditMedia;
 import com.sep490.vsa.feature.blog.BlogWriteDtos.Limits;
@@ -21,15 +22,16 @@ import com.sep490.vsa.feature.media.InvalidMediaException;
 import com.sep490.vsa.feature.media.MediaService;
 import com.sep490.vsa.feature.media.MediaService.Prepared;
 import com.sep490.vsa.feature.moderation.ContentFilter;
+import com.sep490.vsa.feature.moderation.hold.HoldGate;
+import com.sep490.vsa.feature.moderation.hold.HoldGate.Suspicion;
 import com.sep490.vsa.feature.place.PlaceService;
 import com.sep490.vsa.feature.place.PlaceService.PlacePicks;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -43,6 +45,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -53,8 +56,12 @@ import java.util.Set;
  * <ol>
  *   <li>Required fields and lengths, plus the photo/video files themselves (MSG02, MSG08, MSG37).</li>
  *   <li>Links (BR-22): only accounts with an identity tag may post links; nobody may use short links.</li>
- *   <li>New-account limit (BR-07): under 7 days old, at most 3 posts or reviews and 1 video a day (MSG44).</li>
- *   <li>Banned keywords (MSG36); the page keeps what was typed.</li>
+ *   <li>New-account limit (BR-07): under 7 days old, at most 3 posts or reviews and 1 video a day (MSG44). Then, for
+ *       every account, {@link BlogWriteRules#POSTS_PER_DAY} posts and questions a day, since each one earns points. An
+ *       edit is not a new post.</li>
+ *   <li>Banned keywords (MSG36); the page keeps what was typed. A suspicious word does not refuse the post: it waits
+ *       for approval ({@link HoldGate}).</li>
+ *   <li>Not a post or question the member already has, sent again ({@link BlogWriteRules.Text}); new posts only.</li>
  * </ol>
  * Places come from ASVSJ ({@code placeIds}) or straight from OpenStreetMap ({@code externalPlaceIds}): step 1 also
  * checks that the map places exist (Nominatim lookup, before the transaction) and the save adds them to ASVSJ
@@ -76,7 +83,7 @@ public class BlogWriteService {
     /** Days are counted in Japan time, where the users live. */
     static final ZoneId JAPAN = ZoneId.of("Asia/Tokyo");
 
-    /** A post can be edited while it is published, waiting for its scan or rejected by it. */
+    /** A post can be edited while it is published, waiting (for its scan, for approval) or refused. */
     static final Set<String> EDITABLE = Set.of("PUBLISHED", "PROCESSING", "REJECTED");
 
     private final BlogWriteRepository repository;
@@ -86,13 +93,15 @@ public class BlogWriteService {
     private final SystemSettings settings;
     private final BlogPublishService publisher;
     private final PlaceService places;
+    private final HoldGate gate;
     private final TransactionTemplate tx;
     private final Clock clock;
     private final String mediaBaseUrl;
 
     public BlogWriteService(BlogWriteRepository repository, BlogFeedRepository feedRepository, ContentFilter filter,
                             MediaService media, SystemSettings settings, BlogPublishService publisher,
-                            PlaceService places, PlatformTransactionManager transactionManager, Clock clock,
+                            PlaceService places, HoldGate gate, PlatformTransactionManager transactionManager,
+                            Clock clock,
                             @Value("${app.media.public-base-url:/media/}") String mediaBaseUrl) {
         this.repository = repository;
         this.feedRepository = feedRepository;
@@ -101,7 +110,10 @@ public class BlogWriteService {
         this.settings = settings;
         this.publisher = publisher;
         this.places = places;
+        this.gate = gate;
         this.tx = new TransactionTemplate(transactionManager);
+        // What is read after waiting for the post's lock is what the others saved (a Moderator's decision)
+        this.tx.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
         this.clock = clock;
         this.mediaBaseUrl = mediaBaseUrl;
     }
@@ -112,8 +124,13 @@ public class BlogWriteService {
     @Transactional(readOnly = true)
     public ComposeOptions compose(AppUserPrincipal me) {
         Account account = member(me);
+        return composeOptions(account);
+    }
+
+    private ComposeOptions composeOptions(Account account) {
         return new ComposeOptions(repository.activeTopics(), limits(), quota(account),
-                filter.hasIdentityTag(account.id()));
+                filter.hasIdentityTag(account.id()),
+                new DailyPosts(postsOfDay(account.id(), LocalDate.ofInstant(clock.instant(), JAPAN)), postsPerDay()));
     }
 
     @Transactional(readOnly = true)
@@ -125,7 +142,7 @@ public class BlogWriteService {
 
     /**
      * Step 1 runs before the database transaction (decoding photos can take a moment and must not hold a
-     * connection); steps 2 to 5 run in one transaction so the daily-limit lock covers the save.
+     * connection); steps 2 to 6 run in one transaction so the daily-limit lock covers the save.
      */
     public Created create(AppUserPrincipal me, String kind, CreateRequest request, List<MultipartFile> images,
                           MultipartFile video) {
@@ -203,7 +220,7 @@ public class BlogWriteService {
         return files == null ? List.of() : files.stream().filter(f -> f != null && !f.isEmpty()).toList();
     }
 
-    /** Steps 2 to 5, inside one transaction. */
+    /** Steps 2 to 6, inside one transaction. */
     private Created save(Account account, Draft d, List<Prepared> files, boolean withVideo, PlacePicks picks) {
         long authorId = account.id();
 
@@ -212,19 +229,28 @@ public class BlogWriteService {
         filter.checkLinks(d.content(), authorId);
         filter.checkQrCodes(MediaService.qrCodesOfPhotos(files), authorId);
 
-        // 3. New-account daily limit (BR-07, MSG44). The usage row stays locked until the post is saved.
+        // 3. New-account daily limit (BR-07, MSG44), then the limit of every member. The usage row stays locked until the
+        // post is saved, so two posts sent together are checked one after the other.
         Instant now = clock.instant();
         LocalDate today = LocalDate.ofInstant(now, JAPAN);
         checkDailyLimit(account, today, true, withVideo, now);
+        checkPostsOfDay(authorId, today);
 
         // 4. Banned keywords (MSG36), title and content checked separately, then what the photos' QR codes hold
-        filter.checkKeywords(d.title());
-        filter.checkKeywords(d.content());
+        // A suspicious word does not refuse the post: it waits for approval.
+        Optional<Suspicion> suspicion = gate.screen(HoldGate.BLOG, null, authorId, List.of(), d.title(), d.content());
         filter.checkQrKeywords(MediaService.qrCodesOfPhotos(files));
 
-        // 5. Save. The topics are read again and kept FOR SHARE (a Moderator may have hidden or deleted one since
+        // 5. The same post again, also when "Đăng" was sent twice
+        checkNotRepeated(authorId, d, now);
+
+        // 6. Save. The topics are read again and kept FOR SHARE (a Moderator may have hidden or deleted one since
         // step 1). New map places are added first; then every place must still be on the map (a Moderator may
-        // have removed one since step 1)
+        // have removed one since step 1). A post published now is paid at the end: its author's row is locked first
+        boolean waits = !files.isEmpty() || suspicion.isPresent();
+        if (!waits) {
+            repository.lockAuthor(authorId);
+        }
         checkTopicsStillOffered(d.topicIds());
         Set<Long> placeSet = new LinkedHashSet<>(d.placeIds());
         placeSet.addAll(places.save(picks, authorId));
@@ -233,8 +259,7 @@ public class BlogWriteService {
             String gone = "Có địa điểm không còn trên bản đồ. Hãy chọn lại địa điểm.";
             throw ApiException.invalid(gone, Map.of("placeIds", gone));
         }
-        boolean withMedia = !files.isEmpty();
-        String status = withMedia ? "PROCESSING" : "PUBLISHED";
+        String status = waits ? "PROCESSING" : "PUBLISHED";
         long blogId = repository.insertBlog(authorId, d.type(), d.title(), d.content(), status, now);
         repository.linkTopics(blogId, d.topicIds());
         repository.linkPlaces(blogId, placeIds);
@@ -243,18 +268,19 @@ public class BlogWriteService {
             repository.linkMedia(blogId, media.save(authorId, "blog", file), order++);
         }
         repository.addUsage(authorId, today, 1, withVideo ? 1 : 0);
-        if (withMedia) {
-            // Scan only after the post and its files are really saved
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    publisher.scanSoon(blogId);
-                }
-            });
+        return publishOrWait(authorId, blogId, d.type(), status, suspicion);
+    }
+
+    /** A post that must wait is held and looked at once it is really saved; any other earns its points now. */
+    private Created publishOrWait(long authorId, long blogId, String type, String status,
+                                  Optional<Suspicion> suspicion) {
+        if ("PROCESSING".equals(status)) {
+            suspicion.ifPresent(s -> gate.hold(HoldGate.BLOG, blogId, s, false));
+            HoldGate.afterCommit(() -> publisher.scanSoon(blogId));
         } else {
             publisher.awardOnce(authorId, blogId);
         }
-        return new Created(blogId, d.type(), status);
+        return new Created(blogId, type, status, suspicion.map(Suspicion::keyword).orElse(null));
     }
 
     // ---------------------------------------------------------------- edit ("Sửa bài", "Sửa câu hỏi")
@@ -270,8 +296,8 @@ public class BlogWriteService {
         return new EditData(blog.id(), blog.type(), blog.status(), blog.title(), blog.content(),
                 repository.topicIds(blogId),
                 feedRepository.placesOf(List.of(blogId)).getOrDefault(blogId, List.of()), attached,
-                new ComposeOptions(repository.activeTopics(), limits(), quota(account),
-                        filter.hasIdentityTag(account.id())));
+                composeOptions(account),
+                "PROCESSING".equals(blog.status()) ? gate.keyword(HoldGate.BLOG, blogId).orElse(null) : null);
     }
 
     /**
@@ -320,9 +346,10 @@ public class BlogWriteService {
             checkDailyLimit(account, today, false, true, now);
         }
 
-        // 4. Banned keywords (MSG36)
-        filter.checkKeywords(d.title());
-        filter.checkKeywords(d.content());
+        // 4. Banned keywords (MSG36); a suspicious word, also one read in a kept photo or video, holds this version
+        // unless it was approved before
+        Optional<Suspicion> suspicion = gate.screen(HoldGate.BLOG, blogId, authorId,
+                keep.stream().map(AttachedMedia::id).toList(), d.title(), d.content());
         filter.checkQrKeywords(MediaService.qrCodesOfPhotos(checked.files()));
 
         // 5. Save; the topics first, before the post's links are touched (see checkTopicsStillOffered)
@@ -351,7 +378,7 @@ public class BlogWriteService {
         }
 
         boolean newFiles = !checked.files().isEmpty();
-        boolean waiting = newFiles || !"PUBLISHED".equals(blog.status())
+        boolean waiting = newFiles || suspicion.isPresent() || !"PUBLISHED".equals(blog.status())
                 && remaining.stream().anyMatch(m -> !"PASSED".equals(m.scanStatus()));
         String status = waiting ? "PROCESSING" : "PUBLISHED";
         repository.updateBlog(blogId, d.title(), d.content(), status, now);
@@ -362,29 +389,26 @@ public class BlogWriteService {
         if (countVideo) {
             repository.addUsage(authorId, today, 0, 1);
         }
-        if ("PROCESSING".equals(status)) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    publisher.scanSoon(blogId);
-                }
-            });
-        } else {
-            publisher.awardOnce(authorId, blogId);
+        if (suspicion.isEmpty()) {
+            gate.close(HoldGate.BLOG, blogId);   // the version that waited is no longer there
         }
-        return new Created(blogId, d.type(), status);
+        return publishOrWait(authorId, blogId, d.type(), status, suspicion);
     }
 
     /**
      * The post the author may edit: their own, of the page's kind, PUBLISHED, PROCESSING or REJECTED. A post hidden
-     * by reports or removed by a Moderator answers MSG19 like a missing one; someone else's post answers MSG18.
+     * by reports or removed by a Moderator answers MSG19 like a missing one, and so does someone else's post that this
+     * member cannot see; someone else's published post answers MSG18.
      */
     private EditableBlog editable(Account account, String kind, long blogId, boolean lock) {
         EditableBlog blog = repository.editableBlog(blogId, lock)
                 .filter(b -> b.type().equals(kind) && EDITABLE.contains(b.status()))
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, BlogDetailService.NOT_FOUND));
         if (!blog.authorId().equals(account.id())) {
-            throw new ApiException(HttpStatus.FORBIDDEN, NO_PERMISSION);
+            boolean shown = "PUBLISHED".equals(blog.status())
+                    && repository.account(blog.authorId()).filter(a -> "ACTIVE".equals(a.status())).isPresent();
+            throw shown ? new ApiException(HttpStatus.FORBIDDEN, NO_PERMISSION)
+                    : new ApiException(HttpStatus.NOT_FOUND, BlogDetailService.NOT_FOUND);
         }
         return blog;
     }
@@ -424,6 +448,39 @@ public class BlogWriteService {
             throw ApiException.tooManyRequests("Bạn đã đạt giới hạn video trong ngày của tài khoản mới (tối đa "
                     + videosLimit + " video mỗi ngày). Hãy bỏ video hoặc thử lại vào ngày mai.");
         }
+    }
+
+    /** Every post earns points: a member writes a limited number a day, whatever the age of the account. */
+    private void checkPostsOfDay(long authorId, LocalDate today) {
+        int limit = postsPerDay();
+        if (postsOfDay(authorId, today) >= limit) {
+            throw ApiException.tooManyRequests("Hôm nay bạn đã đăng đủ " + limit + " bài viết và câu hỏi (mức tối đa"
+                    + " mỗi ngày). Nội dung vẫn còn trên trang này, bạn hãy đăng vào ngày mai.");
+        }
+    }
+
+    private int postsOfDay(long authorId, LocalDate day) {
+        return repository.countPosts(authorId, day.atStartOfDay(JAPAN).toInstant(),
+                day.plusDays(1).atStartOfDay(JAPAN).toInstant());
+    }
+
+    /** Never fewer than what the Admin allows a new account. */
+    private int postsPerDay() {
+        return Math.max(BlogWriteRules.POSTS_PER_DAY, settings.getInt(SystemSettings.POSTS_PER_DAY, 3));
+    }
+
+    /** The same text again, sent twice or on purpose, in Blog or in Hỏi-Đáp. */
+    private void checkNotRepeated(long authorId, Draft d, Instant now) {
+        BlogWriteRules.Text text = BlogWriteRules.Text.of(d.title(), d.content());
+        repository.ownPostsSince(authorId, now.minus(Duration.ofDays(BlogWriteRules.REPEATED_DAYS)),
+                        BlogWriteRules.REPEATED_SCAN).stream()
+                .filter(p -> text.repeats(BlogWriteRules.Text.of(p.title(), p.content())))
+                .findFirst()
+                .ifPresent(p -> {
+                    throw ApiException.conflict("Bạn đã đăng nội dung này ở " + ("QA".equals(p.type()) ? "câu hỏi"
+                            : "bài viết") + " “" + p.title() + "”. Hãy viết nội dung khác; nếu muốn bổ sung, hãy sửa"
+                            + " bài cũ.");
+                });
     }
 
     static boolean isNewAccount(Account account, int newDays, Instant now) {

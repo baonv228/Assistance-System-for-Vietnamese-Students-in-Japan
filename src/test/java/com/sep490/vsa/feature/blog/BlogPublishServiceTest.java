@@ -9,6 +9,8 @@ import com.sep490.vsa.feature.blog.BlogWriteRepository.PendingBlog;
 import com.sep490.vsa.feature.media.MediaService;
 import com.sep490.vsa.feature.moderation.ContentFilter;
 import com.sep490.vsa.feature.moderation.MediaScanService;
+import com.sep490.vsa.feature.moderation.hold.HoldAiStep;
+import com.sep490.vsa.feature.moderation.hold.HoldGates;
 import com.sep490.vsa.feature.notification.NotificationService;
 import com.sep490.vsa.feature.user.PointService;
 import org.junit.jupiter.api.BeforeEach;
@@ -35,6 +37,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
+import static com.sep490.vsa.feature.moderation.hold.HoldGates.blocked;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -43,6 +46,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -91,12 +95,12 @@ class BlogPublishServiceTest {
         points = mock(PointService.class);
         notifications = mock(NotificationService.class);
         txManager = mock(PlatformTransactionManager.class);
-        service = new BlogPublishService(repository, scanner, media, filter, points, notifications, txManager,
+        service = new BlogPublishService(repository, scanner, media, HoldGates.off(filter),
+                mock(HoldAiStep.class), mock(HeldPosts.class), points, notifications, txManager,
                 Clock.fixed(NOW, ZoneOffset.UTC));
         when(repository.pendingBlog(BLOG_ID)).thenReturn(Optional.of(pending(TITLE, CONTENT, "PROCESSING")));
         when(repository.lockBlog(BLOG_ID)).thenReturn(Optional.of(pending(TITLE, CONTENT, "PROCESSING")));
         when(repository.setStatus(anyLong(), anyString(), anyString())).thenReturn(true);
-        when(filter.bannedKeyword(any())).thenReturn(Optional.empty());
         when(scanner.rejectionReason(any())).thenReturn(Optional.empty());
     }
 
@@ -275,7 +279,7 @@ class BlogPublishServiceTest {
             String title = "Kèo fb88 cuối tuần";
             when(repository.pendingBlog(BLOG_ID)).thenReturn(Optional.of(pending(title, CONTENT, "PROCESSING")));
             when(repository.lockBlog(BLOG_ID)).thenReturn(Optional.of(pending(title, CONTENT, "PROCESSING")));
-            when(filter.bannedKeyword(title)).thenReturn(Optional.of("fb88"));
+            when(filter.inspect(title, CONTENT)).thenReturn(blocked("fb88"));
             when(repository.mediaStates(BLOG_ID)).thenReturn(List.of(file(701, "PROCESSING")));
 
             service.process(BLOG_ID);
@@ -291,43 +295,42 @@ class BlogPublishServiceTest {
         @Test
         @DisplayName("UTC-234 Nội dung có từ khóa cấm (tiêu đề sạch): bị từ chối với từ khóa trong nội dung")
         void utc234_bannedKeywordInContent_rejected() {
-            String content = "Ai cần nhà cái uy tín thì nhắn mình";
+            String content = "Ai cần soi kèo thì nhắn mình";
             when(repository.pendingBlog(BLOG_ID)).thenReturn(Optional.of(pending(TITLE, content, "PROCESSING")));
             when(repository.lockBlog(BLOG_ID)).thenReturn(Optional.of(pending(TITLE, content, "PROCESSING")));
-            when(filter.bannedKeyword(content)).thenReturn(Optional.of("nhà cái"));
+            when(filter.inspect(TITLE, content)).thenReturn(blocked("soi kèo"));
 
             service.process(BLOG_ID);
 
             verify(scanner, never()).scan(anyLong());
             verify(notifications).send(AUTHOR_ID, "CONTENT_REJECTED",
-                    rejected(TITLE, "có từ khóa không được phép “nhà cái”"), "BLOG", BLOG_ID);
+                    rejected(TITLE, "có từ khóa không được phép “soi kèo”"), "BLOG", BLOG_ID);
         }
 
         @Test
-        @DisplayName("UTC-235 Cả tiêu đề và nội dung có từ khóa: nêu từ khóa của tiêu đề, không xét nội dung")
+        @DisplayName("UTC-235 Cả tiêu đề và nội dung có từ khóa: nêu từ khóa của tiêu đề (xét trước nội dung)")
         void utc235_titleKeywordNamedFirst() {
             String title = "Kèo fb88 cuối tuần";
-            String content = "Chơi casino online";
+            String content = "Vào soi kèo với mình";
             when(repository.pendingBlog(BLOG_ID)).thenReturn(Optional.of(pending(title, content, "PROCESSING")));
             when(repository.lockBlog(BLOG_ID)).thenReturn(Optional.of(pending(title, content, "PROCESSING")));
-            when(filter.bannedKeyword(title)).thenReturn(Optional.of("fb88"));
-            when(filter.bannedKeyword(content)).thenReturn(Optional.of("casino"));
+            when(filter.inspect(title, content)).thenReturn(blocked("fb88"));
 
             service.process(BLOG_ID);
 
             verify(notifications).send(AUTHOR_ID, "CONTENT_REJECTED",
                     rejected(title, "có từ khóa không được phép “fb88”"), "BLOG", BLOG_ID);
-            verify(filter, never()).bannedKeyword(content);
+            verify(filter, atLeastOnce()).inspect(title, content);
         }
 
         @Test
         @DisplayName("UTC-236 Admin thêm từ khóa trong lúc quét: tệp đã quét nhưng bài vẫn bị từ chối trước khi đăng, không cộng điểm")
         void utc236_keywordAddedDuringTheScan_rejectedBeforePublishing() {
-            String content = "Ngắm hoa xong ghé tiệm pachinko gần ga Ueno";
+            String content = "Ngắm hoa xong vào nhóm chốt đơn gần ga Ueno";
             when(repository.pendingBlog(BLOG_ID)).thenReturn(Optional.of(pending(TITLE, content, "PROCESSING")));
             when(repository.lockBlog(BLOG_ID)).thenReturn(Optional.of(pending(TITLE, content, "PROCESSING")));
             files(List.of(file(701, "PROCESSING")), List.of(file(701, "PASSED")));
-            when(filter.bannedKeyword(content)).thenReturn(Optional.empty(), Optional.of("pachinko"));
+            when(filter.inspect(TITLE, content)).thenReturn(Optional.empty(), blocked("chốt đơn"));
 
             service.process(BLOG_ID);
 
@@ -335,7 +338,7 @@ class BlogPublishServiceTest {
             verify(repository).setStatus(BLOG_ID, "PROCESSING", "REJECTED");
             verify(repository, never()).setStatus(BLOG_ID, "PROCESSING", "PUBLISHED");
             verify(notifications).send(AUTHOR_ID, "CONTENT_REJECTED",
-                    rejected(TITLE, "có từ khóa không được phép “pachinko”"), "BLOG", BLOG_ID);
+                    rejected(TITLE, "có từ khóa không được phép “chốt đơn”"), "BLOG", BLOG_ID);
             verify(points, never()).add(anyLong(), anyInt(), anyString(), anyString(), any());
         }
 
@@ -415,6 +418,8 @@ class BlogPublishServiceTest {
         @DisplayName("UTC-243 Bài đang được quét thì lần gọi thứ hai cùng lúc bỏ qua (không quét hai lần)")
         void utc243_postAlreadyBeingScanned_secondCallSkipped() {
             files(List.of(file(701, "PROCESSING")), List.of(file(701, "PASSED")));
+            when(repository.pendingBlog(BLOG_ID)).thenReturn(Optional.of(pending(TITLE, CONTENT, "PROCESSING")),
+                    Optional.of(pending(TITLE, CONTENT, "PUBLISHED")));
             when(scanner.scan(701L)).thenAnswer(inv -> {
                 service.process(BLOG_ID);          // the retry job reaches the same post meanwhile
                 return "PASS";
@@ -422,7 +427,8 @@ class BlogPublishServiceTest {
 
             service.process(BLOG_ID);
 
-            verify(repository, times(1)).pendingBlog(BLOG_ID);
+            // The second call returned at once; the first one looked once more afterwards: nothing left to do
+            verify(repository, times(2)).pendingBlog(BLOG_ID);
             verify(scanner, times(1)).scan(701L);
             verify(repository, times(1)).setStatus(BLOG_ID, "PROCESSING", "PUBLISHED");
         }
