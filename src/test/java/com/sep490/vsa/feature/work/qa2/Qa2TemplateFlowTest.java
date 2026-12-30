@@ -116,7 +116,7 @@ class Qa2TemplateFlowTest extends Qa2Support {
         archive(me, archived);
         assertThat(fields(postAs(me, BASE + "/templates", js(template(archived, null, new int[]{1}, "09:00",
                 "12:00", 0, null, true)))).path("workPlaceId").asText()).isEqualTo("Nơi làm này đã lưu trữ.");
-        assertThat(count("work_shift_templates", me)).isZero();
+        assertThat(templateCount(me)).isZero();
     }
 
     @Test
@@ -129,7 +129,7 @@ class Qa2TemplateFlowTest extends Qa2Support {
         }
         assertThat(fields(postAs(me, BASE + "/templates", js(template(p, "Ca 21", new int[]{1}, "09:00", "10:00", 0,
                 null, true)))).path("name").asText()).isEqualTo("Bạn có tối đa 20 ca mẫu.");
-        assertThat(count("work_shift_templates", me)).isEqualTo(20);
+        assertThat(templateCount(me)).isEqualTo(20);
     }
 
     // ---------------------------------------------------------------- apply: statuses

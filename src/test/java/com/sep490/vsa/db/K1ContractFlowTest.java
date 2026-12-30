@@ -18,15 +18,6 @@ import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.test.context.ActiveProfiles;
 
 import javax.sql.DataSource;
-import java.math.BigInteger;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.security.KeyPair;
-import java.security.KeyPairGenerator;
-import java.security.interfaces.ECPrivateKey;
-import java.security.interfaces.ECPublicKey;
-import java.security.spec.ECGenParameterSpec;
 import java.sql.Connection;
 import java.sql.Timestamp;
 import java.time.Clock;
@@ -34,27 +25,16 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
-import java.util.Arrays;
-import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * K1 tester: the transition and the contract step against real MySQL, on a fresh random schema of the local test
- * server (same context properties as {@link K1MigrationFlowTest}, so no new context):
- * <ol>
- *   <li>at V35 (tables still there) {@link WebPushKeyStore} refuses to start without a pair and without a row, reads the
- *       row while the properties are blank, and prefers a configured pair;</li>
- *   <li>{@code docs/database/rut-gon-50-bang/contract/K1.sql} runs twice without error and drops exactly
- *       {@code featured_snapshots}, {@code daily_phrases}, {@code web_push_keys};</li>
- *   <li>after it, the K1 code still works on that schema: the missing table reads as "no row" (MySQL 1146 through
- *       Spring's exception translation, not a {@link DataAccessException} at start), a configured pair starts, and
- *       "Câu tiếng Nhật hôm nay" and "Bài nổi bật" are computed without the dropped tables.</li>
- * </ol>
- * The schema is dropped at the end.
+ * The last step of block K1 (V49) against real MySQL, on a fresh random schema of the local test server: it drops exactly
+ * {@code featured_snapshots}, {@code daily_phrases} and {@code web_push_keys}, and "Câu tiếng Nhật hôm nay" and "Bài nổi
+ * bật" are computed without them. (The server's Web Push key pair: {@code WebPushKeyStoreTest}.) Same context properties
+ * as {@link K1MigrationFlowTest}, so no new context; the schema is dropped at the end.
  */
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:mysql://localhost:3306/asvsj_test?createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=utf8&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true",
@@ -66,7 +46,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @ActiveProfiles("local")
 class K1ContractFlowTest {
 
-    private static final Path CONTRACT = Path.of("docs", "database", "rut-gon-50-bang", "contract", "K1.sql");
     private static final List<String> CONTRACT_TABLES = List.of("featured_snapshots", "daily_phrases", "web_push_keys");
 
     @Autowired
@@ -77,54 +56,22 @@ class K1ContractFlowTest {
     private SystemSettings settings;
 
     @Test
-    void theKeyStoreFollowsTheTransitionAndTheK1CodeWorksAfterTheContractStep() throws Exception {
+    void v49DropsExactlyTheThreeTablesAndTheCodeWorksAfterIt() throws Exception {
         String s = "asvsj_k1_contract_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
-        String[] configured = newPair();
-        String[] stored = newPair();
         try {
-            Flyway.configure().dataSource(dataSource).schemas(s).defaultSchema(s)
-                    .locations("classpath:db/migration").outOfOrder(true).load().migrate();
+            flyway(s, "48").migrate();
             assertThat(tables(s, CONTRACT_TABLES)).isEqualTo(3);
+            List<String> before = allTables(s);
+            assertThat(flyway(s, "49").migrate().migrationsExecuted).isEqualTo(1);
+            assertThat(allTables(s)).containsExactlyElementsOf(
+                    before.stream().filter(t -> !CONTRACT_TABLES.contains(t)).toList());
+            flyway(s, "latest").migrate();
 
             try (Connection connection = dataSource.getConnection()) {
                 String catalogBefore = connection.getCatalog();
                 connection.setCatalog(s);
                 try {
                     JdbcTemplate onSchema = new JdbcTemplate(new SingleConnectionDataSource(connection, true));
-
-                    // 1. V35, fresh database: the table is there but empty
-                    assertThatThrownBy(() -> new WebPushKeyStore(onSchema, "", ""))
-                            .isInstanceOf(IllegalStateException.class)
-                            .hasMessageContaining("VAPID_PUBLIC_KEY").hasMessageContaining("VAPID_PRIVATE_KEY");
-                    assertThat(new WebPushKeyStore(onSchema, configured[0], configured[1]).keys().publicKeyBase64Url())
-                            .isEqualTo(configured[0]);
-
-                    // ... the old row: read while the properties are blank, a configured pair wins (ERROR logged only)
-                    onSchema.update("INSERT INTO web_push_keys (id, public_key, private_key) VALUES (1, ?, ?)",
-                            stored[0], stored[1]);
-                    assertThat(new WebPushKeyStore(onSchema, " ", "").keys().publicKeyBase64Url()).isEqualTo(stored[0]);
-                    assertThat(new WebPushKeyStore(onSchema, configured[0], configured[1]).keys().publicKeyBase64Url())
-                            .isEqualTo(configured[0]);
-                    assertThat(onSchema.queryForObject("SELECT COUNT(*) FROM web_push_keys", Integer.class))
-                            .as("never writes the table").isEqualTo(1);
-                    assertThat(onSchema.queryForObject("SELECT public_key FROM web_push_keys", String.class))
-                            .isEqualTo(stored[0]);
-
-                    // 2. The contract step, twice
-                    for (int run = 0; run < 2; run++) {
-                        for (String statement : contractStatements()) {
-                            onSchema.execute(statement);
-                        }
-                    }
-                    assertThat(tables(s, CONTRACT_TABLES)).isZero();
-
-                    // 3. The K1 code after it
-                    assertThatThrownBy(() -> new WebPushKeyStore(onSchema, "", ""))
-                            .isInstanceOf(IllegalStateException.class)
-                            .isNotInstanceOf(DataAccessException.class)
-                            .hasMessageContaining("needs the server's VAPID key pair");
-                    assertThat(new WebPushKeyStore(onSchema, configured[0], configured[1]).keys().publicKeyBase64Url())
-                            .isEqualTo(configured[0]);
 
                     long author = user(onSchema, "k1c-author@test.local");
                     long reader = user(onSchema, "k1c-reader@test.local");
@@ -162,14 +109,14 @@ class K1ContractFlowTest {
         }
     }
 
-    /** The statements of the contract file: comment lines dropped, split at ";". */
-    private static List<String> contractStatements() throws Exception {
-        String sql = Files.readAllLines(CONTRACT, StandardCharsets.UTF_8).stream()
-                .filter(line -> !line.strip().startsWith("--"))
-                .reduce("", (a, b) -> a + "\n" + b);
-        List<String> statements = Arrays.stream(sql.split(";")).map(String::strip).filter(t -> !t.isEmpty()).toList();
-        assertThat(statements).hasSize(3).allMatch(t -> t.startsWith("DROP TABLE IF EXISTS "));
-        return statements;
+    private Flyway flyway(String schema, String target) {
+        return Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema)
+                .locations("classpath:db/migration").outOfOrder(true).target(target).load();
+    }
+
+    private List<String> allTables(String schema) {
+        return jdbc.queryForList("SELECT table_name FROM information_schema.tables WHERE table_schema = ? "
+                + "ORDER BY table_name", String.class, schema);
     }
 
     private long tables(String schema, List<String> names) {
@@ -181,28 +128,5 @@ class K1ContractFlowTest {
         onSchema.update("INSERT INTO users (email, display_name, role, status, is_adult_confirmed) "
                 + "VALUES (?, 'K1C', 'USER', 'ACTIVE', TRUE)", email);
         return onSchema.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
-    }
-
-    /** A fresh P-256 pair as base64url: the 65-byte uncompressed public point and the 32-byte private scalar. */
-    private static String[] newPair() throws Exception {
-        KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
-        generator.initialize(new ECGenParameterSpec("secp256r1"));
-        KeyPair pair = generator.generateKeyPair();
-        ECPublicKey pub = (ECPublicKey) pair.getPublic();
-        byte[] raw = new byte[65];
-        raw[0] = 4;
-        System.arraycopy(fixed32(pub.getW().getAffineX()), 0, raw, 1, 32);
-        System.arraycopy(fixed32(pub.getW().getAffineY()), 0, raw, 33, 32);
-        byte[] d = fixed32(((ECPrivateKey) pair.getPrivate()).getS());
-        Base64.Encoder b64 = Base64.getUrlEncoder().withoutPadding();
-        return new String[]{b64.encodeToString(raw), b64.encodeToString(d)};
-    }
-
-    private static byte[] fixed32(BigInteger value) {
-        byte[] bytes = value.toByteArray();
-        byte[] out = new byte[32];
-        int copy = Math.min(32, bytes.length);
-        System.arraycopy(bytes, bytes.length - copy, out, 32 - copy, copy);
-        return out;
     }
 }

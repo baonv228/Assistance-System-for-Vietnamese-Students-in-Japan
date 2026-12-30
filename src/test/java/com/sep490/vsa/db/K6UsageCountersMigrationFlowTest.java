@@ -27,7 +27,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * Block K6 of the database refactor (docs/database/rut-gon-50-bang, README 4.13), migration V40: {@code usage_counters}
  * takes over the three daily usage tables of before. Expand only: they stay for the code deployed before K6 and are
- * dropped by {@code contract/K6.sql}.
+ * dropped by V54.
  * <p>
  * Runs Flyway on fresh random schemas of the local test server, through the DataSource of the context the asvsj_test
  * flow tests already share (as {@link K5PlaceLogMigrationFlowTest}): up to V39, rows in the old tables
@@ -48,7 +48,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 class K6UsageCountersMigrationFlowTest {
 
     private static final Path FIXTURES = Path.of("src", "test", "resources", "migration-trials", "K6");
-    private static final Path CONTRACT = Path.of("docs", "database", "rut-gon-50-bang", "contract", "K6.sql");
+    private static final Path CONTRACT = Path.of("src", "main", "resources", "db", "migration",
+            "V54__drop_old_usage_tables.sql");
     /** Every row of usage_counters in one string, to show that a second catch-up changes nothing. */
     private static final String FINGERPRINT = "SELECT CONCAT(COUNT(*), '/', SUM(CRC32(CONCAT_WS('|', usage_date, "
             + "owner_key, IFNULL(user_id, '-'), counter, amount)))) FROM usage_counters";
@@ -128,7 +129,13 @@ class K6UsageCountersMigrationFlowTest {
             List<String> drops = contract.stream().filter(s -> s.startsWith("DROP TABLE ")).toList();
             assertThat(catchUp).hasSize(2);
             assertThat(drops).hasSize(3);
-            assertThat(catchUp.size() + drops.size()).isEqualTo(contract.size());
+            assertThat(1 + catchUp.size() + drops.size()).isEqualTo(contract.size());
+            // section 0: the assistant's counters of deleted accounts go first: two of 705, deleted before V40, and the
+            // one left here by the code of before for 701
+            assertThat(contract.get(0)).startsWith("DELETE uc FROM usage_counters uc");
+            db.update("INSERT INTO usage_counters (usage_date, owner_key, user_id, counter, amount) "
+                    + "VALUES ('2026-12-18', 701, 701, 'ASSISTANT_QUESTIONS', 3)");
+            assertThat(db.update(contract.get(0))).isEqualTo(3);
             catchUp.forEach(db::execute);
             String once = db.queryForObject(FINGERPRINT, String.class);
             catchUp.forEach(db::execute);
@@ -145,9 +152,9 @@ class K6UsageCountersMigrationFlowTest {
                     "2026-12-17 703 703 POSTS=2");                  // only the K6 code counted it
             assertThat(db.queryForObject("""
                     SELECT COUNT(*) FROM usage_counters
-                    WHERE user_id = 701 AND counter IN ('ASSISTANT_QUESTIONS', 'ASSISTANT_DOCUMENTS')""",
+                    WHERE user_id IN (701, 705) AND counter IN ('ASSISTANT_QUESTIONS', 'ASSISTANT_DOCUMENTS')""",
                     Integer.class)).isZero();
-            assertThat(once).startsWith("28/");
+            assertThat(once).startsWith("26/");
 
             // (f) The drops: the three old tables go, usage_counters stays as it is; nothing is left to migrate
             List<String> dropped = drops.stream().map(s -> s.substring("DROP TABLE ".length()).strip()).toList();
@@ -155,7 +162,7 @@ class K6UsageCountersMigrationFlowTest {
             assertThat(tables(db, dropped)).isZero();
             assertThat(tables(db, List.of("usage_counters"))).isEqualTo(1);
             assertThat(db.queryForObject(FINGERPRINT, String.class)).isEqualTo(once);
-            Flyway latest = flyway(schema, "latest");
+            Flyway latest = flyway(schema, "53");       // V54 is what just ran by hand
             latest.migrate();
             assertThat(latest.validateWithResult().validationSuccessful).isTrue();
         });

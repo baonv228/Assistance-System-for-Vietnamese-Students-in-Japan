@@ -39,8 +39,7 @@ import java.util.Map;
 
 /**
  * "Thuế và khấu trừ" of a place and "Thông tin thuế chung" of the member (after-tax contract §6.2, §6.3, §11.14,
- * §11.25–33). Members only; reads and writes need V45 (503 WMSG-11 before it). Writes run under the member's users row
- * lock (READ COMMITTED), as every other write of the module. Nothing of a member is logged.
+ * §11.25–33). Members only. Writes run under the member's users row lock (READ COMMITTED), as every other write of the module. Nothing of a member is logged.
  */
 @Service
 public class WorkPayrollSettingsService {
@@ -71,15 +70,13 @@ public class WorkPayrollSettingsService {
     private final MemberGuard guard;
     private final WorkPlaceRepository places;
     private final WorkSettingsRepository settings;
-    private final WorkPayrollSchema schema;
     private final Clock clock;
 
     public WorkPayrollSettingsService(MemberGuard guard, WorkPlaceRepository places, WorkSettingsRepository settings,
-                                      WorkPayrollSchema schema, Clock clock) {
+                                      Clock clock) {
         this.guard = guard;
         this.places = places;
         this.settings = settings;
-        this.schema = schema;
         this.clock = clock;
     }
 
@@ -88,7 +85,6 @@ public class WorkPayrollSettingsService {
     @Transactional(readOnly = true)
     public PlacePayrollView place(AppUserPrincipal me, long id) {
         long userId = guard.member(me);
-        schema.requireReady();
         PlaceRow place = places.find(userId, id).orElseThrow(WorkException::placeNotFound);
         Map<Long, String> stored = places.payrollSettings(userId);
         return view(place, stored, places.list(userId, null));
@@ -97,7 +93,6 @@ public class WorkPayrollSettingsService {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public PlacePayrollUpdated savePlace(AppUserPrincipal me, long id, JsonNode body) {
         long userId = guard.lockMember(me);
-        schema.requireReady();
         PlaceRow place = places.find(userId, id).orElseThrow(WorkException::placeNotFound);
         requireObject(body);
         List<PlaceRow> rows = places.list(userId, null);
@@ -271,7 +266,6 @@ public class WorkPayrollSettingsService {
     @Transactional(readOnly = true)
     public TaxSettingsView tax(AppUserPrincipal me) {
         long userId = guard.member(me);
-        schema.requireReady();
         String stored = settings.taxSettings(userId, false);
         return new TaxSettingsView(taxSettings(WorkPayrollJson.member(stored)), stored != null);
     }
@@ -279,7 +273,6 @@ public class WorkPayrollSettingsService {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public TaxSettingsUpdated saveTax(AppUserPrincipal me, JsonNode body) {
         long userId = guard.lockMember(me);
-        schema.requireReady();
         requireObject(body);
         MemberTax next = readTax(body);
         String json = WorkPayrollJson.memberJson(next);

@@ -10,27 +10,16 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
-import org.springframework.dao.DataAccessResourceFailureException;
-import org.springframework.jdbc.BadSqlGrammarException;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.RowMapper;
 
 import java.security.KeyPair;
 import java.security.interfaces.ECPrivateKey;
 import java.security.interfaces.ECPublicKey;
-import java.sql.SQLException;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.verifyNoMoreInteractions;
-import static org.mockito.Mockito.when;
 
 /**
  * Where the server's VAPID key pair comes from ({@link WebPushKeyStore}): the configuration
@@ -41,15 +30,11 @@ import static org.mockito.Mockito.when;
 @DisplayName("WebPushKeyStore – cặp khóa VAPID từ cấu hình")
 class WebPushKeyStoreTest {
 
-    private static final String ROW_SQL = "SELECT public_key, private_key FROM web_push_keys WHERE id = 1";
-
-    private JdbcTemplate jdbc;
     private ListAppender<ILoggingEvent> logs;
     private Logger logger;
 
     @BeforeEach
     void setUp() {
-        jdbc = mock(JdbcTemplate.class);
         logger = (Logger) LoggerFactory.getLogger(WebPushKeyStore.class);
         logs = new ListAppender<>();
         logs.start();
@@ -64,56 +49,17 @@ class WebPushKeyStoreTest {
     }
 
     @Test
-    @DisplayName("Có cả hai khóa trong cấu hình: dùng cặp đó; bảng cũ chỉ được đọc để so, không ghi gì")
-    void theConfiguredPairIsUsedAndNothingIsWritten() {
+    @DisplayName("Có cả hai khóa trong cấu hình: dùng cặp đó")
+    void theConfiguredPairIsUsed() {
         String[] pair = newPair();
-        row(pair);
 
-        VapidKeys keys = WebPushKeyStore.load(jdbc, pair[0], pair[1]);
+        VapidKeys keys = WebPushKeyStore.load(pair[0], pair[1]);
 
         assertThat(keys.publicKeyBase64Url()).isEqualTo(pair[0]);
         assertThat(P256.scalar(keys.privateKey())).isEqualTo(P256.decode(pair[1]));
         assertThat(keys.publicRaw()).hasSize(65).startsWith(0x04);
-        verify(jdbc).query(anyString(), any(RowMapper.class));
-        verify(jdbc, never()).update(anyString(), any(Object[].class));
-        verifyNoMoreInteractions(jdbc);
         assertThat(logged(Level.ERROR)).isEmpty();
         assertThat(logged(Level.INFO)).anyMatch(m -> m.contains("from the configuration"));
-    }
-
-    @Test
-    @DisplayName("Cấu hình khác dòng web_push_keys: vẫn dùng cấu hình, ghi ERROR, không dừng khởi động")
-    void aConfiguredPairOtherThanTheRowLogsAnErrorAndIsStillUsed() {
-        String[] configured = newPair();
-        row(newPair());
-
-        VapidKeys keys = WebPushKeyStore.load(jdbc, configured[0], configured[1]);
-
-        assertThat(keys.publicKeyBase64Url()).isEqualTo(configured[0]);
-        assertThat(logged(Level.ERROR)).singleElement().asString()
-                .contains("VAPID_PUBLIC_KEY differs from the web_push_keys row")
-                .doesNotContain(configured[1]);
-    }
-
-    @Test
-    @DisplayName("Cấu hình có mà bảng cũ đã bị xóa (1146): dùng cấu hình, không lỗi")
-    void aConfiguredPairWorksWhenTheTableIsGone() {
-        String[] pair = newPair();
-        when(jdbc.query(anyString(), any(RowMapper.class))).thenThrow(noSuchTable());
-
-        assertThat(WebPushKeyStore.load(jdbc, pair[0], pair[1]).publicKeyBase64Url()).isEqualTo(pair[0]);
-        assertThat(logged(Level.ERROR)).isEmpty();
-    }
-
-    @Test
-    @DisplayName("Cấu hình có mà không đọc được bảng cũ để so (lỗi khác): chỉ cảnh báo, vẫn dùng cấu hình")
-    void aConfiguredPairIsUsedWhenTheComparisonCannotRead() {
-        String[] pair = newPair();
-        when(jdbc.query(anyString(), any(RowMapper.class)))
-                .thenThrow(new DataAccessResourceFailureException("connection lost"));
-
-        assertThat(WebPushKeyStore.load(jdbc, pair[0], pair[1]).publicKeyBase64Url()).isEqualTo(pair[0]);
-        assertThat(logged(Level.WARN)).anyMatch(m -> m.contains("could not compare"));
     }
 
     @Test
@@ -122,12 +68,11 @@ class WebPushKeyStoreTest {
         String[] pair = newPair();
         for (String[] half : List.of(new String[]{pair[0], ""}, new String[]{"  ", pair[1]},
                 new String[]{null, pair[1]}, new String[]{pair[0], null})) {
-            assertThatThrownBy(() -> WebPushKeyStore.load(jdbc, half[0], half[1]))
+            assertThatThrownBy(() -> WebPushKeyStore.load(half[0], half[1]))
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessageContaining("VAPID_PUBLIC_KEY")
                     .hasMessageContaining("VAPID_PRIVATE_KEY");
         }
-        verifyNoInteractions(jdbc);
     }
 
     @Test
@@ -136,11 +81,10 @@ class WebPushKeyStoreTest {
         String[] one = newPair();
         String[] other = newPair();
 
-        assertThatThrownBy(() -> WebPushKeyStore.load(jdbc, one[0], other[1]))
+        assertThatThrownBy(() -> WebPushKeyStore.load(one[0], other[1]))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("are not one pair")
                 .hasMessageNotContaining(other[1]);
-        verify(jdbc, never()).update(anyString(), any(Object[].class));
     }
 
     @Test
@@ -156,7 +100,7 @@ class WebPushKeyStoreTest {
                 new String[]{P256.encode(new byte[64]), pair[1]},
                 new String[]{pair[0], zeroScalar},
                 new String[]{pair[0], P256.encode(new byte[31])})) {
-            assertThatThrownBy(() -> WebPushKeyStore.load(jdbc, bad[0], bad[1]))
+            assertThatThrownBy(() -> WebPushKeyStore.load(bad[0], bad[1]))
                     .as(bad[0] + " / " + bad[1])
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessageContaining("of the configuration")
@@ -165,77 +109,25 @@ class WebPushKeyStoreTest {
     }
 
     @Test
-    @DisplayName("Cấu hình trống, còn dòng web_push_keys: dùng cặp của dòng (chuyển tiếp), ghi WARN")
-    void withoutConfigurationTheRowIsRead() {
-        String[] stored = newPair();
-        row(stored);
-
-        VapidKeys keys = WebPushKeyStore.load(jdbc, "", " ");
-
-        assertThat(keys.publicKeyBase64Url()).isEqualTo(stored[0]);
-        assertThat(P256.scalar(keys.privateKey())).isEqualTo(P256.decode(stored[1]));
-        verify(jdbc, never()).update(anyString(), any(Object[].class));
-        assertThat(logged(Level.WARN)).anyMatch(m -> m.contains("read from the web_push_keys table"));
-    }
-
-    @Test
-    @DisplayName("Cấu hình trống, dòng web_push_keys hỏng: từ chối khởi động")
-    void aBrokenRowIsRefused() {
-        String[] one = newPair();
-        String[] other = newPair();
-        row(new String[]{one[0], other[1]});
-
-        assertThatThrownBy(() -> WebPushKeyStore.load(jdbc, null, null))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("of the web_push_keys row");
-    }
-
-    @Test
-    @DisplayName("Cấu hình trống và không có dòng: từ chối khởi động, nêu VAPID_PUBLIC_KEY")
-    void withoutConfigurationAndWithoutRowTheStartIsRefused() {
-        when(jdbc.query(anyString(), any(RowMapper.class))).thenReturn(List.of());
-
-        assertThatThrownBy(() -> WebPushKeyStore.load(jdbc, null, ""))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("VAPID_PUBLIC_KEY")
-                .hasMessageContaining("VAPID_PRIVATE_KEY");
-        verify(jdbc, never()).update(anyString(), any(Object[].class));
-        verify(jdbc, never()).update(anyString());
-    }
-
-    @Test
-    @DisplayName("Cấu hình trống và bảng đã bị xóa (1146): cùng thông báo từ chối")
-    void withoutConfigurationAndWithoutTableTheStartIsRefused() {
-        when(jdbc.query(anyString(), any(RowMapper.class))).thenThrow(noSuchTable());
-
-        assertThatThrownBy(() -> WebPushKeyStore.load(jdbc, "", ""))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("Web Push needs the server's VAPID key pair")
-                .hasMessageContaining("VAPID_PUBLIC_KEY");
-    }
-
-    @Test
-    @DisplayName("Cấu hình trống và lỗi SQL khác: ném lại nguyên lỗi")
-    void anotherSqlErrorIsRethrown() {
-        DataAccessResourceFailureException down = new DataAccessResourceFailureException("connection lost",
-                new SQLException("Communications link failure", "08S01", 0));
-        when(jdbc.query(anyString(), any(RowMapper.class))).thenThrow(down);
-
-        assertThatThrownBy(() -> WebPushKeyStore.load(jdbc, "", "")).isSameAs(down);
+    @DisplayName("Cấu hình trống: từ chối khởi động, nêu VAPID_PUBLIC_KEY")
+    void withoutConfigurationTheStartIsRefused() {
+        for (String[] blank : List.of(new String[]{null, ""}, new String[]{"", ""}, new String[]{" ", null})) {
+            assertThatThrownBy(() -> new WebPushKeyStore(blank[0], blank[1]))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("Web Push needs the server's VAPID key pair")
+                    .hasMessageContaining("VAPID_PUBLIC_KEY")
+                    .hasMessageContaining("VAPID_PRIVATE_KEY");
+        }
     }
 
     @Test
     @DisplayName("Bean đọc cặp một lần lúc tạo, bỏ khoảng trắng hai đầu")
     void theBeanLoadsThePairOnceAtStart() {
         String[] pair = newPair();
-        when(jdbc.query(anyString(), any(RowMapper.class))).thenReturn(List.of());
-
-        WebPushKeyStore store = new WebPushKeyStore(jdbc, " " + pair[0] + "\n", pair[1] + " ");
+        WebPushKeyStore store = new WebPushKeyStore(" " + pair[0] + "\n", pair[1] + " ");
 
         assertThat(store.keys().publicKeyBase64Url()).isEqualTo(pair[0]);
         assertThat(store.keys()).isSameAs(store.keys());
-        verify(jdbc).query(anyString(), any(RowMapper.class));
-        verifyNoMoreInteractions(jdbc);
     }
 
     // ---------------------------------------------------------------- helpers
@@ -245,17 +137,6 @@ class WebPushKeyStoreTest {
         KeyPair pair = P256.generate();
         return new String[]{P256.encode(P256.raw((ECPublicKey) pair.getPublic())),
                 P256.encode(P256.scalar((ECPrivateKey) pair.getPrivate()))};
-    }
-
-    @SuppressWarnings("unchecked")
-    private void row(String[] pair) {
-        when(jdbc.query(org.mockito.ArgumentMatchers.eq(ROW_SQL), any(RowMapper.class)))
-                .thenReturn(List.<String[]>of(pair));
-    }
-
-    private static BadSqlGrammarException noSuchTable() {
-        return new BadSqlGrammarException("read web_push_keys", ROW_SQL,
-                new SQLException("Table 'asvsj.web_push_keys' doesn't exist", "42S02", 1146));
     }
 
     private List<String> logged(Level level) {

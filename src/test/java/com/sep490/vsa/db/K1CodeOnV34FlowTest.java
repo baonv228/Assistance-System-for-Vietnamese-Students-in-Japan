@@ -5,7 +5,6 @@ import com.sep490.vsa.feature.blog.BlogFeedRepository;
 import com.sep490.vsa.feature.blog.BlogFeedRepository.Candidate;
 import com.sep490.vsa.feature.blog.BlogFeedRepository.Row;
 import com.sep490.vsa.feature.blog.FeaturedPostService;
-import com.sep490.vsa.feature.chat.notify.WebPushKeyStore;
 import com.sep490.vsa.feature.phrase.PhraseOfDayService;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
@@ -18,12 +17,6 @@ import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.test.context.ActiveProfiles;
 
 import javax.sql.DataSource;
-import java.math.BigInteger;
-import java.security.KeyPair;
-import java.security.KeyPairGenerator;
-import java.security.interfaces.ECPrivateKey;
-import java.security.interfaces.ECPublicKey;
-import java.security.spec.ECGenParameterSpec;
 import java.sql.Connection;
 import java.sql.Date;
 import java.sql.Timestamp;
@@ -33,7 +26,6 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
 
@@ -43,8 +35,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * K1 tester (round 2): the K1 code on a database still at V34, with the old tables full of rows of the code before K1.
  * The shared database runs with Flyway off, so the K1 code may meet V34 until the owner applies V35, and on the deploy
  * day it meets the rows the old code wrote: the old "Bài nổi bật" snapshot and the old kept phrase of the day must be
- * ignored (computed when read instead), the old VAPID row is read (read only) while the properties are blank, and none
- * of the three tables is written. Then V35 is applied on the same schema and the answers stay the same.
+ * ignored (computed when read instead), and none of the three tables is written. Then V35 is applied on the same schema and the answers stay the same.
  * <p>
  * Runs on a fresh random schema of the local test server through the DataSource of the context the asvsj_test flow
  * tests already share (same properties as {@link K1MigrationFlowTest}); the schema is dropped at the end.
@@ -72,8 +63,6 @@ class K1CodeOnV34FlowTest {
     @Test
     void theK1CodeIgnoresTheOldRowsAtV34AndAnswersTheSameAfterV35() throws Exception {
         String s = "asvsj_k1_v34_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
-        String[] stored = newPair();
-        String[] configured = newPair();
         Instant now = Instant.now();
         Clock clock = Clock.fixed(now, ZoneOffset.UTC);
         LocalDate today = LocalDate.now(clock.withZone(PhraseOfDayService.JAPAN));
@@ -118,10 +107,10 @@ class K1CodeOnV34FlowTest {
                     on.update("INSERT INTO daily_phrases (phrase_date, phrase_id, created_at) VALUES (?, ?, ?)",
                             Date.valueOf(today), kept, Timestamp.from(now.minus(Duration.ofHours(1))));
                     on.update("INSERT INTO web_push_keys (id, public_key, private_key) VALUES (1, ?, ?)",
-                            stored[0], stored[1]);
+                            "old-public", "old-private");
 
                     // ---- the K1 code at V34
-                    assertAnswers(on, clock, today, now, best, ofLocked, sameAuthorLow, rulePick, stored, configured);
+                    assertAnswers(on, clock, today, now, best, ofLocked, sameAuthorLow, rulePick);
                     assertThat(count(on, "featured_snapshots")).as("old snapshot neither read nor rewritten").isEqualTo(4);
                     assertThat(count(on, "daily_phrases")).as("no row kept for any day").isEqualTo(1);
                     assertThat(on.queryForObject("SELECT phrase_id FROM daily_phrases", Long.class)).isEqualTo(kept);
@@ -132,7 +121,7 @@ class K1CodeOnV34FlowTest {
                     assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = ? "
                             + "AND table_name IN ('featured_snapshots', 'daily_phrases', 'web_push_keys')", Long.class, s))
                             .isEqualTo(3);
-                    assertAnswers(on, clock, today, now, best, ofLocked, sameAuthorLow, rulePick, stored, configured);
+                    assertAnswers(on, clock, today, now, best, ofLocked, sameAuthorLow, rulePick);
                     assertThat(count(on, "featured_snapshots")).isEqualTo(4);
                     assertThat(count(on, "daily_phrases")).isEqualTo(1);
                     assertThat(count(on, "web_push_keys")).isEqualTo(1);
@@ -146,7 +135,7 @@ class K1CodeOnV34FlowTest {
     }
 
     private void assertAnswers(JdbcTemplate on, Clock clock, LocalDate today, Instant now, long best, long ofLocked,
-                               long sameAuthorLow, long rulePick, String[] stored, String[] configured) {
+                               long sameAuthorLow, long rulePick) {
         // "Bài nổi bật": computed now, the snapshot's locked-author post and low post are not shown
         BlogFeedRepository repository = new BlogFeedRepository(new NamedParameterJdbcTemplate(on), settings);
         FeaturedPostService featured = new FeaturedPostService(repository, settings);
@@ -163,13 +152,6 @@ class K1CodeOnV34FlowTest {
         assertThat(phraseOfDay.phraseOfToday().orElseThrow().id()).isEqualTo(rulePick);
         assertThat(phraseOfDay.phraseOf(today).orElseThrow().id()).isEqualTo(rulePick);
         assertThat(phraseOfDay.phraseOf(today.plusDays(1))).isPresent();
-
-        // VAPID: the old row while the properties are blank; a configured pair otherwise (the row stays as it is)
-        assertThat(new WebPushKeyStore(on, "", "").keys().publicKeyBase64Url()).isEqualTo(stored[0]);
-        assertThat(new WebPushKeyStore(on, configured[0], configured[1]).keys().publicKeyBase64Url())
-                .isEqualTo(configured[0]);
-        assertThat(on.queryForObject("SELECT public_key FROM web_push_keys WHERE id = 1", String.class))
-                .isEqualTo(stored[0]);
     }
 
     private Flyway flyway(String schema, String target) {
@@ -200,28 +182,5 @@ class K1CodeOnV34FlowTest {
                 + "VALUES ('konbini', 'PHRASE', ?, 'tesuto', 'Câu thử', ?, ?)", japanese, editor,
                 Timestamp.from(createdAt));
         return on.queryForObject("SELECT id FROM phrases WHERE japanese = ?", Long.class, japanese);
-    }
-
-    /** A fresh P-256 pair as base64url: the 65-byte uncompressed public point and the 32-byte private scalar. */
-    private static String[] newPair() throws Exception {
-        KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
-        generator.initialize(new ECGenParameterSpec("secp256r1"));
-        KeyPair pair = generator.generateKeyPair();
-        ECPublicKey pub = (ECPublicKey) pair.getPublic();
-        byte[] raw = new byte[65];
-        raw[0] = 4;
-        System.arraycopy(fixed32(pub.getW().getAffineX()), 0, raw, 1, 32);
-        System.arraycopy(fixed32(pub.getW().getAffineY()), 0, raw, 33, 32);
-        byte[] d = fixed32(((ECPrivateKey) pair.getPrivate()).getS());
-        Base64.Encoder b64 = Base64.getUrlEncoder().withoutPadding();
-        return new String[]{b64.encodeToString(raw), b64.encodeToString(d)};
-    }
-
-    private static byte[] fixed32(BigInteger value) {
-        byte[] bytes = value.toByteArray();
-        byte[] out = new byte[32];
-        int copy = Math.min(32, bytes.length);
-        System.arraycopy(bytes, bytes.length - copy, out, 32 - copy, copy);
-        return out;
     }
 }

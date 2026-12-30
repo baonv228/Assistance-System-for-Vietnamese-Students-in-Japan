@@ -1,5 +1,10 @@
 # Sổ làm thêm: tính lương sau thuế theo tháng — Phase 1 (phân tích và phương án)
 
+> **Cập nhật 29/12/2026 (V48, V59, khối K11 của việc rút gọn database):** người dùng đã duyệt D-01…D-30. Bảy bảng của Sổ làm
+> thêm được gộp: `work_member_settings`, `work_vacations`, `work_alert_marks` → `work_books`; `work_shift_templates` →
+> `work_places.templates`; `work_rule_versions`, `work_min_wages`, `work_income_thresholds` → `work_rules`. API không đổi.
+> Chỗ nào tài liệu này nhắc bảng cũ thì đọc theo `docs/database/database-design.md`, mục 15.
+
 Báo cáo · 21/12/2026 · Trạng thái: **chờ phê duyệt**. Chưa sửa code, chưa tạo migration, không tạo bảng mới.
 
 Dựa trên: yêu cầu "Refactor Monthly Net Salary Calculation" (FR-01…FR-07, BR-TAX-01…17, TC-01…30), code hiện tại của

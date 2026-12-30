@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * The regulatory rules in force, read from {@code work_rule_versions} (BR-W24). A window ending on date d uses the
+ * The regulatory rules in force, read from {@code work_rules} (BR-W24). A window ending on date d uses the
  * version that applies on d; a rule without a version on d is not checked for that window. Spring-free. FINAL (not a
  * stub): {@link #defaults()} holds exactly the rows the migration seeds.
  */

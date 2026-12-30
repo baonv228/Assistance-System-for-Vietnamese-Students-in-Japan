@@ -1,25 +1,20 @@
 package com.sep490.vsa.feature.work;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.sep490.vsa.feature.work.calc.VacationCalendar;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.RowMapper;
-import org.springframework.jdbc.support.GeneratedKeyHolder;
-import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Repository;
 
-import java.sql.PreparedStatement;
-import java.sql.Statement;
-import java.sql.Timestamp;
-import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 
 /**
- * Plain SQL of the long vacations ({@code work_vacations}); every statement is scoped by {@code user_id}. Dates are
- * bound as {@link LocalDate} ({@code setObject}) and read with {@code getObject(…, LocalDate.class)}, so no time zone
- * takes part: {@code java.sql.Date.valueOf} is midnight in the JVM's zone of the moment, which Connector/J turns back
- * into a date with the zone it read when the connection opened.
+ * The long vacations of a member: the list {@code work_books.vacations} (V48; the table {@code work_vacations} before).
+ * Dates are kept as "yyyy-MM-dd", so no time zone takes part. Writers hold the member's users row lock.
  */
 @Repository
 class WorkVacationRepository {
@@ -30,68 +25,78 @@ class WorkVacationRepository {
         VacationCalendar.Period period() {
             return new VacationCalendar.Period(id, name, startDate, endDate);
         }
+
+        /** True when it holds at least one date of [from, to]. */
+        boolean meets(LocalDate from, LocalDate to) {
+            return !startDate.isAfter(to) && !endDate.isBefore(from);
+        }
     }
 
-    private static final String SELECT = "SELECT id, name, start_date, end_date, note FROM work_vacations ";
-
-    private static final RowMapper<VacationRow> ROW = (rs, i) -> new VacationRow(rs.getLong("id"),
-            rs.getString("name"), rs.getObject("start_date", LocalDate.class),
-            rs.getObject("end_date", LocalDate.class), rs.getString("note"));
+    private static final Comparator<VacationRow> BY_START =
+            Comparator.comparing(VacationRow::startDate).thenComparingLong(VacationRow::id);
 
     private final JdbcTemplate jdbc;
+    private final WorkBookRepository books;
 
-    WorkVacationRepository(JdbcTemplate jdbc) {
+    WorkVacationRepository(JdbcTemplate jdbc, WorkBookRepository books) {
         this.jdbc = jdbc;
+        this.books = books;
     }
 
     List<VacationRow> list(long userId) {
-        return jdbc.query(SELECT + " WHERE user_id = ? ORDER BY start_date, id", ROW, userId);
+        List<VacationRow> rows = new ArrayList<>();
+        for (String json : jdbc.queryForList("SELECT vacations FROM work_books WHERE user_id = ?", String.class,
+                userId)) {
+            for (JsonNode item : WorkBookRepository.items(json)) {
+                rows.add(new VacationRow(item.get("id").longValue(), item.get("name").textValue(),
+                        LocalDate.parse(item.get("startDate").textValue()),
+                        LocalDate.parse(item.get("endDate").textValue()),
+                        WorkBookRepository.textOrNull(item, "note")));
+            }
+        }
+        rows.sort(BY_START);
+        return rows;
     }
 
     Optional<VacationRow> find(long userId, long id) {
-        return jdbc.query(SELECT + " WHERE id = ? AND user_id = ?", ROW, id, userId).stream().findFirst();
+        return list(userId).stream().filter(v -> v.id() == id).findFirst();
     }
 
     /** Vacations holding at least one date of [from, to]. */
     List<VacationRow> overlapping(long userId, LocalDate from, LocalDate to) {
-        return jdbc.query(SELECT + " WHERE user_id = ? AND start_date <= ? AND end_date >= ? ORDER BY start_date, id",
-                ROW, userId, to, from);
+        return list(userId).stream().filter(v -> v.meets(from, to)).toList();
     }
 
     /** The first vacation other than {@code excludeId} sharing a date with [from, to]. */
     Optional<VacationRow> firstOverlap(long userId, LocalDate from, LocalDate to, long excludeId) {
-        return jdbc.query(SELECT + """
-                 WHERE user_id = ? AND id <> ? AND start_date <= ? AND end_date >= ?
-                 ORDER BY start_date, id LIMIT 1""", ROW, userId, excludeId, to, from)
-                .stream().findFirst();
+        return list(userId).stream().filter(v -> v.id() != excludeId && v.meets(from, to)).findFirst();
     }
 
-    long insert(long userId, String name, LocalDate start, LocalDate end, String note, Instant now) {
-        KeyHolder key = new GeneratedKeyHolder();
-        jdbc.update(connection -> {
-            PreparedStatement ps = connection.prepareStatement("""
-                    INSERT INTO work_vacations (user_id, name, start_date, end_date, note, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)""", Statement.RETURN_GENERATED_KEYS);
-            ps.setLong(1, userId);
-            ps.setString(2, name);
-            ps.setObject(3, start);
-            ps.setObject(4, end);
-            ps.setString(5, note);
-            ps.setTimestamp(6, Timestamp.from(now));
-            ps.setTimestamp(7, Timestamp.from(now));
-            return ps;
-        }, key);
-        return key.getKey().longValue();
+    long insert(long userId, String name, LocalDate start, LocalDate end, String note) {
+        long id = books.nextItemId(userId);
+        List<VacationRow> rows = list(userId);
+        rows.add(new VacationRow(id, name, start, end, note));
+        save(userId, rows);
+        return id;
     }
 
-    void update(long userId, long id, String name, LocalDate start, LocalDate end, String note, Instant now) {
-        jdbc.update("""
-                UPDATE work_vacations SET name = ?, start_date = ?, end_date = ?, note = ?, updated_at = ?
-                WHERE id = ? AND user_id = ?""",
-                name, start, end, note, Timestamp.from(now), id, userId);
+    void update(long userId, long id, String name, LocalDate start, LocalDate end, String note) {
+        List<VacationRow> rows = list(userId);
+        rows.replaceAll(v -> v.id() == id ? new VacationRow(id, name, start, end, note) : v);
+        save(userId, rows);
     }
 
-    int delete(long userId, long id) {
-        return jdbc.update("DELETE FROM work_vacations WHERE id = ? AND user_id = ?", id, userId);
+    void delete(long userId, long id) {
+        List<VacationRow> rows = list(userId);
+        rows.removeIf(v -> v.id() == id);
+        save(userId, rows);
+    }
+
+    private void save(long userId, List<VacationRow> rows) {
+        ArrayNode items = WorkBookRepository.newItems();
+        rows.stream().sorted(BY_START).forEach(v -> items.addObject().put("id", v.id()).put("name", v.name())
+                .put("startDate", v.startDate().toString()).put("endDate", v.endDate().toString())
+                .put("note", v.note()));
+        jdbc.update("UPDATE work_books SET vacations = ? WHERE user_id = ?", WorkBookRepository.stored(items), userId);
     }
 }

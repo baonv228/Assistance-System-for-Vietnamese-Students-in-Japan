@@ -22,9 +22,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 class Qa2SecurityFlowTest extends Qa2Support {
 
     private static final String MSG18 = "Bạn không có quyền thực hiện thao tác này.";
-    private static final List<String> MEMBER_TABLES = List.of("work_place_wages", "work_shift_templates",
-            "work_pay_records", "work_member_settings", "work_alert_marks", "work_shifts", "work_vacations",
-            "work_places");
+    private static final List<String> MEMBER_TABLES = List.of("work_place_wages", "work_pay_records", "work_books",
+            "work_shifts", "work_places");
 
     private record Call(HttpMethod method, String url, String body) {
         @Override
@@ -129,7 +128,11 @@ class Qa2SecurityFlowTest extends Qa2Support {
         long a = member();
         long b = member();
         long[] mine = fixtures(a, "A");
+        // templates are numbered per member (V48): B's first one takes the number A's has, the next one A never had
+        ok(postAs(b, BASE + "/templates", "{\"workPlaceId\":" + place(b, "Quán khác của B", TOKYO, 1300, 25, 300)
+                + ",\"weekdays\":[5],\"start\":\"09:00\",\"end\":\"10:00\",\"breakMinutes\":0,\"active\":true}"), 201);
         long[] theirs = fixtures(b, "B");
+        assertThat(theirs[2]).isNotEqualTo(mine[2]);
         List<Map<String, Object>> before = rows(b);
         MockHttpSession asA = session(a, "USER");
 
@@ -223,7 +226,7 @@ class Qa2SecurityFlowTest extends Qa2Support {
         ok(postAs(a, BASE + "/pay-records", "{\"workPlaceId\":" + place + ",\"month\":\"2026-11\",\"grossYen\":5,"
                 + "\"userId\":" + b + ",\"user_id\":" + b + ",\"estimate\":{\"grossYen\":1},\"differenceYen\":7}"), 201);
         assertThat(count("work_place_wages", a)).isEqualTo(1);
-        assertThat(count("work_shift_templates", a)).isEqualTo(1);
+        assertThat(templateCount(a)).isEqualTo(1);
         assertThat(count("work_pay_records", a)).isEqualTo(1);
         for (String table : MEMBER_TABLES) {
             assertThat(count(table, b)).as(table).isZero();
@@ -239,8 +242,9 @@ class Qa2SecurityFlowTest extends Qa2Support {
         ok(putAs(leaving, BASE + "/settings", "{\"alertsEnabled\":false}"), 200);
         ok(postAs(leaving, BASE + "/vacations", "{\"name\":\"Nghỉ đông\",\"startDate\":\"2027-02-01\","
                 + "\"endDate\":\"2027-02-10\"}"), 201);
-        jdbc.update("INSERT INTO work_alert_marks (user_id, kind, period_start, severity, notified_at)"
-                + " VALUES (?, 'PENDING', '2026-12-10', 'INFO', NOW())", leaving);
+        insertMark(leaving, "PENDING", LocalDate.of(2026, 12, 10), "INFO");
+        assertThat(vacationCount(leaving)).isPositive();
+        assertThat(templateCount(leaving)).isPositive();
         List<Map<String, Object>> others = rows(staying);
         for (String table : MEMBER_TABLES) {
             assertThat(count(table, leaving)).as("fixture in " + table).isPositive();

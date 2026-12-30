@@ -16,7 +16,7 @@ class QaAccountDeletionFlowTest extends QaSupport {
         List<Map<String, Object>> rows = new java.util.ArrayList<>();
         rows.addAll(jdbc.queryForList("SELECT * FROM work_places WHERE user_id = ? ORDER BY id", user));
         rows.addAll(jdbc.queryForList("SELECT * FROM work_shifts WHERE user_id = ? ORDER BY id", user));
-        rows.addAll(jdbc.queryForList("SELECT * FROM work_vacations WHERE user_id = ? ORDER BY id", user));
+        rows.addAll(jdbc.queryForList("SELECT * FROM work_books WHERE user_id = ?", user));
         return rows;
     }
 
@@ -49,7 +49,7 @@ class QaAccountDeletionFlowTest extends QaSupport {
         assertThat(status(deleteAs(me, "/api/me"))).isEqualTo(200);
         assertThat(count("work_shifts", me)).isZero();
         assertThat(count("work_places", me)).isZero();
-        assertThat(count("work_vacations", me)).isZero();
+        assertThat(vacationCount(me)).isZero();
         assertThat(jdbc.queryForObject("SELECT status FROM users WHERE id = ?", String.class, me)).isEqualTo("DELETED");
         assertThat(everything(other)).isEqualTo(othersBefore);
         // the session is over: the module answers as to a guest

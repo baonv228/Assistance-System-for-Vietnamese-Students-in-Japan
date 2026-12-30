@@ -64,10 +64,7 @@ public class NotifyService {
         return repository.settings(userId);
     }
 
-    /**
-     * The server's VAPID public key ({@link WebPushKeyStore}: the configuration, or the old web_push_keys row during
-     * the transition).
-     */
+    /** The server's VAPID public key ({@link WebPushKeyStore}, from the configuration). */
     @Transactional(readOnly = true)
     public PushKey pushKey(AppUserPrincipal me) {
         member(me);

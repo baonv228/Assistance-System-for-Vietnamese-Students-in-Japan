@@ -104,10 +104,7 @@ class QaConcurrencyFlowTest extends QaSupport {
                             "{\"name\":\"Giữa\",\"startDate\":\"2027-02-15\",\"endDate\":\"2027-02-22\"}"))));
             assertThat(statuses).as("round " + round).doesNotContain(500);
             assertThat(statuses.stream().filter(s -> s == 201).count()).as(statuses.toString()).isEqualTo(1);
-            assertThat(jdbc.queryForObject("""
-                    SELECT COUNT(*) FROM work_vacations a JOIN work_vacations b
-                      ON a.user_id = b.user_id AND a.id < b.id AND a.start_date <= b.end_date AND a.end_date >= b.start_date
-                    WHERE a.user_id = ?""", Integer.class, me)).isZero();
+            assertThat(vacationCount(me)).isEqualTo(1);
         }
     }
 
@@ -135,7 +132,7 @@ class QaConcurrencyFlowTest extends QaSupport {
             assertThat(statuses.get(0)).isEqualTo(200);
             assertThat(count("work_shifts", me)).as(statuses.toString()).isZero();
             assertThat(count("work_places", me)).as(statuses.toString()).isZero();
-            assertThat(count("work_vacations", me)).as(statuses.toString()).isZero();
+            assertThat(vacationCount(me)).as(statuses.toString()).isZero();
         }
     }
 }

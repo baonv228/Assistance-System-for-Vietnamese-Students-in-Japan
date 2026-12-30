@@ -20,6 +20,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import java.nio.charset.StandardCharsets;
 import java.sql.Date;
 import java.sql.Timestamp;
+import java.text.Normalizer;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -165,6 +166,80 @@ class SearchFlowTest {
         assertThat(total(search(null, "_" + tag), "places")).isZero();
     }
 
+    /** Test set SOK-04, 05, 06, 09, 11, 14 (28/12/2026): text typed another way finds the same in every part. */
+    @Test
+    void everyPartFindsTheTextHoweverItIsTyped() throws Exception {
+        String title = "Gia hạn thẻ cư trú " + tag;
+        long post = blog(author, "POST", "PUBLISHED", title, Instant.now());
+        long question = blog(author, "QA", "PUBLISHED", title, Instant.now());
+        long shop = place(title, "food", "ACTIVE", null);
+        long event = event(title, TODAY, TODAY, false);
+        long phrase = phrase("在留", title, false);
+        long guide = guide(title, true, false);
+        long faq = faq(title, true);
+        Map<String, Long> wanted = Map.of("posts", post, "questions", question, "places", shop, "events", event,
+                "phrases", phrase, "guides", guide, "faqs", faq);
+        String typed = "thẻ cư trú " + tag;
+        for (String q : List.of(typed, "the cu tru " + tag, "THẺ CƯ TRÚ " + tag.toUpperCase(),
+                "thẻ  cư   trú  " + tag, "thẻ\tcư trú " + tag, "thẻ\u3000cư trú " + tag, "thẻ\u00a0cư trú " + tag,
+                Normalizer.normalize(typed, Normalizer.Form.NFD), wide("the cu tru " + tag))) {
+            String body = search(null, q);
+            for (Map.Entry<String, Long> part : wanted.entrySet()) {
+                assertThat(ids(body, part.getKey())).as(part.getKey() + " for [" + q + "]")
+                        .containsExactly(part.getValue());
+            }
+        }
+        // The text of a guide's sections and its topic count too, on the site search and on the guide page
+        jdbc.update("INSERT INTO guide_sections (guide_id, sort_order, heading, content) VALUES (?, 1, ?, ?)", guide,
+                "Giấy tờ " + tag, "Rút tiền mặt ở quầy " + tag);
+        for (String q : List.of("giay to " + tag, "tien mat  o quay " + tag)) {
+            assertThat(ids(search(null, q), "guides")).as(q).containsExactly(guide);
+            assertThat(itemIds("/api/guides/browse", q)).as(q).containsExactly(guide);
+        }
+        for (String q : List.of("the  cu tru " + tag, Normalizer.normalize(typed, Normalizer.Form.NFD))) {
+            assertThat(itemIds("/api/events/page", q)).as(q).containsExactly(event);
+            assertThat(itemIds("/api/phrases", q)).as(q).containsExactly(phrase);
+            assertThat(itemIds("/api/faqs", q)).as(q).containsExactly(faq);
+        }
+    }
+
+    /** The signs of LIKE are plain characters in the guides too. */
+    @Test
+    void signsTypedInAGuideSearchArePlain() throws Exception {
+        long guide = guide("Giảm 50% phí_vé ở Kawagoe " + tag, true, false);
+        assertThat(ids(search(null, "50% phi_ve o kawagoe " + tag), "guides")).containsExactly(guide);
+        for (String q : List.of("5%% phi_ve o kawagoe " + tag, "50% phi ve o kawagoe " + tag, "%" + tag, "\\" + tag)) {
+            assertThat(ids(search(null, q), "guides")).as(q).isEmpty();
+        }
+    }
+
+    /** Test set KQT-21 (29/12/2026): GROUP_CONCAT cut the copied answers at 1,024 bytes. */
+    @Test
+    void faqAnswersAreSearchedToTheirEnd() throws Exception {
+        long faq = faq("Bảo hiểm " + tag + "?", true);
+        long hidden = faq("Bảo hiểm ẩn " + tag + "?", false);
+        for (long entry : List.of(faq, hidden)) {
+            long asked = blog(author, "QA", "PUBLISHED", "Nguồn của câu " + entry, Instant.now());
+            for (String text : List.of("Câu đầu. ".repeat(150) + "Khám miễn phí cuối" + tag,
+                    "Câu sau. ".repeat(150) + "Mang theo My Number sau" + tag)) {
+                jdbc.update("INSERT INTO comments (blog_id, author_id, content) VALUES (?, ?, ?)", asked, author, text);
+                long answer = jdbc.queryForObject("SELECT MAX(id) FROM comments WHERE blog_id = ?", Long.class, asked);
+                jdbc.update("""
+                        INSERT INTO faq_sources (question_id, answer_id, status, faq_id, content, processed_by)
+                        VALUES (?, ?, 'USED', ?, ?, ?)""", asked, answer, entry, text, author);
+            }
+        }
+        for (String q : List.of("miễn phí cuối" + tag, "mien phi  cuoi" + tag, "my number sau" + tag)) {
+            String body = search(null, q);
+            assertThat(total(body, "faqs")).as(q).isEqualTo(1);
+            assertThat(ids(body, "faqs")).as(q).containsExactly(faq);
+            assertThat(itemIds("/api/faqs", q)).as(q).containsExactly(faq);
+            List<Number> perTopic = JsonPath.read(getBody("/api/faqs/topics", q), "$.data[*].count");
+            assertThat(perTopic.stream().mapToLong(Number::longValue).sum()).as(q).isEqualTo(1);
+        }
+        assertThat(ids(search(null, "cau dau. cau sau. cuoi" + tag), "faqs")).isEmpty();
+    }
+
     @Test
     void ownPostsBeingScannedAreFoundByTheirAuthorOnly() throws Exception {
         blog(author, "POST", "PUBLISHED", "Đã đăng " + tag, Instant.now());
@@ -187,6 +262,24 @@ class SearchFlowTest {
         place("Fixture " + tag, "bank", "ACTIVE", null);
         assertThat(repository.countPlaces("ngan hang")).isEqualTo(before + 1);
         assertThat(repository.countPlaces("an hang")).isEqualTo(beforeInside);
+    }
+
+    /** Test set KQT-08: a place without a Japanese or English name (NULL) went after those found by their address. */
+    @Test
+    void aPlaceWithoutForeignNamesKeepsItsPlaceInTheOrder() throws Exception {
+        long address = place("Chỗ B", "food", "ACTIVE", "9 " + tag);
+        long addressNamed = place("Chỗ C", "food", "ACTIVE", "8 " + tag);
+        long inside = place("Tiệm giặt " + tag, "food", "ACTIVE", null);
+        long insideNamed = place("Tiệm phở " + tag, "food", "ACTIVE", null);
+        long first = place(tag + " Mart", "super", "ACTIVE", null);
+        long firstNamed = place(tag + " Station", "super", "ACTIVE", null);
+        for (long id : List.of(addressNamed, insideNamed, firstNamed)) {
+            jdbc.update("UPDATE places SET name_ja = '場所', name_en = 'Somewhere' WHERE id = ?", id);
+        }
+        // names starting with the text, names holding it, then addresses; the first five of six, by name in each
+        assertThat(ids(search(null, tag), "places")).containsExactly(first, firstNamed, inside, insideNamed, address);
+        assertThat(repository.places(tag, 10)).extracting(p -> p.id())
+                .containsExactly(first, firstNamed, inside, insideNamed, address, addressNamed);
     }
 
     @Test
@@ -343,6 +436,25 @@ class SearchFlowTest {
         }
         return mvc.perform(request).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+    }
+
+    private String getBody(String path, String q) throws Exception {
+        return mvc.perform(get(path).param("q", q)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+    }
+
+    /** The ids a part's own page lists for the text: "data" is the list, or a page holding it in "items". */
+    private List<Long> itemIds(String path, String q) throws Exception {
+        Object data = JsonPath.read(getBody(path, q), "$.data");
+        List<?> items = (List<?>) (data instanceof Map<?, ?> page ? page.get("items") : data);
+        return items.stream().map(i -> ((Number) ((Map<?, ?>) i).get("id")).longValue()).toList();
+    }
+
+    /** ASCII letters and digits in their full-width form, as a Japanese keyboard may type them. */
+    private static String wide(String text) {
+        StringBuilder out = new StringBuilder();
+        text.chars().forEach(c -> out.append((char) (c > ' ' && c < 127 ? c + 0xFEE0 : c)));
+        return out.toString();
     }
 
     /** The Blog's own search, first page of 5, as "Xem tất cả" opens it. */

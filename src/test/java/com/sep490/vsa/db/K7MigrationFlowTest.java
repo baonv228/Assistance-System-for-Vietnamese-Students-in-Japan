@@ -1,6 +1,5 @@
 package com.sep490.vsa.db;
 
-import com.sep490.vsa.common.db.OldTopicCodeMirror;
 import com.sep490.vsa.common.seed.DevDataSeeder;
 import com.sep490.vsa.feature.blog.ModeratorTopicRepository;
 import com.sep490.vsa.feature.phrase.AcademicRepository;
@@ -11,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.test.context.ActiveProfiles;
@@ -42,7 +42,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
  * takes over the five small lists (blog, learning, FAQ and guide topics, guide stages) and {@code content_links} the
  * three link tables (post topics, post places, phrase topics). Expand only: the old tables and the columns
  * {@code faq_entries.topic_code} / {@code guide_items.topic_code} stay for the code deployed before K7 and are dropped
- * by {@code contract/K7.sql}.
+ * by V55.
  * <p>
  * Runs Flyway on fresh random schemas of the local test server, through the DataSource of the context the asvsj_test
  * flow tests already share (as {@link K6UsageCountersMigrationFlowTest}): up to V40 (an explicit target, so the K1-K6
@@ -69,7 +69,8 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 class K7MigrationFlowTest {
 
     private static final Path FIXTURES = Path.of("src", "test", "resources", "migration-trials", "K7");
-    private static final Path CONTRACT = Path.of("docs", "database", "rut-gon-50-bang", "contract", "K7.sql");
+    private static final Path CONTRACT = Path.of("src", "main", "resources", "db", "migration",
+            "V55__drop_old_topic_and_link_tables.sql");
     /** Every row of the two new tables and the topic of every FAQ entry and guide, to show that a second catch-up
      *  changes nothing. */
     private static final String FINGERPRINT = """
@@ -145,7 +146,7 @@ class K7MigrationFlowTest {
             // (e) The K7 code (as its services write, activity-log rows included): deletes blog topic 23, renames
             // learning topic tQ1, deletes learning topic tQ2 with its links, takes every topic off phrase 813, moves FAQ
             // entry 841 to LIVING, clears guide 851's topic and gives guide 852 one; FaqService and GuideService copy
-            // the topic's code into the old column (OldTopicCodeMirror)
+            // the topic's code into the old column (until V55)
             db.update("DELETE FROM catalog_items WHERE scope = 'BLOG_TOPIC' AND id = 23");
             db.update("""
                     INSERT INTO activity_logs (actor_id, actor_role, action, target_type, target_id, description)
@@ -173,13 +174,13 @@ class K7MigrationFlowTest {
             db.update("""
                     UPDATE faq_entries SET topic_id = (SELECT id FROM catalog_items WHERE scope = 'FAQ_TOPIC'
                     AND code = 'LIVING') WHERE id = 841""");
-            OldTopicCodeMirror.write(db, OldTopicCodeMirror.Table.FAQ_ENTRIES, 841);
+            copyTopicCode(db, "faq_entries", 841);
             db.update("UPDATE guide_items SET topic_id = NULL WHERE id = 851");
-            OldTopicCodeMirror.write(db, OldTopicCodeMirror.Table.GUIDE_ITEMS, 851);
+            copyTopicCode(db, "guide_items", 851);
             db.update("""
                     UPDATE guide_items SET topic_id = (SELECT id FROM catalog_items WHERE scope = 'GUIDE_TOPIC'
                     AND code = 'STUDY') WHERE id = 852""");
-            OldTopicCodeMirror.write(db, OldTopicCodeMirror.Table.GUIDE_ITEMS, 852);
+            copyTopicCode(db, "guide_items", 852);
             assertChecks(db, "checks-k7-code.sql", 3);
             // The code of before keeps writing the old tables and columns (after-v41.sql): blog topics (one chosen
             // and deleted again), a Member choosing it and topic 23 (fk_uit_topic is gone), a post on topics 1500 and
@@ -295,15 +296,13 @@ class K7MigrationFlowTest {
             assertThat(rows(db, checks.get(7))).containsExactly("854 - WORK 0");
 
             // (h) The drops: the old tables and columns go, the key on catalog_items comes back with its cascade;
-            // the K7 code's copy of the topic code finds no column and writes nothing; nothing is left to migrate
+            // nothing is left to migrate
             drops.forEach(db::execute);
             assertChecks(db, "checks-after-contract.sql", 4);
             assertThat(tables(db, dropped(drops))).isZero();
             assertThat(interests(db)).containsExactly(20L, 22L, 1500L);
-            OldTopicCodeMirror.write(db, OldTopicCodeMirror.Table.FAQ_ENTRIES, 841);
-            OldTopicCodeMirror.write(db, OldTopicCodeMirror.Table.GUIDE_ITEMS, 852);
             assertThat(db.queryForObject(FINGERPRINT, String.class)).isEqualTo(once);
-            Flyway latest = flyway(schema, "latest");
+            Flyway latest = flyway(schema, "54");       // V55 is what just ran by hand
             latest.migrate();
             assertThat(latest.validateWithResult().validationSuccessful).isTrue();
             // K8's V42 ran after this contract: the interests left are its INTEREST rows
@@ -444,7 +443,7 @@ class K7MigrationFlowTest {
                 VALUES ('Câu hỏi K7 chủ đề mới?', 'Trả lời.', (SELECT id FROM catalog_items WHERE scope = 'FAQ_TOPIC'
                 AND code = 'k7a'), TRUE, ?, ?)""", user, user);
         for (String question : List.of("Câu hỏi K7 mới?", "Câu hỏi K7 chủ đề mới?")) {
-            OldTopicCodeMirror.write(db, OldTopicCodeMirror.Table.FAQ_ENTRIES,
+            copyTopicCode(db, "faq_entries",
                     db.queryForObject("SELECT id FROM faq_entries WHERE question = ?", Long.class, question));
         }
         assertChecks(db, "checks-mirror-v41.sql", 2);
@@ -635,6 +634,19 @@ class K7MigrationFlowTest {
     private static int errorCode(Runnable statement) {
         SQLException cause = sqlException(catchThrowable(statement::run));
         return cause == null ? -1 : cause.getErrorCode();
+    }
+
+    /**
+     * What the code between K7 and V55 did after it saved an FAQ entry or a guide by its topic id: the code of that topic
+     * into the old column, the time of the row unchanged; a code the old foreign key refuses leaves it empty.
+     */
+    private static void copyTopicCode(JdbcTemplate db, String table, long id) {
+        try {
+            db.update("UPDATE " + table + " t LEFT JOIN catalog_items c ON c.id = t.topic_id "
+                    + "SET t.topic_code = c.code, t.updated_at = t.updated_at WHERE t.id = ?", id);
+        } catch (DataIntegrityViolationException unknownToTheOldTable) {
+            // the column stays as it is
+        }
     }
 
     private static SQLException sqlException(Throwable failure) {

@@ -22,7 +22,7 @@ class Qa2MinimumWageFlowTest extends Qa2Support {
 
     @AfterEach
     void removeAddedRows() {
-        jdbc.update("DELETE FROM work_min_wages WHERE note = ?", QA_NOTE);
+        jdbc.update("DELETE FROM work_rules WHERE note = ?", QA_NOTE);
     }
 
     private static String message(int wage, String place, LocalDate from, LocalDate to, String prefecture,
@@ -180,10 +180,10 @@ class Qa2MinimumWageFlowTest extends Qa2Support {
     void unverifiedRowsNeverWarn() throws Exception {
         setJapanTime(LocalDate.of(2031, 6, 1), LocalTime.NOON);
         jdbc.update("""
-                INSERT INTO work_min_wages (prefecture_code, effective_from, hourly_yen, fiscal_year, source_url,
-                                            verified_on, verification, note)
-                VALUES (?, '2031-04-01', 9000, NULL, 'https://example.test/qa2-unverified', NULL, 'UNVERIFIED', ?),
-                       (?, '2031-10-01', 1500, NULL, 'https://example.test/qa2-verified', '2031-05-01', 'VERIFIED', ?)""",
+                INSERT INTO work_rules (rule_code, prefecture_code, effective_from, amount_yen, year, source_url,
+                                        verified_on, verification, note)
+                VALUES ('MIN_WAGE', ?, '2031-04-01', 9000, NULL, 'https://example.test/qa2-unverified', NULL, 'UNVERIFIED', ?),
+                       ('MIN_WAGE', ?, '2031-10-01', 1500, NULL, 'https://example.test/qa2-verified', '2031-05-01', 'VERIFIED', ?)""",
                 SHIMANE, QA_NOTE, SHIMANE, QA_NOTE);
         long me = member();
         long p = place(me, "Shimane", SHIMANE, 100, null, null);

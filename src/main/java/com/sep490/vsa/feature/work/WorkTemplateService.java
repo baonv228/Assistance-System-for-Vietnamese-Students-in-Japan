@@ -139,7 +139,7 @@ public class WorkTemplateService {
     public Deleted delete(AppUserPrincipal me, long id) {
         long userId = guard.lockMember(me);
         templates.find(userId, id).orElseThrow(WorkException::templateNotFound);
-        templates.delete(userId, id);
+        templates.delete(userId, id, clock.instant());
         return new Deleted(true);
     }
 

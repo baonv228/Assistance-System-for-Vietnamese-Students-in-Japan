@@ -27,7 +27,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /**
  * Block K9 of the database refactor (docs/database/rut-gon-50-bang, README 4.4), migration V43: {@code media} takes
  * over the post and review links ({@code blog_id}, {@code review_id}, {@code sort_order}; at most one owner, checked
- * on the virtual {@code link_count}). Expand only: the old link tables stay and are dropped by {@code contract/K9.sql}.
+ * on the virtual {@code link_count}). Expand only: the old link tables stay and are dropped by V57.
  * <p>
  * Runs Flyway on a fresh random schema of the local test server: up to V34 (frozen, so later blocks cannot break the
  * seed), the rows of {@code src/test/resources/migration-trials/K9/seed-v34.sql} (a post with three files and a
@@ -123,6 +123,12 @@ class MediaLinkMigrationFlowTest {
 
                     // nothing left to run
                     assertThat(flyway(schema, "43").migrate().migrationsExecuted).isZero();
+
+                    // V44–V59: the old tables go, every file keeps its owner and its slot
+                    String every = "SELECT id, blog_id, review_id, sort_order, link_count, deleted_at FROM media ORDER BY id";
+                    List<String> copied = rows(db, every);
+                    assertThat(flyway(schema, "59").migrate().success).isTrue();
+                    assertThat(rows(db, every)).isEqualTo(copied);
                 } finally {
                     connection.setCatalog(catalogBefore);
                 }

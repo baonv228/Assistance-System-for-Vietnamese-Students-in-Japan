@@ -1,6 +1,7 @@
 package com.sep490.vsa.feature.work.admin;
 
 import com.sep490.vsa.feature.work.admin.WorkRuleAdminDtos.Prefecture;
+import com.sep490.vsa.feature.work.rules.WorkRuleRows;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -17,9 +18,10 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Plain SQL of the regulatory tables the Admin keeps (contract §9): {@code work_rule_versions},
- * {@code work_min_wages}, {@code work_income_thresholds} (V32–V34). No member table is read here. Writers lock the
- * rows of the rule code / prefecture / threshold code FOR UPDATE first (READ COMMITTED), then read again.
+ * Plain SQL of the regulatory figures the Admin keeps (contract §9): the three kinds of rows of {@code work_rules}
+ * ({@link WorkRuleRows}; an id of one kind is not found by the methods of another). No member table is read here.
+ * Writers lock the rows of the rule code / prefecture / threshold code FOR UPDATE first (READ COMMITTED), then read
+ * again.
  */
 @Repository
 class WorkRuleAdminRepository {
@@ -37,14 +39,14 @@ class WorkRuleAdminRepository {
                         String sourceUrl, LocalDate verifiedOn, String verification, String note) {
     }
 
-    /** The common fields of the three tables. */
+    /** The common fields of the three kinds. */
     record Source(String sourceUrl, LocalDate verifiedOn, String verification, String note) {
     }
 
     private static final String RULE_COLUMNS = """
             SELECT id, rule_code, effective_from, effective_to, limit_minutes, rate_pct, amount_yen, source_url,
                    verified_on, verification, note
-            FROM work_rule_versions""";
+            FROM work_rules WHERE """ + WorkRuleRows.RULE;
 
     private static final RowMapper<RuleRow> RULE = (rs, i) -> new RuleRow(rs.getLong("id"), rs.getString("rule_code"),
             rs.getObject("effective_from", LocalDate.class), rs.getObject("effective_to", LocalDate.class),
@@ -53,23 +55,24 @@ class WorkRuleAdminRepository {
             rs.getString("note"));
 
     private static final String WAGE_COLUMNS = """
-            SELECT w.id, w.prefecture_code, p.name_en AS prefecture_name, w.effective_from, w.hourly_yen,
-                   w.fiscal_year, w.source_url, w.verified_on, w.verification, w.note
-            FROM work_min_wages w
-            JOIN prefectures p ON p.code = w.prefecture_code""";
+            SELECT w.id, w.prefecture_code, p.name_en AS prefecture_name, w.effective_from, w.amount_yen, w.year,
+                   w.source_url, w.verified_on, w.verification, w.note
+            FROM work_rules w
+            JOIN prefectures p ON p.code = w.prefecture_code
+            WHERE """ + WorkRuleRows.MIN_WAGE;
 
     private static final RowMapper<WageRow> WAGE = (rs, i) -> new WageRow(rs.getLong("id"),
             rs.getString("prefecture_code"), rs.getString("prefecture_name"),
-            rs.getObject("effective_from", LocalDate.class), rs.getInt("hourly_yen"), intOrNull(rs, "fiscal_year"),
+            rs.getObject("effective_from", LocalDate.class), rs.getInt("amount_yen"), intOrNull(rs, "year"),
             rs.getString("source_url"), rs.getObject("verified_on", LocalDate.class), rs.getString("verification"),
             rs.getString("note"));
 
     private static final String THRESHOLD_COLUMNS = """
-            SELECT id, code, tax_year, amount_yen, applies_to, label, source_url, verified_on, verification, note
-            FROM work_income_thresholds""";
+            SELECT id, rule_code, year, amount_yen, applies_to, label, source_url, verified_on, verification, note
+            FROM work_rules WHERE """ + WorkRuleRows.THRESHOLD;
 
     private static final RowMapper<ThresholdRow> THRESHOLD = (rs, i) -> new ThresholdRow(rs.getLong("id"),
-            rs.getString("code"), rs.getInt("tax_year"), rs.getLong("amount_yen"), rs.getString("applies_to"),
+            rs.getString("rule_code"), rs.getInt("year"), rs.getLong("amount_yen"), rs.getString("applies_to"),
             rs.getString("label"), rs.getString("source_url"), rs.getObject("verified_on", LocalDate.class),
             rs.getString("verification"), rs.getString("note"));
 
@@ -86,25 +89,26 @@ class WorkRuleAdminRepository {
     }
 
     Optional<RuleRow> ruleVersion(long id) {
-        return jdbc.query(RULE_COLUMNS + " WHERE id = ?", RULE, id).stream().findFirst();
+        return jdbc.query(RULE_COLUMNS + " AND id = ?", RULE, id).stream().findFirst();
     }
 
     /** Every version of the code locked FOR UPDATE; how many there were. */
     int lockRuleCode(String code) {
-        return jdbc.query("SELECT id FROM work_rule_versions WHERE rule_code = ? FOR UPDATE",
+        return jdbc.query("SELECT id FROM work_rules WHERE rule_code = ? FOR UPDATE",
                 (rs, i) -> rs.getLong(1), code).size();
     }
 
     /** The versions of one code, oldest first (read after {@link #lockRuleCode}). */
     List<RuleRow> ruleVersionsOf(String code) {
-        return jdbc.query(RULE_COLUMNS + " WHERE rule_code = ? ORDER BY effective_from", RULE, code);
+        return jdbc.query(RULE_COLUMNS + " AND rule_code = ? ORDER BY effective_from", RULE, code);
     }
 
     /** The open version (and one ending after {@code from}) ends on {@code from} (exclusive). */
     void closeRuleVersions(String code, LocalDate from) {
         jdbc.update("""
-                UPDATE work_rule_versions SET effective_to = ?
-                WHERE rule_code = ? AND effective_from < ? AND (effective_to IS NULL OR effective_to > ?)""",
+                UPDATE work_rules SET effective_to = ?
+                WHERE rule_code = ? AND effective_from < ? AND (effective_to IS NULL OR effective_to > ?) AND """
+                + WorkRuleRows.RULE,
                 from, code, from, from);
     }
 
@@ -113,7 +117,7 @@ class WorkRuleAdminRepository {
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(connection -> {
             PreparedStatement ps = connection.prepareStatement("""
-                    INSERT INTO work_rule_versions (rule_code, effective_from, effective_to, limit_minutes, rate_pct,
+                    INSERT INTO work_rules (rule_code, effective_from, effective_to, limit_minutes, rate_pct,
                         amount_yen, source_url, verified_on, verification, note)
                     VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?)""", Statement.RETURN_GENERATED_KEYS);
             ps.setString(1, code);
@@ -129,18 +133,18 @@ class WorkRuleAdminRepository {
 
     void updateRuleVersion(long id, Integer limitMinutes, Integer ratePct, Integer amountYen, Source source) {
         jdbc.update("""
-                UPDATE work_rule_versions SET limit_minutes = ?, rate_pct = ?, amount_yen = ?, source_url = ?,
+                UPDATE work_rules SET limit_minutes = ?, rate_pct = ?, amount_yen = ?, source_url = ?,
                     verified_on = ?, verification = ?, note = ?
                 WHERE id = ?""", limitMinutes, ratePct, amountYen, source.sourceUrl(), source.verifiedOn(),
                 source.verification(), source.note(), id);
     }
 
     void deleteRuleVersion(long id) {
-        jdbc.update("DELETE FROM work_rule_versions WHERE id = ?", id);
+        jdbc.update("DELETE FROM work_rules WHERE id = ? AND " + WorkRuleRows.RULE, id);
     }
 
     void reopenRuleVersion(long id) {
-        jdbc.update("UPDATE work_rule_versions SET effective_to = NULL WHERE id = ?", id);
+        jdbc.update("UPDATE work_rules SET effective_to = NULL WHERE id = ? AND " + WorkRuleRows.RULE, id);
     }
 
     // ---------------------------------------------------------------- minimum wages
@@ -160,25 +164,25 @@ class WorkRuleAdminRepository {
         if (prefectureCode == null) {
             return jdbc.query(WAGE_COLUMNS + " ORDER BY w.prefecture_code, w.effective_from DESC", WAGE);
         }
-        return jdbc.query(WAGE_COLUMNS + " WHERE w.prefecture_code = ? ORDER BY w.effective_from DESC", WAGE,
+        return jdbc.query(WAGE_COLUMNS + " AND w.prefecture_code = ? ORDER BY w.effective_from DESC", WAGE,
                 prefectureCode);
     }
 
     Optional<WageRow> minWage(long id) {
-        return jdbc.query(WAGE_COLUMNS + " WHERE w.id = ?", WAGE, id).stream().findFirst();
+        return jdbc.query(WAGE_COLUMNS + " AND w.id = ?", WAGE, id).stream().findFirst();
     }
 
     /** The rows of the prefecture locked FOR UPDATE. */
     void lockPrefectureWages(String prefectureCode) {
-        jdbc.query("SELECT id FROM work_min_wages WHERE prefecture_code = ? FOR UPDATE", (rs, i) -> rs.getLong(1),
+        jdbc.query("SELECT id FROM work_rules WHERE prefecture_code = ? FOR UPDATE", (rs, i) -> rs.getLong(1),
                 prefectureCode);
     }
 
     /** Another row of the prefecture starting on that date. */
     boolean wageExists(String prefectureCode, LocalDate from, Long exceptId) {
         Integer n = jdbc.queryForObject("""
-                SELECT COUNT(*) FROM work_min_wages WHERE prefecture_code = ? AND effective_from = ? AND id <> ?""",
-                Integer.class, prefectureCode, from, exceptId == null ? -1L : exceptId);
+                SELECT COUNT(*) FROM work_rules WHERE prefecture_code = ? AND effective_from = ? AND id <> ? AND """
+                + WorkRuleRows.MIN_WAGE, Integer.class, prefectureCode, from, exceptId == null ? -1L : exceptId);
         return n != null && n > 0;
     }
 
@@ -186,14 +190,15 @@ class WorkRuleAdminRepository {
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(connection -> {
             PreparedStatement ps = connection.prepareStatement("""
-                    INSERT INTO work_min_wages (prefecture_code, effective_from, hourly_yen, fiscal_year, source_url,
+                    INSERT INTO work_rules (rule_code, prefecture_code, effective_from, amount_yen, year, source_url,
                         verified_on, verification, note)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)""", Statement.RETURN_GENERATED_KEYS);
-            ps.setString(1, prefectureCode);
-            ps.setObject(2, from);
-            ps.setInt(3, hourlyYen);
-            setInt(ps, 4, fiscalYear);
-            setSource(ps, 5, source);
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""", Statement.RETURN_GENERATED_KEYS);
+            ps.setString(1, WorkRuleRows.MIN_WAGE_CODE);
+            ps.setString(2, prefectureCode);
+            ps.setObject(3, from);
+            ps.setInt(4, hourlyYen);
+            setInt(ps, 5, fiscalYear);
+            setSource(ps, 6, source);
             return ps;
         }, keys);
         return keys.getKey().longValue();
@@ -202,34 +207,34 @@ class WorkRuleAdminRepository {
     void updateMinWage(long id, String prefectureCode, LocalDate from, int hourlyYen, Integer fiscalYear,
                        Source source) {
         jdbc.update("""
-                UPDATE work_min_wages SET prefecture_code = ?, effective_from = ?, hourly_yen = ?, fiscal_year = ?,
+                UPDATE work_rules SET prefecture_code = ?, effective_from = ?, amount_yen = ?, year = ?,
                     source_url = ?, verified_on = ?, verification = ?, note = ?
                 WHERE id = ?""", prefectureCode, from, hourlyYen, fiscalYear, source.sourceUrl(),
                 source.verifiedOn(), source.verification(), source.note(), id);
     }
 
     void deleteMinWage(long id) {
-        jdbc.update("DELETE FROM work_min_wages WHERE id = ?", id);
+        jdbc.update("DELETE FROM work_rules WHERE id = ? AND " + WorkRuleRows.MIN_WAGE, id);
     }
 
     // ---------------------------------------------------------------- income thresholds
 
     List<ThresholdRow> thresholds() {
-        return jdbc.query(THRESHOLD_COLUMNS + " ORDER BY code, tax_year DESC", THRESHOLD);
+        return jdbc.query(THRESHOLD_COLUMNS + " ORDER BY rule_code, year DESC", THRESHOLD);
     }
 
     Optional<ThresholdRow> threshold(long id) {
-        return jdbc.query(THRESHOLD_COLUMNS + " WHERE id = ?", THRESHOLD, id).stream().findFirst();
+        return jdbc.query(THRESHOLD_COLUMNS + " AND id = ?", THRESHOLD, id).stream().findFirst();
     }
 
     void lockThresholdCode(String code) {
-        jdbc.query("SELECT id FROM work_income_thresholds WHERE code = ? FOR UPDATE", (rs, i) -> rs.getLong(1), code);
+        jdbc.query("SELECT id FROM work_rules WHERE rule_code = ? FOR UPDATE", (rs, i) -> rs.getLong(1), code);
     }
 
     boolean thresholdExists(String code, int taxYear, Long exceptId) {
         Integer n = jdbc.queryForObject("""
-                SELECT COUNT(*) FROM work_income_thresholds WHERE code = ? AND tax_year = ? AND id <> ?""",
-                Integer.class, code, taxYear, exceptId == null ? -1L : exceptId);
+                SELECT COUNT(*) FROM work_rules WHERE rule_code = ? AND year = ? AND id <> ? AND """
+                + WorkRuleRows.THRESHOLD, Integer.class, code, taxYear, exceptId == null ? -1L : exceptId);
         return n != null && n > 0;
     }
 
@@ -237,15 +242,17 @@ class WorkRuleAdminRepository {
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(connection -> {
             PreparedStatement ps = connection.prepareStatement("""
-                    INSERT INTO work_income_thresholds (code, tax_year, amount_yen, applies_to, label, source_url,
-                        verified_on, verification, note)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""", Statement.RETURN_GENERATED_KEYS);
+                    INSERT INTO work_rules (rule_code, year, effective_from, effective_to, amount_yen, applies_to,
+                        label, source_url, verified_on, verification, note)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", Statement.RETURN_GENERATED_KEYS);
             ps.setString(1, code);
             ps.setInt(2, taxYear);
-            ps.setLong(3, amountYen);
-            ps.setString(4, appliesTo);
-            ps.setString(5, label);
-            setSource(ps, 6, source);
+            ps.setObject(3, firstDay(taxYear));
+            ps.setObject(4, firstDay(taxYear + 1));
+            ps.setLong(5, amountYen);
+            ps.setString(6, appliesTo);
+            ps.setString(7, label);
+            setSource(ps, 8, source);
             return ps;
         }, keys);
         return keys.getKey().longValue();
@@ -254,17 +261,22 @@ class WorkRuleAdminRepository {
     void updateThreshold(long id, String code, int taxYear, long amountYen, String appliesTo, String label,
                          Source source) {
         jdbc.update("""
-                UPDATE work_income_thresholds SET code = ?, tax_year = ?, amount_yen = ?, applies_to = ?, label = ?,
-                    source_url = ?, verified_on = ?, verification = ?, note = ?
-                WHERE id = ?""", code, taxYear, amountYen, appliesTo, label, source.sourceUrl(), source.verifiedOn(),
-                source.verification(), source.note(), id);
+                UPDATE work_rules SET rule_code = ?, year = ?, effective_from = ?, effective_to = ?, amount_yen = ?,
+                    applies_to = ?, label = ?, source_url = ?, verified_on = ?, verification = ?, note = ?
+                WHERE id = ?""", code, taxYear, firstDay(taxYear), firstDay(taxYear + 1), amountYen, appliesTo, label,
+                source.sourceUrl(), source.verifiedOn(), source.verification(), source.note(), id);
     }
 
     void deleteThreshold(long id) {
-        jdbc.update("DELETE FROM work_income_thresholds WHERE id = ?", id);
+        jdbc.update("DELETE FROM work_rules WHERE id = ? AND " + WorkRuleRows.THRESHOLD, id);
     }
 
     // ---------------------------------------------------------------- helpers
+
+    /** An income figure is in force for its tax year: from 1 January to the next 1 January (exclusive). */
+    private static LocalDate firstDay(int year) {
+        return LocalDate.of(year, 1, 1);
+    }
 
     private static void setSource(PreparedStatement ps, int first, Source source) throws SQLException {
         ps.setString(first, source.sourceUrl());

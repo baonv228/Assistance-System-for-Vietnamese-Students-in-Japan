@@ -1,6 +1,12 @@
 # Rút gọn database: 106 bảng xuống 52 bảng (kế hoạch để duyệt)
 
-> **Trạng thái triển khai (18/12/2026):** K1–K10 đã làm trên nhánh `ductq` (migration V35–V44 cùng code, test và tài
+> **Trạng thái triển khai (29/12/2026): xong cả 11 khối, database còn đúng 52 bảng.** Người dùng duyệt kế hoạch, gồm
+> D-01…D-30 của Sổ làm thêm. K11 là V48 cùng code mới; các bước xóa bảng cũ của K1–K11 là V49–V59 (58 bảng cũ và 4 cột cũ).
+> Đã thử V1 → V59 trên database trống, và trên bản sao của database chung và của database máy phát triển: dữ liệu ở các bảng
+> còn lại không đổi. Đã áp V48–V59 lên database máy phát triển (`asvsj_v44`) ngày 29/12/2026: 108 xuống 52 bảng. **Chưa áp
+> lên database chung**; cách áp và điều kiện: `contract/README.md`. File migration tiếp theo: V60.
+>
+> **Trạng thái ngày 18/12/2026 (cũ):** K1–K10 đã làm trên nhánh `ductq` (migration V35–V44 cùng code, test và tài
 > liệu), **chưa commit, chưa áp lên database chung** (database chung vẫn ở V34; file migration mới tiếp theo là V45).
 > Bước thu gọn (xóa bảng cũ) của từng khối nằm trong `contract/`, thứ tự và điều kiện ở `contract/README.md`; chưa khối
 > nào chạy bước này. K11 (Sổ làm thêm, mục 4.15) chờ D-01…D-30 được duyệt. Kiểm thử cuối: toàn bộ `mvn test` và test
@@ -493,7 +499,7 @@ Các chỗ khác **không** nên giữ lại theo cách này, vì sẽ làm mộ
    | K8 | Tương tác (4.9) | Cao |
    | K9 | Ảnh/video (4.4) | Vừa |
    | K10 | Tin nhắn (4.12) | Cao |
-   | K11 | Sổ làm thêm (4.15), chỉ sau khi D-01…D-30 được duyệt | Vừa |
+   | K11 | Sổ làm thêm (4.15); D-01…D-30 duyệt ngày 29/12/2026 (V48) | Vừa |
 
 2. **Mỗi khối làm theo ba bước "mở rộng → chuyển → thu gọn".** Lý do: senpaioi.com và nhánh của các bạn khác cùng đọc
    database chung, nên không được xóa bảng cũ khi còn code đang chạy đọc nó.

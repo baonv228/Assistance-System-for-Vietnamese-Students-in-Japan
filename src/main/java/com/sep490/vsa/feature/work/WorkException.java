@@ -52,7 +52,7 @@ public class WorkException extends RuntimeException {
         return new WorkException(HttpStatus.NOT_FOUND, FEATURE_OFF, null);
     }
 
-    /** WMSG-11: a table of V32 is missing (the database has not run {@code V32__part_time_work.sql} yet). */
+    /** WMSG-11: a table or column of the module is missing (the database has not run every migration up to V48 yet). */
     public static WorkException notMigrated() {
         return new WorkException(HttpStatus.SERVICE_UNAVAILABLE, NOT_MIGRATED, Map.of("code", "WMSG-11"));
     }

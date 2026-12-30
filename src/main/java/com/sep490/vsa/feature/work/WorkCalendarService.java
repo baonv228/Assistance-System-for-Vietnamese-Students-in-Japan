@@ -19,8 +19,7 @@ import java.util.List;
 /**
  * "Lịch cá nhân" of "Sổ làm thêm" (Phase 3, contract §8, D-25): the member's shifts as an iCalendar file to download. A
  * shift becomes an event with its place's name and its break, never its note, wage or warnings. The private link for
- * calendar applications was removed (user decision 22/12/2026); its columns {@code work_member_settings.calendar_*}
- * (V33) stay, unread.
+ * calendar applications was removed (user decision 22/12/2026).
  */
 @Service
 public class WorkCalendarService {

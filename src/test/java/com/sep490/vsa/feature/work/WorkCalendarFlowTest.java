@@ -147,15 +147,13 @@ class WorkCalendarFlowTest extends WorkTestSupport {
 
     // ---------------------------------------------------------------- the private link (removed)
 
-    /** A link made before the removal: its hash is still in the row, and it opens nothing any more. */
+    /** The address of a link made before the removal opens nothing any more, for guests and for its owner. */
     @Test
     void aLinkMadeBeforeOpensNothing() throws Exception {
         long me = member();
         insertShift(me, place(me, "Lawson Ueno"), LocalDateTime.of(2026, 12, 18, 10, 0),
                 LocalDateTime.of(2026, 12, 18, 12, 0), "PLANNED");
         String token = "OldCalendarLinkOldCalendarLinkOldCalendarLi";
-        jdbc.update("INSERT INTO work_member_settings (user_id, alerts_enabled, calendar_token_hash, calendar_created_at)"
-                + " VALUES (?, TRUE, SHA2(?, 256), NOW())", me, token);
 
         MockHttpServletResponse guest = mvc.perform(get("/api/work-calendar/" + token + ".ics")).andReturn()
                 .getResponse();
@@ -171,7 +169,7 @@ class WorkCalendarFlowTest extends WorkTestSupport {
         long me = member();
         assertThat(status(postAs(me, "/api/me/work/calendar-feed", null))).isEqualTo(404);
         assertThat(status(deleteAs(me, "/api/me/work/calendar-feed"))).isEqualTo(404);
-        assertThat(count("work_member_settings", me)).isZero();
+        assertThat(count("work_books", me)).isZero();
     }
 
     // ---------------------------------------------------------------- helpers

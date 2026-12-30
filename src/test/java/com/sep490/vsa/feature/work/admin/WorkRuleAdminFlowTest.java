@@ -27,10 +27,8 @@ class WorkRuleAdminFlowTest extends WorkTestSupport {
 
     @AfterEach
     void restoreTheRegulatoryRows() {
-        jdbc.update("DELETE FROM work_rule_versions WHERE effective_from >= '2090-01-01'");
-        jdbc.update("UPDATE work_rule_versions SET effective_to = NULL WHERE effective_to >= '2090-01-01'");
-        jdbc.update("DELETE FROM work_min_wages WHERE effective_from >= '2090-01-01'");
-        jdbc.update("DELETE FROM work_income_thresholds WHERE tax_year >= 2090 OR code LIKE 'REG\\_TEST%'");
+        jdbc.update("DELETE FROM work_rules WHERE effective_from >= '2090-01-01' OR rule_code LIKE 'REG\\_TEST%'");
+        jdbc.update("UPDATE work_rules SET effective_to = NULL WHERE effective_to >= '2090-01-01'");
     }
 
     // ================================================================ rule versions
@@ -72,7 +70,7 @@ class WorkRuleAdminFlowTest extends WorkTestSupport {
         assertThat(row.path("ratePct").isNull()).isTrue();
         assertThat(row.path("current").asBoolean()).isFalse();
         assertThat(jdbc.queryForObject("""
-                SELECT effective_to FROM work_rule_versions WHERE rule_code = 'LABOR_WEEK'
+                SELECT effective_to FROM work_rules WHERE rule_code = 'LABOR_WEEK'
                   AND effective_from = '2000-01-01'""", LocalDate.class)).isEqualTo(LocalDate.of(2091, 1, 1));
         assertThat(logs(admin, "WORK_RULE_CREATED", "WORK_RULE", id)).isEqualTo(1);
 
@@ -88,7 +86,7 @@ class WorkRuleAdminFlowTest extends WorkTestSupport {
 
         // the earlier version is not the latest: refused
         long seeded = jdbc.queryForObject("""
-                SELECT id FROM work_rule_versions WHERE rule_code = 'LABOR_WEEK' AND effective_from = '2000-01-01'""",
+                SELECT id FROM work_rules WHERE rule_code = 'LABOR_WEEK' AND effective_from = '2000-01-01'""",
                 Long.class);
         ResultActions refused = deleteAs(admin, "ADMIN", "/api/admin/work/rule-versions/" + seeded);
         assertThat(status(refused)).isEqualTo(409);
@@ -97,9 +95,9 @@ class WorkRuleAdminFlowTest extends WorkTestSupport {
 
         // the latest: deleted, the earlier one applies again
         assertThat(status(deleteAs(admin, "ADMIN", "/api/admin/work/rule-versions/" + id))).isEqualTo(200);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM work_rule_versions WHERE id = ?", Integer.class, id))
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM work_rules WHERE id = ?", Integer.class, id))
                 .isZero();
-        assertThat(jdbc.queryForObject("SELECT effective_to FROM work_rule_versions WHERE id = ?", LocalDate.class,
+        assertThat(jdbc.queryForObject("SELECT effective_to FROM work_rules WHERE id = ?", LocalDate.class,
                 seeded)).isNull();
         assertThat(logs(admin, "WORK_RULE_DELETED", "WORK_RULE", id)).isEqualTo(1);
     }
@@ -108,12 +106,12 @@ class WorkRuleAdminFlowTest extends WorkTestSupport {
     void theOnlyVersionOfARuleCannotBeDeleted() throws Exception {
         long admin = admin();
         long only = jdbc.queryForObject("""
-                SELECT id FROM work_rule_versions WHERE rule_code = 'MIXED_WINDOW' AND effective_from = '2000-01-01'""",
+                SELECT id FROM work_rules WHERE rule_code = 'MIXED_WINDOW' AND effective_from = '2000-01-01'""",
                 Long.class);
         ResultActions refused = deleteAs(admin, "ADMIN", "/api/admin/work/rule-versions/" + only);
         assertThat(status(refused)).isEqualTo(409);
         assertThat(tree(refused).at("/data/code").asText()).isEqualTo("WMSG-20");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM work_rule_versions WHERE id = ?", Integer.class, only))
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM work_rules WHERE id = ?", Integer.class, only))
                 .isEqualTo(1);
     }
 
@@ -200,7 +198,7 @@ class WorkRuleAdminFlowTest extends WorkTestSupport {
         ResultActions ok = postAs(admin, "ADMIN", "/api/admin/work/rule-versions", write(unverified));
         assertThat(status(ok)).as(body(ok)).isEqualTo(201);
         assertThat(tree(ok).at("/data/verifiedOn").isNull()).isTrue();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM work_rule_versions WHERE effective_from >= '2090-01-01'",
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM work_rules WHERE effective_from >= '2090-01-01'",
                 Integer.class)).isEqualTo(1);
     }
 
@@ -230,7 +228,7 @@ class WorkRuleAdminFlowTest extends WorkTestSupport {
 
         // a seeded row saved with its own values: nothing written
         long seeded = jdbc.queryForObject("""
-                SELECT id FROM work_rule_versions WHERE rule_code = 'TERM_WEEK' AND effective_from = '2000-01-01'""",
+                SELECT id FROM work_rules WHERE rule_code = 'TERM_WEEK' AND effective_from = '2000-01-01'""",
                 Long.class);
         JsonNode termWeek = version(tree(getAs(admin, "ADMIN", "/api/admin/work/rule-versions")).path("data"),
                 "TERM_WEEK", "2000-01-01");
@@ -328,7 +326,7 @@ class WorkRuleAdminFlowTest extends WorkTestSupport {
         assertThat(tree(onto).path("message").asText()).isEqualTo("Tỉnh này đã có mức lương tối thiểu từ 01/10/2026.");
 
         assertThat(status(deleteAs(admin, "ADMIN", "/api/admin/work/min-wages/" + id))).isEqualTo(200);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM work_min_wages WHERE id = ?", Integer.class, id)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM work_rules WHERE id = ?", Integer.class, id)).isZero();
         assertThat(logs(admin, "WORK_MIN_WAGE_DELETED", "WORK_MIN_WAGE", id)).isEqualTo(1);
     }
 
@@ -345,7 +343,7 @@ class WorkRuleAdminFlowTest extends WorkTestSupport {
                 "fiscalYear");
         assertField(postAs(admin, "ADMIN", "/api/admin/work/min-wages", wageJson("13", null, 1500, null)),
                 "effectiveFrom");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM work_min_wages WHERE effective_from >= '2090-01-01'",
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM work_rules WHERE effective_from >= '2090-01-01'",
                 Integer.class)).isZero();
     }
 
@@ -420,7 +418,7 @@ class WorkRuleAdminFlowTest extends WorkTestSupport {
             assertField(result, "label");
             assertThat(tree(result).at("/data/label").asText()).startsWith("Nội dung mốc không được dùng cụm từ");
         }
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM work_income_thresholds WHERE code LIKE 'REG\\_TEST%'",
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM work_rules WHERE rule_code LIKE 'REG\\_TEST%'",
                 Integer.class)).isZero();
     }
 

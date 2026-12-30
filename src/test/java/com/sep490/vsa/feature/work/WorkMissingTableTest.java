@@ -30,12 +30,12 @@ class WorkMissingTableTest {
     void aMissingWorkTableIsNamed() {
         assertThat(WorkController.missingWorkTable(grammar(missing("Table 'asvsj.work_shifts' doesn't exist"))))
                 .isEqualTo("work_shifts");
-        assertThat(WorkController.missingWorkTable(grammar(missing("Table 'asvsj_v31.work_rule_versions' doesn't exist"))))
-                .isEqualTo("work_rule_versions");
+        assertThat(WorkController.missingWorkTable(grammar(missing("Table 'asvsj_v31.work_rules' doesn't exist"))))
+                .isEqualTo("work_rules");
         assertThat(WorkController.missingWorkTable(missing("Table 'work_places' doesn't exist"))).isEqualTo("work_places");
         // the SQL error deeper in the chain
-        RuntimeException wrapped = new RuntimeException("outer", grammar(missing("Table 'db.work_vacations' doesn't exist")));
-        assertThat(WorkController.missingWorkTable(wrapped)).isEqualTo("work_vacations");
+        RuntimeException wrapped = new RuntimeException("outer", grammar(missing("Table 'db.work_books' doesn't exist")));
+        assertThat(WorkController.missingWorkTable(wrapped)).isEqualTo("work_books");
     }
 
     @Test

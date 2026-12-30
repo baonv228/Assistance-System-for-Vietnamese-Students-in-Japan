@@ -1,5 +1,10 @@
 # Sổ làm thêm — Implementation contract (Phase 1)
 
+> **Storage since V48 / V59 (29/12/2026, database slimming K11; the user approved D-01…D-30):** `work_member_settings`,
+> `work_vacations` and `work_alert_marks` are columns of `work_books`; `work_shift_templates` is `work_places.templates`;
+> `work_rule_versions`, `work_min_wages` and `work_income_thresholds` are `work_rules`. The API is unchanged. Where this
+> file names an old table, read the new place (`docs/database/database-design.md`, section 15).
+
 Companion of `docs/contribution/so-lam-them-thiet-ke.md` (the design, sections 1–20; read §5, §6, §8, §9, §10, §11, §12,
 §13 at least). This file is binding for every agent: where the two differ, **this file wins**. The design's
 recommended options D-01…D-16 are applied as written there. Phase 2/3 (wages, income, minimum wage, tax, templates,

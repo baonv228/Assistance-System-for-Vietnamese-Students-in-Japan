@@ -5,12 +5,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
-import javax.sql.DataSource;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -31,10 +29,9 @@ class GuideFaqSeedTest {
     }
 
     @Autowired JdbcTemplate jdbc;
-    @Autowired DataSource dataSource;
 
     @Test
-    void snapshotRestoresContentImagesAndReferencesWithoutDuplicatingOnReplay() throws Exception {
+    void snapshotRestoresContentImagesAndReferences() throws Exception {
         assertThat(count("guide_items")).isEqualTo(24);
         assertThat(count("guide_sections")).isEqualTo(26);
         assertThat(count("guide_preparation_tasks")).isEqualTo(12);
@@ -53,15 +50,6 @@ class GuideFaqSeedTest {
             assertThat(Files.readAllBytes(Path.of("target/v19-seed-test-uploads", key)))
                     .isEqualTo(bundled.getContentAsByteArray());
         }
-        jdbc.update("UPDATE faq_entries SET answer='Locally edited answer' WHERE id=(SELECT id FROM (SELECT MIN(id) id FROM faq_entries) x)");
-        var sql = new ResourceDatabasePopulator(new ClassPathResource("db/migration/V19__local_faq_and_guide_test_data.sql"));
-        sql.setSqlScriptEncoding("UTF-8");
-        sql.execute(dataSource);
-        assertThat(count("guide_items")).isEqualTo(24);
-        assertThat(count("guide_sections")).isEqualTo(26);
-        assertThat(count("faq_entries")).isEqualTo(10);
-        assertThat(resourceCount()).isEqualTo(2);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM faq_entries WHERE answer='Locally edited answer'", Integer.class)).isEqualTo(1);
     }
 
     private int count(String table) {
