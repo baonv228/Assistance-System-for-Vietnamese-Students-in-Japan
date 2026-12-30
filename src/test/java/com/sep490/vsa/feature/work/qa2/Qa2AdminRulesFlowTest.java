@@ -33,7 +33,7 @@ class Qa2AdminRulesFlowTest extends Qa2Support {
     private static final String TOTTORI = "31";
     private static final String COLUMNS = "id, rule_code, effective_from, effective_to, limit_minutes, rate_pct,"
             + " amount_yen, source_url, verified_on, verification, note";
-    private static final String MW_COLUMNS = "id, prefecture_code, effective_from, hourly_yen, fiscal_year, source_url,"
+    private static final String MW_COLUMNS = "id, prefecture_code, rule_code, effective_from, amount_yen, year, source_url,"
             + " verified_on, verification, note";
 
     private List<Map<String, Object>> ruleSnapshot;
@@ -42,32 +42,32 @@ class Qa2AdminRulesFlowTest extends Qa2Support {
 
     @BeforeEach
     void snapshot() {
-        ruleSnapshot = jdbc.queryForList("SELECT " + COLUMNS + " FROM work_rule_versions WHERE rule_code IN ("
+        ruleSnapshot = jdbc.queryForList("SELECT " + COLUMNS + " FROM work_rules WHERE rule_code IN ("
                 + "'OVERTIME_PREMIUM','TERM_WEEK','COMMUTE_NONTAX','PROHIBITED_WORKPLACE','NIGHT_PREMIUM')");
-        wageSnapshot = jdbc.queryForList("SELECT " + MW_COLUMNS + " FROM work_min_wages WHERE prefecture_code = ?",
+        wageSnapshot = jdbc.queryForList("SELECT " + MW_COLUMNS + " FROM work_rules WHERE prefecture_code = ?",
                 TOTTORI);
         admin = user("ADMIN", "ACTIVE");
     }
 
     @AfterEach
     void restore() {
-        jdbc.update("DELETE FROM work_rule_versions WHERE rule_code IN ('OVERTIME_PREMIUM','TERM_WEEK','COMMUTE_NONTAX',"
+        jdbc.update("DELETE FROM work_rules WHERE rule_code IN ('OVERTIME_PREMIUM','TERM_WEEK','COMMUTE_NONTAX',"
                 + "'PROHIBITED_WORKPLACE','NIGHT_PREMIUM')");
         for (Map<String, Object> r : ruleSnapshot) {
-            jdbc.update("INSERT INTO work_rule_versions (" + COLUMNS + ") VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            jdbc.update("INSERT INTO work_rules (" + COLUMNS + ") VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                     r.get("id"), r.get("rule_code"), r.get("effective_from"), r.get("effective_to"),
                     r.get("limit_minutes"), r.get("rate_pct"), r.get("amount_yen"), r.get("source_url"),
                     r.get("verified_on"), r.get("verification"), r.get("note"));
         }
-        jdbc.update("DELETE FROM work_min_wages WHERE prefecture_code = ? OR source_url LIKE 'https://example.test/qa2%'",
+        jdbc.update("DELETE FROM work_rules WHERE prefecture_code = ? OR source_url LIKE 'https://example.test/qa2%'",
                 TOTTORI);
         for (Map<String, Object> r : wageSnapshot) {
-            jdbc.update("INSERT INTO work_min_wages (" + MW_COLUMNS + ") VALUES (?,?,?,?,?,?,?,?,?)",
-                    r.get("id"), r.get("prefecture_code"), r.get("effective_from"), r.get("hourly_yen"),
-                    r.get("fiscal_year"), r.get("source_url"), r.get("verified_on"), r.get("verification"),
+            jdbc.update("INSERT INTO work_rules (" + MW_COLUMNS + ") VALUES (?,?,?,?,?,?,?,?,?,?)",
+                    r.get("id"), r.get("prefecture_code"), r.get("rule_code"), r.get("effective_from"),
+                    r.get("amount_yen"), r.get("year"), r.get("source_url"), r.get("verified_on"), r.get("verification"),
                     r.get("note"));
         }
-        jdbc.update("DELETE FROM work_income_thresholds WHERE code LIKE 'QA2\\_%' OR source_url LIKE 'https://example.test/qa2%'");
+        jdbc.update("DELETE FROM work_rules WHERE rule_code LIKE 'QA2\\_%' OR source_url LIKE 'https://example.test/qa2%'");
         jdbc.update("DELETE FROM activity_logs WHERE actor_id = ?", admin);
     }
 
@@ -282,7 +282,7 @@ class Qa2AdminRulesFlowTest extends Qa2Support {
                 "CHẮC", null))).has("verification")).isTrue();
         assertThat(adminFields(adminPost("/rule-versions", rule("TERM_WEEK", "2032-01-01", 1680, SOURCE, null,
                 "UNVERIFIED", "n".repeat(501)))).has("note")).isTrue();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM work_rule_versions WHERE effective_from >= '2031-01-01'",
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM work_rules WHERE effective_from >= '2031-01-01'",
                 Integer.class)).as("nothing written").isZero();
 
         // the bounds are accepted; NONE takes no value; a check date of today is fine

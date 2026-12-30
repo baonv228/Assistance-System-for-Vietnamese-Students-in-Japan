@@ -35,6 +35,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -97,7 +98,7 @@ public abstract class WorkTestSupport {
     void deleteWorkFixtures() {
         for (long id : users) {
             jdbc.update("DELETE FROM work_shifts WHERE user_id = ?", id);
-            jdbc.update("DELETE FROM work_vacations WHERE user_id = ?", id);
+            jdbc.update("DELETE FROM work_books WHERE user_id = ?", id);
             jdbc.update("DELETE FROM work_places WHERE user_id = ?", id);
             jdbc.update("DELETE FROM point_transactions WHERE user_id = ?", id);
             jdbc.update("DELETE FROM notifications WHERE user_id = ?", id);
@@ -248,6 +249,61 @@ public abstract class WorkTestSupport {
 
     protected int count(String table, long userId) {
         return jdbc.queryForObject("SELECT COUNT(*) FROM " + table + " WHERE user_id = ?", Integer.class, userId);
+    }
+
+    // ---------------------------------------------------------------- the lists kept as JSON (V48)
+
+    /** The member's long vacations as stored ({@code work_books.vacations}), one row each, by id. */
+    protected List<Map<String, Object>> vacationRows(long userId) {
+        return jdbc.queryForList("""
+                SELECT v.* FROM work_books b JOIN JSON_TABLE(b.vacations, '$[*]' COLUMNS (
+                    id BIGINT PATH '$.id', name VARCHAR(255) PATH '$.name', start_date DATE PATH '$.startDate',
+                    end_date DATE PATH '$.endDate', note VARCHAR(500) PATH '$.note')) v
+                WHERE b.user_id = ? ORDER BY v.id""", userId);
+    }
+
+    protected int vacationCount(long userId) {
+        return vacationRows(userId).size();
+    }
+
+    /** The member's shift templates, over every place ({@code work_places.templates}). */
+    protected int templateCount(long userId) {
+        return jdbc.queryForObject("SELECT COALESCE(SUM(JSON_LENGTH(templates)), 0) FROM work_places WHERE user_id = ?",
+                Integer.class, userId);
+    }
+
+    /** What the member was told ({@code work_books.alert_marks}): kind, period_start, severity, by kind and period. */
+    protected List<Map<String, Object>> markRows(long userId) {
+        return jdbc.queryForList("""
+                SELECT m.* FROM work_books b JOIN JSON_TABLE(b.alert_marks, '$[*]' COLUMNS (
+                    kind VARCHAR(20) PATH '$.kind', period_start DATE PATH '$.periodStart',
+                    severity VARCHAR(20) PATH '$.severity')) m
+                WHERE b.user_id = ? ORDER BY m.kind, m.period_start""", userId);
+    }
+
+    protected int markCount(long userId) {
+        return markRows(userId).size();
+    }
+
+    /** A vacation written straight into the member's row, without the checks of the API. */
+    protected long insertVacation(long userId, String name, LocalDate from, LocalDate to) {
+        jdbc.update("""
+                INSERT INTO work_books (user_id, last_item_id) VALUES (?, 1)
+                ON DUPLICATE KEY UPDATE last_item_id = last_item_id + 1""", userId);
+        jdbc.update("""
+                UPDATE work_books SET vacations = JSON_ARRAY_APPEND(COALESCE(vacations, JSON_ARRAY()), '$',
+                    JSON_OBJECT('id', last_item_id, 'name', ?, 'startDate', ?, 'endDate', ?, 'note', NULL))
+                WHERE user_id = ?""", name, from.toString(), to.toString(), userId);
+        return jdbc.queryForObject("SELECT last_item_id FROM work_books WHERE user_id = ?", Long.class, userId);
+    }
+
+    /** A reminder mark written straight into the member's row. */
+    protected void insertMark(long userId, String kind, LocalDate periodStart, String severity) {
+        jdbc.update("INSERT IGNORE INTO work_books (user_id) VALUES (?)", userId);
+        jdbc.update("""
+                UPDATE work_books SET alert_marks = JSON_ARRAY_APPEND(COALESCE(alert_marks, JSON_ARRAY()), '$',
+                    JSON_OBJECT('kind', ?, 'periodStart', ?, 'severity', ?, 'notifiedAt', '2026-12-01T00:00:00Z'))
+                WHERE user_id = ?""", kind, periodStart.toString(), severity, userId);
     }
 
     // ---------------------------------------------------------------- clock

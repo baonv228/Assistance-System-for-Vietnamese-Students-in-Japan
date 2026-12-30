@@ -3,7 +3,7 @@ package com.sep490.vsa.feature.work.income;
 import java.time.LocalDate;
 
 /**
- * One row of {@code work_income_thresholds} (Phase 3, BR-W13): a yearly income figure the member may compare their
+ * One income figure of {@code work_rules} (Phase 3, BR-W13): a yearly income figure the member may compare their
  * estimate with, with its official source. A reference, never a statement about the member's tax. FINAL.
  *
  * @param appliesTo "ALL" or "STUDENT" (only with 勤労学生控除)

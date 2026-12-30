@@ -1,8 +1,8 @@
 package com.sep490.vsa.feature.guide;
 
-import com.sep490.vsa.common.db.OldTopicCodeMirror;
 import com.sep490.vsa.common.exception.ApiException;
 import com.sep490.vsa.common.security.AppUserPrincipal;
+import com.sep490.vsa.common.text.VietnameseText;
 import com.sep490.vsa.feature.admin.ActivityLogService;
 import com.sep490.vsa.feature.media.MediaService;
 import org.springframework.beans.factory.annotation.Value;
@@ -79,17 +79,29 @@ public class GuideService {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy cẩm nang."));
     }
 
+    /**
+     * Title or summary holds the text, accents and case ignored (as the Blog search). Never LOCATE: under this collation
+     * it compares pieces of the same number of bytes, so "the cu tru" missed "thẻ cư trú".
+     */
+    private static final String TITLE_MATCH =
+            "CONCAT(g.title, ' ', COALESCE(g.summary, '')) COLLATE utf8mb4_0900_ai_ci LIKE ?";
+
+    /** The LIKE pattern of a search text: its own %, _ and \ are plain characters. */
+    private static String like(String search) {
+        return "%" + search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+    }
+
     public List<GuideResponse> list(String category, String q) {
         String topic = category == null ? "" : category.trim();
-        String search = q == null ? "" : q.trim();
+        String search = VietnameseText.searchText(q);
         if (search.length() > 200) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Từ khóa tối đa 200 ký tự.");
         }
         return jdbc.query(SELECT + """
                 WHERE g.deleted_at IS NULL AND g.published = TRUE AND (? = '' OR g.stage_code = ?)
-                  AND (? = '' OR LOCATE(LOWER(?), LOWER(CONCAT(g.title, ' ', COALESCE(g.summary, '')))) > 0)
+                  AND (? = '' OR %s)
                 ORDER BY g.created_at DESC, g.id DESC
-                """, (rs, n) -> map(rs, false), topic, topic, search, search);
+                """.formatted(TITLE_MATCH), (rs, n) -> map(rs, false), topic, topic, search, like(search));
     }
 
     public GuideResponse detail(long id) {
@@ -109,7 +121,7 @@ public class GuideService {
         String topic = category == null ? "" : category.trim();
         String subject = topicCode == null ? "" : topicCode.trim();
         if (!List.of("ALL", "DRAFT", "PUBLISHED").contains(status)) throw new ApiException(HttpStatus.BAD_REQUEST, "Trạng thái không hợp lệ.");
-        String search = q == null ? "" : q.trim();
+        String search = VietnameseText.searchText(q);
         if (search.length() > 200 || page < 0 || size < 1 || size > 50) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Tiêu chí tìm kiếm hoặc phân trang không hợp lệ.");
         }
@@ -124,19 +136,20 @@ public class GuideService {
                   AND (? = 'ALL' OR g.published = ?)
                   AND (? = '' OR g.stage_code = ?)
                   AND (? = '' OR g.topic_id = (SELECT id FROM catalog_items WHERE scope = 'GUIDE_TOPIC' AND code = ?))
-                  AND (? = '' OR LOCATE(LOWER(?), LOWER(CONCAT(g.title, ' ', COALESCE(g.summary, '')))) > 0
+                  AND (? = '' OR %s
                     OR EXISTS (SELECT 1 FROM catalog_items gt WHERE gt.id = g.topic_id AND gt.scope = 'GUIDE_TOPIC'
-                        AND LOCATE(LOWER(?), LOWER(gt.name)) > 0)
+                        AND gt.name COLLATE utf8mb4_0900_ai_ci LIKE ?)
                     OR EXISTS (SELECT 1 FROM guide_sections s WHERE s.guide_id = g.id
-                        AND LOCATE(LOWER(?), LOWER(CONCAT(s.heading, ' ', s.content))) > 0))
-                """;
+                        AND CONCAT(s.heading, ' ', s.content) COLLATE utf8mb4_0900_ai_ci LIKE ?))
+                """.formatted(TITLE_MATCH);
+        String like = like(search);
         Long count = jdbc.queryForObject("SELECT COUNT(*) FROM guide_items g " + where,
-                Long.class, moderator, status, "PUBLISHED".equals(status), topic, topic, subject, subject, search, search, search, search);
+                Long.class, moderator, status, "PUBLISHED".equals(status), topic, topic, subject, subject, search, like, like, like);
         long total = count == null ? 0 : count;
         int pages = (int) Math.ceil((double) total / size);
         int currentPage = Math.min(page, Math.max(0, pages - 1));
         List<GuideResponse> items = jdbc.query(SELECT + where + " ORDER BY " + order + " LIMIT ? OFFSET ?",
-                (rs, n) -> map(rs, false), moderator, status, "PUBLISHED".equals(status), topic, topic, subject, subject, search, search, search, search, size, (long) currentPage * size);
+                (rs, n) -> map(rs, false), moderator, status, "PUBLISHED".equals(status), topic, topic, subject, subject, search, like, like, like, size, (long) currentPage * size);
         return new BrowsePage(items, total, currentPage, size, pages);
     }
 
@@ -265,8 +278,6 @@ public class GuideService {
                     UPDATE guide_items SET stage_code=?, title=?, summary=?, published=?, updated_by=?, topic_id=?, source_url=?, updated_at=CURRENT_TIMESTAMP WHERE id=?
                     """, stage, request.title().trim(), request.summary(), request.publishing(), me.id(), subjectId, blankToNull(request.sourceUrl()), id);
         }
-        // until the K7 contract: the code of before still reads the topic from the old topic column (OldTopicCodeMirror)
-        OldTopicCodeMirror.write(jdbc, OldTopicCodeMirror.Table.GUIDE_ITEMS, id);
         List<Long> mediaIds = new java.util.ArrayList<>();
         for (var image : images) {
             long mediaId = media.save(me.id(), "guide", image.file());

@@ -31,7 +31,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
  * Facebook ids, the chat notification choices and the accepted legal documents of {@code user_auth_providers},
  * {@code chat_notify_settings} and {@code user_consents}; {@code user_tokens} takes the sign-up codes of
  * {@code email_verification_codes}. Expand only: the four tables stay for the code deployed before K3 and are dropped
- * by {@code contract/K3.sql}.
+ * by V51.
  * <p>
  * Runs Flyway on fresh random schemas of the local test server, through the DataSource of the context the asvsj_test
  * flow tests already share (as {@link QuestPointsMigrationFlowTest}): up to V36, rows in the old tables
@@ -50,7 +50,8 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 class K3AccountsMigrationFlowTest {
 
     private static final Path FIXTURES = Path.of("src", "test", "resources", "migration-trials", "K3");
-    private static final Path CONTRACT = Path.of("docs", "database", "rut-gon-50-bang", "contract", "K3.sql");
+    private static final Path CONTRACT = Path.of("src", "main", "resources", "db", "migration",
+            "V51__drop_old_account_tables.sql");
     private static final List<String> OLD_TABLES =
             List.of("user_auth_providers", "chat_notify_settings", "user_consents", "email_verification_codes");
     /** MySQL "Check constraint ... is violated." */

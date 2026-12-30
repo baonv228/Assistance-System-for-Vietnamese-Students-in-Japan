@@ -60,7 +60,7 @@ public class WorkCalendarController {
         return ResponseEntity.status(ex.getStatus()).body(ApiResponse.fail(ex.getMessage(), ex.getData()));
     }
 
-    /** A table or column of V32–V34 is missing: 503 WMSG-11, one WARN per start; any other SQL error stays a 500. */
+    /** A table or column of the module is missing (V32–V48): 503 WMSG-11, one WARN per start; any other SQL error stays a 500. */
     @ExceptionHandler(BadSqlGrammarException.class)
     public ResponseEntity<ApiResponse<Object>> sqlError(BadSqlGrammarException ex) {
         String missing = WorkSqlErrors.missingPart(ex);
@@ -68,8 +68,8 @@ public class WorkCalendarController {
             throw ex;
         }
         if (notMigratedLogged.compareAndSet(false, true)) {
-            log.warn("Part-time work calendar: {} does not exist in this database; apply V32–V34 (part_time_work) "
-                    + "with Flyway", missing);
+            log.warn("Part-time work calendar: {} does not exist in this database; apply every migration up to "
+                    + "V48 (work_books_and_work_rules) with Flyway", missing);
         }
         return workError(WorkException.notMigrated());
     }

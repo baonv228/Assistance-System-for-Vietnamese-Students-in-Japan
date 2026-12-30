@@ -293,7 +293,7 @@ class WorkPayrollSettingsFlowTest extends WorkTestSupport {
         JsonNode before = ok(getAs(me, TAX)).get("data");
         assertThat(before.get("settings").toString()).isEqualTo(EMPTY_TAX);
         assertThat(before.get("saved").asBoolean()).isFalse();
-        assertThat(count("work_member_settings", me)).isZero();
+        assertThat(count("work_books", me)).isZero();
 
         String full = """
                 {"residency":"RESIDENT","residentTax":{"status":"SEPARATE","separateYen":9000},
@@ -311,10 +311,10 @@ class WorkPayrollSettingsFlowTest extends WorkTestSupport {
         assertThat(read.get("settings").toString()).isEqualTo(expected);
         assertThat(read.get("saved").asBoolean()).isTrue();
         // the row was made with the reminders on
-        assertThat(jdbc.queryForObject("SELECT alerts_enabled FROM work_member_settings WHERE user_id = ?",
+        assertThat(jdbc.queryForObject("SELECT alerts_enabled FROM work_books WHERE user_id = ?",
                 Boolean.class, me)).isTrue();
         JsonNode stored = json.readTree(jdbc.queryForObject(
-                "SELECT tax_settings FROM work_member_settings WHERE user_id = ?", String.class, me));
+                "SELECT tax_settings FROM work_books WHERE user_id = ?", String.class, me));
         assertThat(stored.at("/nationalPension").toString()).isEqualTo("{\"status\":\"EXEMPTED_OR_DEFERRED\"}");
 
         JsonNode same = ok(putAs(me, TAX, full));
@@ -346,9 +346,9 @@ class WorkPayrollSettingsFlowTest extends WorkTestSupport {
         assertThat(first.at("/data/settings").toString()).isEqualTo(EMPTY_TAX);
         assertThat(ok(getAs(me, TAX)).at("/data/saved").asBoolean()).isTrue();
         assertThat(ok(putAs(me, TAX, "{}")).at("/data/changed").asBoolean()).isFalse();
-        assertThat(jdbc.queryForObject("SELECT alerts_enabled FROM work_member_settings WHERE user_id = ?",
+        assertThat(jdbc.queryForObject("SELECT alerts_enabled FROM work_books WHERE user_id = ?",
                 Boolean.class, me)).isFalse();
-        assertThat(count("work_member_settings", me)).isEqualTo(1);
+        assertThat(count("work_books", me)).isEqualTo(1);
     }
 
     @Test
@@ -385,7 +385,7 @@ class WorkPayrollSettingsFlowTest extends WorkTestSupport {
             assertThat(fields(putAs(me, TAX, bad))).as(bad)
                     .containsExactly(Map.entry("body", "Dữ liệu gửi lên không hợp lệ."));
         }
-        assertThat(count("work_member_settings", me)).as("nothing written").isZero();
+        assertThat(count("work_books", me)).as("nothing written").isZero();
         // the limits themselves are accepted
         JsonNode edge = ok(putAs(me, TAX, """
                 {"residentTax":{"status":"SEPARATE","separateYen":1000000},

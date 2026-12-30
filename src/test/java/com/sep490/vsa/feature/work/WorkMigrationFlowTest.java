@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.ResultActions;
 
+import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
 
@@ -63,10 +64,8 @@ class WorkMigrationFlowTest extends WorkTestSupport {
                 + ",\"weekdays\":[2],\"start\":\"09:00\",\"end\":\"12:00\"}"))).isEqualTo(201);
         assertThat(status(postAs(me, "/api/me/work/pay-records", "{\"workPlaceId\":" + lawson
                 + ",\"month\":\"2026-11\",\"grossYen\":50000}"))).isEqualTo(201);
-        jdbc.update("INSERT INTO work_member_settings (user_id, alerts_enabled) VALUES (?, FALSE)", me);
-        jdbc.update("""
-                INSERT INTO work_alert_marks (user_id, kind, period_start, severity, notified_at)
-                VALUES (?, 'PENDING', '2026-12-15', 'INFO', NOW())""", me);
+        jdbc.update("UPDATE work_books SET alerts_enabled = FALSE WHERE user_id = ?", me);
+        insertMark(me, "PENDING", LocalDate.of(2026, 12, 15), "INFO");
         long otherPlace = place(other, "Lawson");
         shift(other, otherPlace, "2026-12-18T18:00", "2026-12-18T22:00");
         assertThat(status(postAs(other, "/api/me/work/places/" + otherPlace + "/wages", "{\"hourlyWageYen\":1200}")))
@@ -77,10 +76,9 @@ class WorkMigrationFlowTest extends WorkTestSupport {
         ResultActions deleted = deleteAs(me, "/api/me");
         assertThat(status(deleted)).as(body(deleted)).isEqualTo(200);
         assertThat(count("work_shifts", me)).isZero();
-        assertThat(count("work_vacations", me)).isZero();
+        assertThat(vacationCount(me)).isZero();
         assertThat(count("work_places", me)).isZero();
-        for (String table : List.of("work_place_wages", "work_shift_templates", "work_pay_records",
-                "work_member_settings", "work_alert_marks")) {
+        for (String table : List.of("work_place_wages", "work_pay_records", "work_books")) {
             assertThat(count(table, me)).as(table).isZero();
         }
         assertThat(jdbc.queryForObject("SELECT status FROM users WHERE id = ?", String.class, me)).isEqualTo("DELETED");

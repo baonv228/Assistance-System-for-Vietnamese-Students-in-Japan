@@ -9,9 +9,9 @@
 - **Ký hiệu:** PK = khóa chính, FK = khóa ngoại, UQ = duy nhất, NN = bắt buộc.
 - ⚠️ Nhóm 9 (Học tiếng Nhật) có thể bị thu gọn theo góp ý của hội đồng. Các bảng đánh dấu **(có thể bỏ)**.
 - Chức năng mới (việc làm thêm, hỏi đáp chuyển tới senpai, đăng nhập Facebook…) **chưa** có trong bản này, chờ chốt với giảng viên.
-- **Rút gọn database (khối K1–K10, V35–V44, 18/12/2026):** tài liệu này mô tả bảng và cột mà code đọc sau V44. Bảng cũ đã được thay vẫn còn trong database cho tới bước thu gọn của khối (`docs/database/rut-gon-50-bang/contract/`); mục cũ của chúng chỉ còn một dòng ghi chỗ thay thế, danh sách đủ ở mục 17. V35–V44 nằm trên nhánh `ductq`, chưa áp lên database chung (vẫn ở V34). Kế hoạch: `docs/database/rut-gon-50-bang/README.md`.
+- **Rút gọn database (khối K1–K11, V35–V44 và V48; bảng cũ xóa ở V49–V59, 29/12/2026):** sau V59 database có đúng **52 bảng** (không tính `flyway_schema_history` của Flyway) và 1 view. Tài liệu này mô tả các bảng đó. Bảng cũ đã được thay không còn trong database; mục cũ của chúng chỉ còn một dòng ghi chỗ thay thế, danh sách đủ ở mục 17. Kế hoạch: `docs/database/rut-gon-50-bang/README.md`.
 
-## Tổng quan (bảng code dùng sau V44, 1 view)
+## Tổng quan (52 bảng sau V59, 1 view)
 
 | Nhóm | Bảng |
 |---|---|
@@ -29,10 +29,10 @@
 | 12. Thông báo và hệ thống | `notifications`, `system_settings`, `activity_logs`, `usage_counters` (V40) |
 | 13. Tin nhắn (V14, V15, V44) | `chat_conversations`, `chat_messages`, `chat_keys`, `chat_files`, `push_subscriptions` |
 | 14. Trợ lý Senpai và Khẩn cấp (V30, V29) | `kb_documents`, `kb_chunks`, `assistant_conversations`, `assistant_messages`, `emergency_contacts` |
-| 15. Sổ làm thêm (V32–V34, V45) | `work_places`, `work_shifts`, `work_vacations`, `work_rule_versions`, `work_place_wages`, `work_shift_templates`, `work_pay_records`, `work_member_settings`, `work_alert_marks`, `work_min_wages`, `work_income_thresholds` (V33); V45 thêm 3 cột JSON, không thêm bảng |
+| 15. Sổ làm thêm (V32–V34, V45, V48) | `work_books`, `work_places`, `work_shifts`, `work_place_wages`, `work_pay_records`, `work_rules` |
 | 16. Danh mục, liên kết và tương tác (V41, V42) | `catalog_items`, `content_links`, `interactions` |
 
-Các bảng FAQ (`faq_entries`, `faq_sources`) và các bảng chi tiết của Cẩm nang chưa có mục riêng ở tài liệu này; cột K4 và K7 thêm cho chúng ghi ở mục 17. Bảng cũ đã được thay (còn trong database tới bước thu gọn): mục 17.
+Các bảng FAQ (`faq_entries`, `faq_sources`) và các bảng chi tiết của Cẩm nang (`guide_sections`, `guide_preparation_tasks`) chưa có mục riêng ở tài liệu này; cột K4 và K7 thêm cho chúng ghi ở mục 17. Bảng cũ đã được thay (đã xóa ở V49–V59): mục 17.
 
 ---
 
@@ -88,7 +88,6 @@ vùng Lãnh thổ phương Bắc). Người dùng chỉ lưu `area_id`, không b
 | stage | VARCHAR(10) | CHECK, NULL được | Giai đoạn tự khai: `PRE`, `ARR`, `LEAVE`, `HOME` |
 | event_window_days | SMALLINT | NN, mặc định 30 | Hiện sự kiện sắp diễn ra trong 15 hoặc 30 ngày |
 | points | INT | NN, mặc định 0 | Tổng điểm (cache, tính từ `point_transactions`) |
-| coins | INT | NN, mặc định 0, CHECK ≥ 0 | **Không còn dùng từ V36** (xu bị bỏ, nhiệm vụ thưởng thẳng điểm). Cột và `ck_users_coins` bỏ ở bước thu gọn K2 |
 | false_report_count | INT | NN, mặc định 0 | Số báo cáo sai |
 | report_muted_until | DATETIME | | Bị khóa quyền báo cáo đến khi nào (7 ngày) |
 | chat_email_enabled | BOOLEAN | NN, mặc định true | (V37) "Thông báo qua e-mail" của Tin nhắn. Thay `chat_notify_settings` |
@@ -100,7 +99,7 @@ vùng Lãnh thổ phương Bắc). Người dùng chỉ lưu `area_id`, không b
 | deleted_at | DATETIME | | Người dùng tự xóa tài khoản |
 
 ### `user_auth_providers` – Tài khoản đăng nhập liên kết
-Thay bằng `users.google_id` / `facebook_id` (V37); không còn lưu ngày nối tài khoản. Bảng xóa ở bước thu gọn K3.
+Thay bằng `users.google_id` / `facebook_id` (V37); không còn lưu ngày nối tài khoản. Bảng đã xóa ở V51.
 
 ### `user_tokens` – Mã đăng ký, link xác thực email và đặt lại mật khẩu
 Chỉ lưu bản băm SHA-256 của mã; mã gốc chỉ nằm trong email. Từ V37 bảng nhận cả mã đăng ký của
@@ -136,11 +135,11 @@ khoản. Giới hạn gửi mã và việc dọn mã cũ (`EmailCodeCleanup`) ch
 | | | UQ(doc_type, version) | |
 
 ### `user_consents` – Lịch sử đồng ý điều khoản
-Thay bằng `users.consents` JSON (V37). Bảng xóa ở bước thu gọn K3.
+Thay bằng `users.consents` JSON (V37). Bảng đã xóa ở V51.
 
 ### `user_daily_usage` – Đếm lượt đăng trong ngày (giới hạn tài khoản mới)
 Thay bằng `usage_counters` (V40, mục 12): bộ đếm `POSTS` (bài viết + review, tối đa 3), `PINS` (ghim mới, tối đa 2),
-`VIDEOS` (tối đa 1) và dòng khóa của ngày `DAY`. Bảng xóa ở bước thu gọn K6.
+`VIDEOS` (tối đa 1) và dòng khóa của ngày `DAY`. Bảng đã xóa ở V54.
 
 ---
 
@@ -160,8 +159,8 @@ Thay bằng `usage_counters` (V40, mục 12): bộ đếm `POSTS` (bài viết +
 | created_at | DATETIME | NN | |
 
 ### `tag_proof_types` – Loại giấy tờ chấp nhận cho từng tag
-Thay bằng `tag_types.proof_types` (V38). Cho tới bước thu gọn K4, thêm một loại minh chứng mới phải ghi vào cả hai (khóa
-ngoại `fk_tagreq_proof` vẫn còn). Bảng xóa ở bước thu gọn K4.
+Thay bằng `tag_types.proof_types` (V38). Thêm một loại minh chứng mới chỉ cần ghi vào cột đó
+(khóa ngoại `fk_tagreq_proof` đã bỏ). Bảng đã xóa ở V52.
 
 ### `tag_requests` – Yêu cầu cấp tag
 | Cột | Kiểu | Ràng buộc | Mô tả |
@@ -169,7 +168,7 @@ ngoại `fk_tagreq_proof` vẫn còn). Bảng xóa ở bước thu gọn K4.
 | id | BIGINT | PK | |
 | user_id | BIGINT | FK → users, NN | |
 | tag_type_id | BIGINT | FK → tag_types, NN | |
-| proof_type_id | BIGINT | NULL được | Id trong `tag_types.proof_types` (từ V38; khóa ngoại tới `tag_proof_types` bỏ ở bước thu gọn K4). NULL với tag được cấp trực tiếp trước V38 (chép từ `user_tags`) |
+| proof_type_id | BIGINT | NULL được | Id trong `tag_types.proof_types` (từ V38; khóa ngoại tới `tag_proof_types` đã bỏ ở V52). NULL với tag được cấp trực tiếp trước V38 (chép từ `user_tags`) |
 | proof_media_id | BIGINT | FK → media | Ảnh minh chứng (xóa sau khi duyệt hoặc sau 14 ngày) |
 | status | VARCHAR(20) | NN, CHECK | `PENDING`, `APPROVED` (đang giữ tag), `REJECTED`, `EXPIRED`, `REVOKED` (V38: đã thu hồi) |
 | reject_reason | VARCHAR(255) | | |
@@ -183,10 +182,10 @@ ngoại `fk_tagreq_proof` vẫn còn). Bảng xóa ở bước thu gọn K4.
 
 Tag đang giữ = dòng `APPROVED` (`feature/tag/HeldTags`), thay `user_tags`. Duyệt yêu cầu ghi `granted_by` và chuyển dòng
 `APPROVED` cũ của cùng tag thành `REVOKED`; cấp lại là một dòng mới. "Xóa tài khoản": `APPROVED` → `REVOKED`, `PENDING` →
-`REJECTED`. CHECK `ck_tagreq_granted` (dòng `APPROVED` phải có `granted_by`) thêm ở bước thu gọn K4.
+`REJECTED`. CHECK `ck_tagreq_granted` (dòng `APPROVED` phải có `granted_by`) thêm ở V52.
 
 ### `user_tags` – Tag người dùng đang có
-Thay bằng các dòng `APPROVED` của `tag_requests` (V38). Bảng xóa ở bước thu gọn K4.
+Thay bằng các dòng `APPROVED` của `tag_requests` (V38). Bảng đã xóa ở V52.
 
 ---
 
@@ -195,7 +194,7 @@ Thay bằng các dòng `APPROVED` của `tag_requests` (V38). Bảng xóa ở b�
 ### `ranks` – Cấp bậc
 Không còn dùng từ V36: ba hạng là hằng số `feature/user/Ranks`, cùng giá trị với dữ liệu V1 (Người mới 0 điểm, Người chỉ
 đường 100 điểm và +5 khi xếp hạng Bài nổi bật, Senpai tin cậy 300 điểm và +10). Đổi mốc điểm hay tên hạng phải deploy.
-Bảng xóa ở bước thu gọn K2.
+Bảng đã xóa ở V50.
 
 ### `point_transactions` – Lịch sử cộng/trừ điểm
 | Cột | Kiểu | Ràng buộc | Mô tả |
@@ -204,7 +203,7 @@ Bảng xóa ở bước thu gọn K2.
 | user_id | BIGINT | FK → users, NN | |
 | delta | INT | NN | +10, -20… |
 | reason | VARCHAR(40) | NN | `REVIEW_CREATED`, `BLOG_CREATED`, `BEST_ANSWER`, `PIN_APPROVED`, `CONTENT_REMOVED`, `CONTENT_DELETED`, `QUEST_DONE`, `QUEST_DAY_DONE`, `QUEST_STREAK` (thưởng nhiệm vụ hằng ngày, V36: +1, +1, +3 mỗi 7 ngày liên tiếp; ba lý do cộng với `COIN_EXCHANGE` của tháng tối đa 10 điểm một tháng giờ Nhật), `COIN_EXCHANGE` (đổi xu trước V36, chỉ còn dòng cũ)… |
-| ref_type | VARCHAR(20) | | `REVIEW`, `BLOG`, `COMMENT`, `PLACE`, `QUEST` (→ user_daily_quests), `QUEST_DAY` (→ user_quest_days), `COIN` (dòng đổi xu cũ; trỏ vào `coin_transactions`, bảng bỏ ở bước thu gọn K2) |
+| ref_type | VARCHAR(20) | | `REVIEW`, `BLOG`, `COMMENT`, `PLACE`, `QUEST` (→ user_daily_quests), `QUEST_DAY` (→ user_quest_days), `COIN` (dòng đổi xu cũ; trỏ vào `coin_transactions`, bảng đã bỏ ở V50) |
 | ref_id | BIGINT | | |
 | created_at | DATETIME | NN | |
 | quest_reward_ref | BIGINT | cột ảo | (V36) = `ref_id` với ba lý do nhiệm vụ, NULL với lý do khác. UQ `uq_points_quest_reward`(user_id, reason, quest_reward_ref): mỗi phần thưởng nhiệm vụ chỉ trả một lần |
@@ -251,7 +250,7 @@ code từ chối (`linkMedia`).
 | osm_tags | JSON | CHECK `ck_pcat_osm_tags`, NULL được | (V39) Thẻ OpenStreetMap `key=value` của danh mục (`["shop=convenience", …]`, mỗi thẻ 3–80 ký tự). Thẻ không có ở danh mục nào → danh mục `other`. Đọc bằng `JSON_TABLE`; một thẻ ở hai danh mục thì danh mục có `sort_order`, `id` nhỏ hơn thắng. Thay `category_osm_tags` |
 
 ### `category_osm_tags` – Ánh xạ thẻ OpenStreetMap sang danh mục (V4)
-Thay bằng `place_categories.osm_tags` (V39). Bảng xóa ở bước thu gọn K5.
+Thay bằng `place_categories.osm_tags` (V39). Bảng đã xóa ở V53.
 
 ### `category_google_types` – Ánh xạ loại của Google sang danh mục
 Đã xóa ở V35 (không còn code nào đọc từ V4).
@@ -283,7 +282,7 @@ Thay bằng `place_categories.osm_tags` (V39). Bảng xóa ở bước thu gọn
 
 ### `place_history` – Lịch sử thay đổi địa điểm (tab "Lịch sử")
 Thay bằng các dòng `activity_logs` có `target_type` = `PLACE` và `history_detail` (V39, mục 12); các dòng này giữ mãi.
-Bảng xóa ở bước thu gọn K5.
+Bảng đã xóa ở V53.
 
 ### `place_closed_reports` – Báo cáo "đã đóng cửa"
 | Cột | Kiểu | Ràng buộc | Mô tả |
@@ -294,14 +293,14 @@ Bảng xóa ở bước thu gọn K5.
 | resolved_at | DATETIME | | Moderator đã xử lý |
 
 ### `saved_places` – Địa điểm đã lưu
-Thay bằng `interactions` kind `SAVE` + `place_id` (V42, mục 16). Bảng xóa ở bước thu gọn K8.
+Thay bằng `interactions` kind `SAVE` + `place_id` (V42, mục 16). Bảng đã xóa ở V56.
 
 ### `place_merges` – Lịch sử gộp địa điểm trùng (không hoàn tác)
-Thay bằng hai dòng `PLACE_MERGED` của `activity_logs`, một dòng cho mỗi địa điểm (V39). Bảng xóa ở bước thu gọn K5.
+Thay bằng hai dòng `PLACE_MERGED` của `activity_logs`, một dòng cho mỗi địa điểm (V39). Bảng đã xóa ở V53.
 
 ### `duplicate_dismissals` – Cặp "không phải trùng lặp"
 Thay bằng hai dòng `PLACE_DUPLICATE_DISMISSED` của `activity_logs`, mỗi dòng có `otherPlaceId` trong `history_detail`
-(V39). Đánh dấu lần hai cùng một cặp → 409 "Cặp này đã được đánh dấu không trùng.". Bảng xóa ở bước thu gọn K5.
+(V39). Đánh dấu lần hai cùng một cặp → 409 "Cặp này đã được đánh dấu không trùng.". Bảng đã xóa ở V53.
 
 ---
 
@@ -327,10 +326,10 @@ Thay bằng hai dòng `PLACE_DUPLICATE_DISMISSED` của `activity_logs`, mỗi d
 | | | UQ(author_id, place_id), UQ(author_id, event_id, event_year) | Mỗi người một review cho một địa điểm, một review cho mỗi năm của sự kiện |
 
 ### `review_media` – Ảnh và video của review (tối đa 5 ảnh, 1 video)
-Thay bằng `media.review_id` / `media.sort_order` (V43). Bảng xóa ở bước thu gọn K9.
+Thay bằng `media.review_id` / `media.sort_order` (V43). Bảng đã xóa ở V57.
 
 ### `review_likes` – Lượt thích review
-Thay bằng `interactions` kind `LIKE` + `review_id` (V42); `reviews.like_count` vẫn là số đếm. Bảng xóa ở bước thu gọn K8.
+Thay bằng `interactions` kind `LIKE` + `review_id` (V42); `reviews.like_count` vẫn là số đếm. Bảng đã xóa ở V56.
 
 ---
 
@@ -359,7 +358,7 @@ Thay bằng `interactions` kind `LIKE` + `review_id` (V42); `reviews.like_count`
 ## 8. Blog
 
 ### `blog_topics` – Chủ đề bài viết (Moderator quản lý)
-Thay bằng `catalog_items` scope `BLOG_TOPIC` (V41, giữ nguyên id; mục 16). Bảng xóa ở bước thu gọn K7.
+Thay bằng `catalog_items` scope `BLOG_TOPIC` (V41, giữ nguyên id; mục 16). Bảng đã xóa ở V55.
 
 ### `blogs` – Bài viết và câu hỏi
 | Cột | Kiểu | Ràng buộc | Mô tả |
@@ -379,21 +378,20 @@ Thay bằng `catalog_items` scope `BLOG_TOPIC` (V41, giữ nguyên id; mục 16)
 | created_at, updated_at | DATETIME | NN | |
 
 ### `blog_topic_links` – Bài viết ↔ chủ đề (1–3 chủ đề)
-Thay bằng `content_links` (`blog_id` + `topic_id`, V41, mục 16). Bảng xóa ở bước thu gọn K7.
+Thay bằng `content_links` (`blog_id` + `topic_id`, V41, mục 16). Bảng đã xóa ở V55.
 
 ### `blog_place_links` – Bài viết ↔ địa điểm (tối đa 5)
-Thay bằng `content_links` (`blog_id` + `place_id`, V41). Bảng xóa ở bước thu gọn K7.
+Thay bằng `content_links` (`blog_id` + `place_id`, V41). Bảng đã xóa ở V55.
 
 ### `blog_media` – Ảnh và video của bài viết
-Thay bằng `media.blog_id` / `media.sort_order` (V43). Bảng xóa ở bước thu gọn K9.
+Thay bằng `media.blog_id` / `media.sort_order` (V43). Bảng đã xóa ở V57.
 
 ### `blog_likes`, `saved_blogs` – Thích và lưu bài viết
-Thay bằng `interactions` kind `LIKE` / `SAVE` + `blog_id` (V42); `blogs.like_count` vẫn là số đếm. Bảng xóa ở bước thu gọn
-K8.
+Thay bằng `interactions` kind `LIKE` / `SAVE` + `blog_id` (V42); `blogs.like_count` vẫn là số đếm. Bảng đã xóa ở V56.
 
 ### `user_interest_topics` – Chủ đề quan tâm do thành viên tự chọn (V21)
 Thay bằng `interactions` kind `INTEREST` + `topic_id` (→ `catalog_items`, V42; quy tắc ở mục 16). V42 không chép lựa chọn
-trên chủ đề blog chưa có trong `catalog_items` (thành viên chọn lại). Bảng xóa ở bước thu gọn K8.
+trên chủ đề blog chưa có trong `catalog_items` (thành viên chọn lại). Bảng đã xóa ở V56.
 
 ### `comments` – Bình luận, câu trả lời và trả lời bình luận
 | Cột | Kiểu | Ràng buộc | Mô tả |
@@ -409,11 +407,11 @@ trên chủ đề blog chưa có trong `catalog_items` (thành viên chọn lạ
 | created_at, updated_at | DATETIME | NN | |
 
 ### `comment_likes` – Thích bình luận
-Thay bằng `interactions` kind `LIKE` + `comment_id` (V42). Bảng xóa ở bước thu gọn K8.
+Thay bằng `interactions` kind `LIKE` + `comment_id` (V42). Bảng đã xóa ở V56.
 
 ### `blog_ratings`, `comment_ratings` – "Đánh giá từ cộng đồng" (V31)
 **Từ V42 thay bằng `interactions` kind `RATING`** (`value` = số sao 1–5, `updated_at` đổi khi chấm lại; mục 16); quy tắc
-bên dưới giữ nguyên. Bảng xóa ở bước thu gọn K8.
+bên dưới giữ nguyên. Bảng đã xóa ở V56.
 
 Thành viên chấm 1–5 sao cho bài viết (`blog_ratings`) và cho bình luận, câu trả lời, phản hồi (`comment_ratings`) của người
 khác; mỗi người một lượt cho mỗi nội dung, chấm lại là sửa dòng, "Bỏ đánh giá" là xóa dòng. **Câu hỏi không được chấm**
@@ -433,7 +431,7 @@ database chung nên **giữ nguyên**, quy tắc hiện hành ở `docs/contribu
 ### `featured_snapshots` – Kết quả xếp hạng Bài nổi bật (hệ thống tự tính)
 Không còn dùng từ V35: "Bài nổi bật" được tính khi đọc (`FeaturedPostService`; tuần = 7 ngày qua, không có thì tháng = 30
 ngày qua; điểm = lượt thích + 2 × bình luận của người khác + điểm ưu tiên theo hạng, tối thiểu `featured_min_score`, mỗi
-tác giả một bài, top `featured_top_n`). Bảng xóa ở bước thu gọn K1.
+tác giả một bài, top `featured_top_n`). Bảng đã xóa ở V49.
 
 ---
 
@@ -457,11 +455,11 @@ gọn K7.
 | deleted_at | DATETIME | | |
 
 ### `phrase_topic_links` – Mẫu câu ↔ chủ đề học
-Thay bằng `content_links` (`phrase_id` + `topic_id`, V41). Bảng xóa ở bước thu gọn K7.
+Thay bằng `content_links` (`phrase_id` + `topic_id`, V41). Bảng đã xóa ở V55.
 
 ### `user_phrase_marks` – Kết quả lật thẻ của người dùng
 Thay bằng `interactions` kind `CARD` + `phrase_id` (V42): `value` 1 = "Đã thuộc", 0 = "Chưa thuộc", NULL = chưa đánh dấu
-(sau "Bỏ đánh dấu"), `answered_at` = lần trả lời gần nhất. Bảng xóa ở bước thu gọn K8.
+(sau "Bỏ đánh dấu"), `answered_at` = lần trả lời gần nhất. Bảng đã xóa ở V56.
 
 ### Nhiệm vụ hằng ngày (V25, V36)
 Mỗi ngày (0:00 giờ Nhật) thành viên có nhiệm vụ học nhỏ (từ 30/11/2026: "Ôn 10 thẻ ghi nhớ" và "Nghe 3 câu tiếng Nhật").
@@ -472,7 +470,7 @@ không đổi sang điểm; `/api/me/coins` trả 404.
 
 #### `daily_phrases` – Câu tiếng Nhật của từng ngày
 Không còn dùng từ V35: "Câu tiếng Nhật hôm nay" được tính khi đọc (`PhraseOfDayService`) từ các mẫu câu PHRASE đã có lúc
-0:00 giờ Nhật, theo thứ tự id. Bảng xóa ở bước thu gọn K1.
+0:00 giờ Nhật, theo thứ tự id. Bảng đã xóa ở V49.
 
 #### `user_daily_quests` – Nhiệm vụ của một thành viên trong một ngày
 | Cột | Kiểu | Ràng buộc | Mô tả |
@@ -488,7 +486,6 @@ Không còn dùng từ V35: "Câu tiếng Nhật hôm nay" được tính khi đ
 | progress | INT | NN, CHECK 0 ≤ progress ≤ target | |
 | points | INT | NN, mặc định 0, CHECK `ck_udq_points` ≥ 0 | (V36) Điểm hạng thực nhận (có thể 0 khi tháng đã đủ 10 điểm) |
 | counted_phrase_ids | JSON | CHECK `ck_udq_counted_ids`, NULL được | (V36) Các mục đã được đếm cho nhiệm vụ, mỗi mục một lần: mảng id mẫu câu khác nhau, ≥ 1; NULL = chưa đếm mục nào. Thay `user_quest_items` |
-| coins | INT | NN, mặc định 0 | Không còn dùng từ V36; bỏ ở bước thu gọn K2 |
 | completed_at | DATETIME | | |
 | created_at | DATETIME | NN | |
 
@@ -496,7 +493,7 @@ Khóa duy nhất `(user_id, quest_date, code)`: sinh một lần trong ngày, kh
 sau khi đã khóa dòng `users` của thành viên.
 
 #### `user_quest_items` – Mục đã được đếm cho một nhiệm vụ
-Thay bằng `user_daily_quests.counted_phrase_ids` (V36). Bảng xóa ở bước thu gọn K2.
+Thay bằng `user_daily_quests.counted_phrase_ids` (V36). Bảng đã xóa ở V50.
 
 #### `user_quest_days` – Ngày đã xong mọi nhiệm vụ
 | Cột | Kiểu | Ràng buộc | Mô tả |
@@ -510,10 +507,10 @@ Thay bằng `user_daily_quests.counted_phrase_ids` (V36). Bảng xóa ở bướ
 
 #### `phrase_answer_log` – Nhật ký lật thẻ
 Thay bằng `interactions.answered_at` (kind `CARD`, V42): chỉ giữ lần trả lời gần nhất của mỗi thẻ. Hai câu trả lời cách
-nhau dưới 1,5 giây thì câu sau không được đếm cho nhiệm vụ. Bảng xóa ở bước thu gọn K8.
+nhau dưới 1,5 giây thì câu sau không được đếm cho nhiệm vụ. Bảng đã xóa ở V56.
 
 #### `coin_transactions` – Lịch sử cộng/trừ xu
-Không còn dùng từ V36 (xu bị bỏ, không đổi sang điểm). Bảng xóa ở bước thu gọn K2.
+Không còn dùng từ V36 (xu bị bỏ, không đổi sang điểm). Bảng đã xóa ở V50.
 
 Mỗi phần thưởng nhiệm vụ chỉ được trả một lần: code kiểm dòng điểm đã có sau khi khóa dòng `users`, và UQ
 `uq_points_quest_reward` của `point_transactions` chặn dòng thứ hai. "Xóa tài khoản" đặt `users.points` về 0, xóa nhiệm
@@ -599,14 +596,14 @@ evidence_message_id IS NULL AND evidence_plaintext IS NOT NULL`, để không c�
 ## 11. Cẩm nang
 
 ### `guide_stages` – Giai đoạn
-Thay bằng `catalog_items` scope `GUIDE_STAGE` (`code` `PRE`, `ARR`, `LEAVE`, `HOME`; V41). Bảng xóa ở bước thu gọn K7.
+Thay bằng `catalog_items` scope `GUIDE_STAGE` (`code` `PRE`, `ARR`, `LEAVE`, `HOME`; V41). Bảng đã xóa ở V55.
 
 ### `guide_items` – Mục trong cẩm nang
 | Cột | Kiểu | Ràng buộc | Mô tả |
 |---|---|---|---|
 | id | BIGINT | PK | |
-| stage_code | VARCHAR(10) | NN, CHECK `ck_gitem_stage` | `PRE`, `ARR`, `LEAVE`, `HOME` (V41; khóa ngoại tới `guide_stages` bỏ ở bước thu gọn K7) |
-| topic_id | BIGINT | FK → catalog_items (`GUIDE_TOPIC`) | (V41) Chủ đề Cẩm nang, thay cột `topic_code` (cột cũ còn tới bước thu gọn K7, code chép theo qua `OldTopicCodeMirror`) |
+| stage_code | VARCHAR(10) | NN, CHECK `ck_gitem_stage` | `PRE`, `ARR`, `LEAVE`, `HOME` (V41; khóa ngoại tới `guide_stages` đã bỏ ở V55) |
+| topic_id | BIGINT | FK → catalog_items (`GUIDE_TOPIC`) | (V41) Chủ đề Cẩm nang, thay cột `topic_code` (cột cũ đã bỏ ở V55) |
 | title | VARCHAR(255) | NN | |
 | due_note | VARCHAR(80) | | "Trong 14 ngày" |
 | place_id | BIGINT | FK → places | Địa điểm liên quan |
@@ -617,12 +614,10 @@ Thay bằng `catalog_items` scope `GUIDE_STAGE` (`code` `PRE`, `ARR`, `LEAVE`, `
 
 ### `user_guide_progress` – Người dùng đánh dấu đã làm
 Thay bằng `interactions` kind `DONE` + `guide_id` (V42); việc đã tick của danh sách chuẩn bị (`guide_preparation_progress`)
-là `DONE` + `guide_task_id`. Quy tắc giữ nguyên: cẩm nang có danh sách chuẩn bị chỉ xong khi mọi việc đã tick. Bảng xóa ở
-bước thu gọn K8.
+là `DONE` + `guide_task_id`. Quy tắc giữ nguyên: cẩm nang có danh sách chuẩn bị chỉ xong khi mọi việc đã tick. Bảng đã xóa ở V56.
 
 ### `saved_guides` – Cẩm nang đã lưu (V20)
-Thay bằng `interactions` kind `SAVE` + `guide_id` (V42; chỉ hiện cẩm nang đang công khai và chưa xóa, như trước). Bảng xóa
-ở bước thu gọn K8.
+Thay bằng `interactions` kind `SAVE` + `guide_id` (V42; chỉ hiện cẩm nang đang công khai và chưa xóa, như trước). Bảng đã xóa ở V56.
 
 ### `saved_phrases` – Mẫu câu, từ vựng đã lưu (V22)
 Thay bằng `interactions` kind `SAVE` + `phrase_id` (V42; chỉ hiện mục chưa bị xóa mềm, như trước). Bảng xóa ở bước thu
@@ -678,11 +673,11 @@ nhật ký Admin lọc theo vai trò (`role` = STAFF, ADMIN, MODERATOR, ACADEMIC
 (`log_keep_days`) **giữ mãi** các dòng target `PLACE`.
 
 ### `api_usage` – Lượt dùng dịch vụ ngoài (hạn mức trên dashboard Admin)
-Thay bằng các dòng của máy chủ trong `usage_counters` (V40, ngay dưới). Bảng xóa ở bước thu gọn K6.
+Thay bằng các dòng của máy chủ trong `usage_counters` (V40, ngay dưới). Bảng đã xóa ở V54.
 
 ### `usage_counters` – Bộ đếm trong ngày (giờ Nhật, V40)
 Một dòng = một bộ đếm của một chủ trong một ngày giờ Nhật. Thay `user_daily_usage`, `assistant_daily_usage` và `api_usage`
-(xóa ở bước thu gọn K6). Code đọc và ghi qua `common/usage/UsageCounters`.
+(đã xóa ở V54). Code đọc và ghi qua `common/usage/UsageCounters`.
 
 | Cột | Kiểu | Ràng buộc | Mô tả |
 |---|---|---|---|
@@ -737,7 +732,7 @@ Mỗi cuộc trò chuyện có đúng hai người, nên phía của từng ngư
 (`feature/chat/ChatSides`). Đánh dấu đã đọc và giãn cách e-mail/push ghi vào dòng cuộc trò chuyện.
 
 ### `chat_members` – Phía của từng người trong cuộc trò chuyện
-Thay bằng các cột `low_*` / `high_*` của `chat_conversations` (V44). Bảng xóa ở bước thu gọn K10.
+Thay bằng các cột `low_*` / `high_*` của `chat_conversations` (V44). Bảng đã xóa ở V58.
 
 ### `chat_messages` – Tin nhắn
 | Cột | Kiểu | Ràng buộc | Mô tả |
@@ -769,9 +764,8 @@ Thay bằng các cột `low_*` / `high_*` của `chat_conversations` (V44). Bả
 
 ### `chat_message_edits`, `chat_reactions`, `chat_files`, `chat_report_evidence` (V15)
 - `chat_message_edits`: thay bằng `chat_messages.edits` (V44; vẫn giữ cho báo cáo, xóa cùng nội dung 30 ngày sau khi thu
-  hồi). Bảng xóa ở bước thu gọn K10.
-- `chat_reactions`: thay bằng `chat_messages.reactions` (V44; tin đã thu hồi không giữ cảm xúc). Bảng xóa ở bước thu gọn
-  K10.
+  hồi). Bảng đã xóa ở V58.
+- `chat_reactions`: thay bằng `chat_messages.reactions` (V44; tin đã thu hồi không giữ cảm xúc). Bảng đã xóa ở V58.
 - `chat_files`: ảnh, video, ghi âm đã mã hóa trên trình duyệt; `kind` IMAGE/VIDEO/AUDIO, `storage_key` dạng
   `chat/yyyy/MM/uuid.bin`, `message_id` gắn khi gửi tin (tệp không gắn sau 24 giờ bị xóa), `deleted_at` khi thu hồi.
   Không nằm trong `media`, không quét, không công khai.
@@ -779,17 +773,14 @@ Thay bằng các cột `low_*` / `high_*` của `chat_conversations` (V44). Bả
   gọn K4.
 
 ### `chat_notify_settings`, `push_subscriptions`, `web_push_keys` (V15)
-- `chat_notify_settings`: thay bằng `users.chat_email_enabled` / `chat_push_enabled` (V37, mặc định bật). Bảng xóa ở bước
-  thu gọn K3.
+- `chat_notify_settings`: thay bằng `users.chat_email_enabled` / `chat_push_enabled` (V37, mặc định bật). Bảng đã xóa ở V51.
 - `push_subscriptions`: mỗi trình duyệt bật thông báo đẩy một dòng (`endpoint`, `endpoint_hash` UQ, `p256dh`, `auth`,
   `failure_count`); chỉ nhận địa chỉ của các dịch vụ push đã biết. "Xóa tài khoản" xóa các dòng của tài khoản.
-- `web_push_keys`: không còn là nguồn chính từ V35. Cặp khóa VAPID lấy từ biến môi trường `VAPID_PUBLIC_KEY` /
-  `VAPID_PRIVATE_KEY` (`WebPushKeyStore`, không bao giờ tự tạo); trong lúc chuyển, khi hai biến trống, app còn đọc dòng cũ
-  (chỉ đọc). Không được đổi cặp khóa. Bảng xóa ở bước thu gọn K1.
+- `web_push_keys`: đã xóa ở V49. Cặp khóa VAPID chỉ lấy từ biến môi trường `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY`
+  (`WebPushKeyStore`, không bao giờ tự tạo; thiếu cặp khóa thì app không khởi động). Không được đổi cặp khóa.
 
 ### `chat_blocks` – Chặn
-Thay bằng `interactions` kind `BLOCK` (`user_id` = người chặn, `member_id` = người bị chặn; V42). Bảng xóa ở bước thu gọn
-K8.
+Thay bằng `interactions` kind `BLOCK` (`user_id` = người chặn, `member_id` = người bị chặn; V42). Bảng đã xóa ở V56.
 
 ## 14. Trợ lý Senpai và Khẩn cấp (V30, V29)
 
@@ -855,7 +846,7 @@ thôi xuất bản thì dòng bị xóa.
 
 ### `assistant_daily_usage` – Lượt dùng Trợ lý trong ngày (giờ Nhật)
 Thay bằng bộ đếm `ASSISTANT_QUESTIONS` (≤ `assistant_questions_per_day`, 30) và `ASSISTANT_DOCUMENTS` (≤
-`assistant_documents_per_day`, 5; 0 = tắt đọc giấy tờ) của `usage_counters` (V40, mục 12). Bảng xóa ở bước thu gọn K6.
+`assistant_documents_per_day`, 5; 0 = tắt đọc giấy tờ) của `usage_counters` (V40, mục 12). Bảng đã xóa ở V54.
 
 ### `emergency_contacts` – Số khẩn cấp (Admin quản lý, V29)
 | Cột | Kiểu | Ràng buộc | Mô tả |
@@ -874,7 +865,7 @@ Thay bằng bộ đếm `ASSISTANT_QUESTIONS` (≤ `assistant_questions_per_day`
 
 ---
 
-## 15. Sổ làm thêm (V32–V34, V45)
+## 15. Sổ làm thêm (V32–V34, V45, V48)
 
 Thành viên tự ghi nơi làm thêm, ca làm và kỳ nghỉ dài của trường; trang `/work` cộng giờ mọi nơi làm và nhắc trước khi
 vượt giới hạn của Cục Quản lý Xuất nhập cảnh (28 giờ trong mọi 7 ngày liên tiếp khi đang học, 8 giờ một ngày trong kỳ
@@ -882,15 +873,22 @@ nghỉ dài theo 学則). Thiết kế: `docs/contribution/so-lam-them-thiet-ke.
 `docs/contribution/so-lam-them-hop-dong-trien-khai.md` (giai đoạn 1) và `docs/contribution/so-lam-them-hop-dong-phase-2-3.md`
 (giai đoạn 1b–3, V33/V34). Chỉ chính chủ đọc và sửa các bảng của thành viên (mọi câu lệnh lọc theo `user_id`); không trang
 nhân viên, nhật ký hay thông báo nào đọc giờ làm, tiền hay ghi chú trong đó (lời nhắc WORK_ALERT không ghi giờ hay tiền).
-"Xóa tài khoản" xóa 8 bảng của thành viên. `work_rule_versions`, `work_min_wages`, `work_income_thresholds` là số liệu
-chung do Admin quản lý ở `/admin/work-rules`.
+"Xóa tài khoản" xóa 5 bảng của thành viên (`work_books`, `work_places`, `work_shifts`, `work_place_wages`,
+`work_pay_records`). `work_rules` là số liệu chung do Admin quản lý ở `/admin/work-rules`.
+
+V48 (khối K11, 29/12/2026) gộp 11 bảng thành 6: cài đặt, kỳ nghỉ dài và dấu đã nhắc vào `work_books`, ca mẫu vào
+`work_places.templates`, ba bảng số liệu vào `work_rules`; V59 xóa 7 bảng cũ. API không đổi. Các danh sách JSON được đọc và
+ghi nguyên cả danh sách khi đang khóa dòng `users` của thành viên, nên hai lần lưu cùng lúc không mất của nhau; database
+kiểm kiểu, định dạng và khoảng giá trị (`JSON_SCHEMA_VALID`), Java kiểm phần còn lại (ngày cuối sau ngày đầu, hai kỳ nghỉ
+không chồng nhau, nghỉ đêm nằm trong giờ nghỉ).
 
 V45 (`work_payroll_settings`, 22/12/2026, "Bảng lương tháng (ước tính)", hợp đồng
 `docs/contribution/so-lam-them-hop-dong-luong-sau-thue.md` §4) chỉ thêm ba cột JSON, không thêm bảng (người dùng chưa
 cho phép tạo bảng mới): mỗi giá trị thuộc đúng một dòng có sẵn, ứng dụng đọc và ghi cả cột, không lọc theo trường bên
 trong. CHECK chỉ giữ JSON hợp lệ; mọi quy tắc chi tiết (tên giá trị, khoảng số, nơi trả lương chung) kiểm ở Java
 (`WorkPayrollJson`). Bảng thuế khấu trừ tại nguồn không nằm trong cơ sở dữ liệu: là tệp JSON có phiên bản trong
-`src/main/resources/work/tax/`. Máy chủ chưa có V45 vẫn chạy: chỉ phần bảng lương trả 503 WMSG-11.
+`src/main/resources/work/tax/`. Database thiếu một migration nào của Sổ làm thêm
+(V32–V34, V45, V48) thì các API cần nó trả 503 WMSG-11.
 
 ### `work_places` – Nơi làm thêm
 | Cột | Kiểu | Ràng buộc | Mô tả |
@@ -904,6 +902,7 @@ trong. CHECK chỉ giữ JSON hợp lệ; mọi quy tắc chi tiết (tên giá 
 | started_on, ended_on | DATE | CHECK ended ≥ started | Không bắt buộc |
 | archived_at | DATETIME | | Đã nghỉ làm ở đây: ẩn khỏi ca mới, ca cũ giữ nguyên |
 | payroll_settings | JSON | CHECK `ck_wp_payroll_json` (JSON hợp lệ) | V45. Cách nơi này trả lương và khấu trừ: `paySourcePlaceId` (trả chung một bảng lương với nơi làm khác, không nối chuỗi), `payPeriod` (MONTHLY / OTHER), `payMonthOffset` (0–2), `withholdingColumn` (KOU 甲 / OTSU 乙), `dependents` (0–7), `workingStudent`, và `residentTax`, `healthInsurance`, `pensionInsurance`, `employmentInsurance`, `otherDeduction` = `{mode: DEDUCTED / NOT_APPLICABLE, monthlyYen}` (`monthlyYen` chỉ giữ khi DEDUCTED); khóa vắng hoặc NULL = chưa khai. Xóa nơi làm thì xóa `paySourcePlaceId` của nơi khác trỏ tới nó |
+| templates | JSON | CHECK `ck_wp_templates` (`JSON_SCHEMA_VALID`) | V48. Ca mẫu của nơi làm (tối đa 20 mỗi người, tính mọi nơi), thay `work_shift_templates`: `[{id, name, weekdays, startTime, endTime, breakMinutes, nightBreakMinutes, active}]`, theo thứ tự id. `weekdays`: bit T2 = 1 … CN = 64; giờ "HH:mm", `endTime` ≤ `startTime` = qua nửa đêm. `id` lấy từ `work_books.last_item_id`, giữ nguyên khi chuyển sang nơi khác. NULL = không có |
 | created_at, updated_at | DATETIME | NN | |
 
 ### `work_shifts` – Ca làm
@@ -924,39 +923,51 @@ trong. CHECK chỉ giữ JSON hợp lệ; mọi quy tắc chi tiết (tên giá 
 
 Hai ca không hủy của một người không được trùng giờ (dịch vụ kiểm tra sau khi khóa dòng `users`).
 
-### `work_vacations` – Kỳ nghỉ dài của trường
+### `work_books` – Sổ của thành viên (V48)
 | Cột | Kiểu | Ràng buộc | Mô tả |
 |---|---|---|---|
-| id | BIGINT | PK | |
-| user_id | BIGINT | NN, FK → users (cascade) | |
-| name | VARCHAR(60) | NN | Ví dụ "Nghỉ đông" |
-| start_date, end_date | DATE | NN, CHECK end ≥ start, < 120 ngày | Ngày Nhật, tính cả hai đầu; hai kỳ nghỉ của một người không chồng nhau |
-| note | VARCHAR(200) | | |
+| user_id | BIGINT | PK, FK → users (cascade) | Tạo khi cần; không có dòng = mọi thứ mặc định |
+| alerts_enabled | BOOLEAN | NN, mặc định TRUE | Lời nhắc 9:00 |
+| last_alert_on | DATE | | Ngày Nhật đã nhắc (tối đa một lần một ngày) |
+| tax_settings | JSON | CHECK JSON hợp lệ | Thông tin thuế chung: `residency` (RESIDENT / NON_RESIDENT), `residentTax`, `nationalHealthInsurance`, `nationalPension` = `{status, …Yen}` (các khoản đóng riêng, liệt kê ở "Đóng riêng", không trừ vào lương). NULL = chưa lưu |
+| vacations | JSON | CHECK `ck_wb_vacations` | Kỳ nghỉ dài của trường: `[{id, name, startDate, endDate, note}]`, theo ngày đầu. Ngày Nhật "yyyy-MM-dd", tính cả hai đầu, dưới 120 ngày, hai kỳ không chồng nhau (Java kiểm). NULL = không có |
+| alert_marks | JSON | CHECK `ck_wb_alert_marks` | Đã nhắc gì: `[{kind, periodStart, severity, notifiedAt}]`; `kind` LIMIT (khung 7 ngày) hoặc PENDING (tuần); chỉ nhắc lại khi mức cao hơn |
+| last_item_id | BIGINT | NN, mặc định 0 | Số lớn nhất từng cấp cho một kỳ nghỉ hoặc ca mẫu của thành viên. Số đã xóa không bao giờ cấp lại, nên `work_shifts.template_id` cũ không trỏ nhầm |
+| updated_at | DATETIME | NN | |
+
+Id của kỳ nghỉ và ca mẫu chỉ duy nhất trong một thành viên; mọi câu lệnh đều kèm `user_id`.
+
+### `work_rules` – Số liệu có nguồn: quy định, lương tối thiểu, mốc thu nhập (V48)
+| Cột | Kiểu | Ràng buộc | Mô tả |
+|---|---|---|---|
+| id | BIGINT | PK, bắt đầu từ 1001 | Cao hơn mọi id của ba bảng cũ, nên dòng nhật ký cũ không trỏ nhầm |
+| rule_code | VARCHAR(40) | NN, UQ(rule_code, prefecture_code, effective_from) (tỉnh NULL tính như rỗng) | Quy định: `TERM_WEEK` (1.680 phút), `VACATION_DAY` (480), `MIXED_WINDOW` (chưa có quy định), `LABOR_DAY` (480, 労働基準法 第32条), `LABOR_BREAK` (第34条), `PROHIBITED_WORKPLACE`, `LABOR_WEEK` (2.400 phút), `NIGHT_PREMIUM` (25 %, 第37条), `OVERTIME_PREMIUM` (25 %), `COMMUTE_NONTAX` (150.000 yên/tháng). Lương tối thiểu: `MIN_WAGE`. Mốc thu nhập: `NO_TAX_SALARY`, `STUDENT_DEDUCTION_SALARY` |
+| prefecture_code | CHAR(2) | FK → prefectures | Chỉ `MIN_WAGE` |
+| effective_from, effective_to | DATE | NN / CHECK to > from | `effective_to` không tính, NULL = còn áp dụng. Mốc thu nhập: 1/1 của năm thuế tới 1/1 năm sau |
+| year | SMALLINT | CHECK 2000–2100 | Năm tài khóa (`MIN_WAGE`) hoặc năm thuế (mốc thu nhập) |
+| limit_minutes | INT | CHECK ≥ 0 | |
+| rate_pct | SMALLINT | CHECK 0–1.000 | Tỷ lệ phụ cấp (%) |
+| amount_yen | INT | CHECK ≥ 0 | `MIN_WAGE`: yên một giờ (地域別最低賃金, 1–10.000) |
+| applies_to | VARCHAR(12) | `ALL`, `STUDENT` | Chỉ mốc thu nhập; STUDENT = chỉ khi có 勤労学生控除 |
+| label | VARCHAR(200) | | Chỉ mốc thu nhập |
+| source_url | VARCHAR(500) | NN | Trang chính thức |
+| verified_on | DATE | bắt buộc khi VERIFIED | Ngày nhóm đọc lại nguồn |
+| verification | VARCHAR(12) | NN, CHECK | `VERIFIED`, `UNVERIFIED`; chỉ dòng VERIFIED mới sinh cảnh báo |
+| note | VARCHAR(500) | | |
 | created_at, updated_at | DATETIME | NN | |
 
-### `work_rule_versions` – Quy định áp dụng (chỉ đọc)
-| Cột | Kiểu | Ràng buộc | Mô tả |
-|---|---|---|---|
-| id | BIGINT | PK | |
-| rule_code | VARCHAR(40) | NN, UQ(rule_code, effective_from) | `TERM_WEEK` (1.680 phút), `VACATION_DAY` (480), `MIXED_WINDOW` (chưa có quy định), `LABOR_DAY` (480, 労働基準法 第32条), `LABOR_BREAK` (第34条), `PROHIBITED_WORKPLACE`; V33 thêm `LABOR_WEEK` (2.400 phút, 第32条), `NIGHT_PREMIUM` (25 %, 第37条), `OVERTIME_PREMIUM` (25 %), `COMMUTE_NONTAX` (150.000 yên/tháng) |
-| effective_from, effective_to | DATE | CHECK to > from | `effective_to` không tính, NULL = còn áp dụng |
-| limit_minutes | INT | | |
-| rate_pct | SMALLINT | CHECK 0–1.000 | V33: tỷ lệ phụ cấp (%) |
-| amount_yen | INT | CHECK ≥ 0 | V33: số tiền (yên) |
-| source_url | VARCHAR(500) | NN | Trang chính thức |
-| verified_on | DATE | | Ngày nhóm đọc lại văn bản (2026-12-15) |
-| verification | VARCHAR(12) | NN, CHECK | `VERIFIED`, `UNVERIFIED` |
-| note | VARCHAR(500) | | |
-
-Luật đổi thì thêm dòng mới bằng migration mới, không sửa dòng cũ. Mức nhắc vàng là cài đặt sản phẩm
-`work_warn_minutes` (1.440 phút, Admin đổi trong 60–1.679), không phải quy định.
+Loại của một dòng đọc từ các cột (CHECK `ck_wru_shape`): `MIN_WAGE` có tỉnh và số yên; mốc thu nhập có `applies_to`, `label`
+và `year`; còn lại là quy định. Số liệu nạp ở V32–V34: 10 quy định, 188 mức lương tối thiểu (47 tỉnh × năm tài khóa
+2023–2026, MHLW), 6 mốc thu nhập (国税庁). Luật đổi thì thêm dòng mới (trang Admin hoặc migration mới), không ghi cứng trong
+code. Mốc thu nhập chỉ để tham khảo: trang không bao giờ kết luận thành viên "miễn thuế" hay phải nộp bao nhiêu. Mức nhắc
+vàng là cài đặt sản phẩm `work_warn_minutes` (1.440 phút, Admin đổi trong 60–1.679), không phải quy định.
 
 ### Cột thêm ở `work_shifts` (V33)
 | Cột | Kiểu | Ràng buộc | Mô tả |
 |---|---|---|---|
 | planned_night_break_minutes | SMALLINT | CHECK 0 … planned_break_minutes | Phút nghỉ nằm trong khung 22:00–5:00; NULL = chưa khai, phụ cấp đêm là ước tính |
 | actual_night_break_minutes | SMALLINT | CHECK 0 … actual_break_minutes, chỉ khi có giờ thật | Như trên, cho giờ làm thật |
-| template_id | BIGINT | | Ca mẫu đã tạo ra ca này, không có khóa ngoại |
+| template_id | BIGINT | | Ca mẫu đã tạo ra ca này (id trong `work_places.templates`), không có khóa ngoại; vẫn giữ khi ca mẫu đã xóa |
 
 ### `work_place_wages` – Mức lương theo ngày áp dụng (V33)
 | Cột | Kiểu | Ràng buộc | Mô tả |
@@ -968,19 +979,6 @@ Luật đổi thì thêm dòng mới bằng migration mới, không sửa dòng 
 | hourly_wage_yen | INT | NN, CHECK 1–100.000 | Lương theo giờ |
 | night_premium_pct | SMALLINT | NN, mặc định 25, CHECK 0–100 | Dưới 25 % chỉ hiện lưu ý NIGHT_PREMIUM_LOW |
 | transport_yen_per_day | INT | NN, mặc định 0 | Tiền đi lại một ngày, tính một lần mỗi ngày mỗi nơi |
-| created_at, updated_at | DATETIME | NN | |
-
-### `work_shift_templates` – Ca mẫu (V33)
-| Cột | Kiểu | Ràng buộc | Mô tả |
-|---|---|---|---|
-| id | BIGINT | PK | Tối đa 20 mỗi người |
-| user_id | BIGINT | NN, FK → users (cascade) | |
-| work_place_id | BIGINT | NN, FK (work_place_id, user_id) → work_places (id, user_id) (cascade) | |
-| name | VARCHAR(60) | | |
-| weekdays | TINYINT | NN, CHECK 1–127 | Bit T2 = 1 … CN = 64 |
-| start_time, end_time | TIME | NN | end ≤ start = qua nửa đêm |
-| break_minutes, night_break_minutes | SMALLINT | NN / NULL | |
-| active | BOOLEAN | NN | |
 | created_at, updated_at | DATETIME | NN | |
 
 ### `work_pay_records` – Bảng lương đã nhận (V33)
@@ -996,65 +994,13 @@ Luật đổi thì thêm dòng mới bằng migration mới, không sửa dòng 
 | note | VARCHAR(200) | | |
 | created_at, updated_at | DATETIME | NN | |
 
-### `work_member_settings` – Cài đặt của thành viên (V33)
-| Cột | Kiểu | Ràng buộc | Mô tả |
-|---|---|---|---|
-| user_id | BIGINT | PK, FK → users (cascade) | Không có dòng = mặc định |
-| alerts_enabled | BOOLEAN | NN, mặc định TRUE | Lời nhắc 9:00 |
-| last_alert_on | DATE | | Ngày Nhật đã nhắc (tối đa một lần một ngày) |
-| calendar_token_hash | CHAR(64) | UQ | Không còn dùng từ 22/12/2026 (đã bỏ đường dẫn đăng ký lịch); trước đây là SHA-256 của liên kết |
-| calendar_created_at, calendar_used_at | DATETIME | | Không còn dùng từ 22/12/2026 |
-| tax_settings | JSON | CHECK `ck_wms_tax_json` (JSON hợp lệ) | V45. Thông tin thuế chung: `residency` (RESIDENT / NON_RESIDENT), `residentTax`, `nationalHealthInsurance`, `nationalPension` = `{status, …Yen}` (các khoản đóng riêng, liệt kê ở "Đóng riêng", không trừ vào lương). NULL = chưa lưu |
-| updated_at | DATETIME | NN | |
-
-### `work_alert_marks` – Đã nhắc gì (V33)
-| Cột | Kiểu | Ràng buộc | Mô tả |
-|---|---|---|---|
-| user_id | BIGINT | PK (cùng kind, period_start), FK → users (cascade) | |
-| kind | VARCHAR(12) | CHECK `LIMIT`, `PENDING` | |
-| period_start | DATE | | Ngày đầu của khung 7 ngày (LIMIT) hoặc tuần (PENDING) |
-| severity | VARCHAR(16) | NN | Mức đã nhắc; chỉ nhắc lại khi mức cao hơn |
-| notified_at | DATETIME | NN | |
-
-### `work_min_wages` – Lương tối thiểu theo tỉnh (V33, số liệu V34)
-| Cột | Kiểu | Ràng buộc | Mô tả |
-|---|---|---|---|
-| id | BIGINT | PK | |
-| prefecture_code | CHAR(2) | NN, FK → prefectures, UQ(prefecture_code, effective_from) | |
-| effective_from | DATE | NN | Ngày áp dụng ghi trên trang nguồn |
-| hourly_yen | INT | NN, CHECK 1–10.000 | 地域別最低賃金 |
-| fiscal_year | SMALLINT | | Năm tài khóa |
-| source_url | VARCHAR(500) | NN | Trang MHLW |
-| verified_on | DATE | | V34: 2026-12-16 |
-| verification | VARCHAR(12) | NN, CHECK | Chỉ dòng `VERIFIED` mới sinh lưu ý MIN_WAGE_BELOW |
-| note | VARCHAR(500) | | |
-| created_at, updated_at | DATETIME | NN | |
-
-V34 nạp 188 dòng: 47 tỉnh × năm tài khóa 2023–2026.
-
-### `work_income_thresholds` – Mốc thu nhập năm để tham khảo (V33, số liệu V34)
-| Cột | Kiểu | Ràng buộc | Mô tả |
-|---|---|---|---|
-| id | BIGINT | PK | |
-| code | VARCHAR(40) | NN, UQ(code, tax_year) | `NO_TAX_SALARY`, `STUDENT_DEDUCTION_SALARY` |
-| tax_year | SMALLINT | NN, CHECK 2000–2100 | |
-| amount_yen | INT | NN, ≥ 0 | V34: NO_TAX_SALARY 1.030.000 (2023, 2024), 1.600.000 (2025), 1.780.000 (2026); STUDENT_DEDUCTION_SALARY 1.500.000 (2025), 1.630.000 (2026) |
-| applies_to | VARCHAR(12) | NN, CHECK `ALL`, `STUDENT` | STUDENT = chỉ khi có 勤労学生控除 |
-| label | VARCHAR(200) | NN | |
-| source_url | VARCHAR(500) | NN | Trang 国税庁 |
-| verified_on, verification, note | | | Như `work_min_wages` |
-| created_at, updated_at | DATETIME | NN | |
-
-Chỉ là mốc tham khảo: trang không bao giờ kết luận thành viên "miễn thuế" hay phải nộp bao nhiêu. Số liệu đổi thì thêm dòng
-(trang Admin hoặc migration mới), không ghi cứng trong code.
-
 ---
 
 ## 16. Danh mục, liên kết và tương tác (V41, V42)
 
 ### `catalog_items` – Danh mục nhỏ (V41)
 Năm danh sách nhỏ trong một bảng, phân biệt bằng `scope`; mọi truy vấn đều ghi rõ scope. Thay `blog_topics`,
-`learning_topics`, `faq_topics`, `guide_topics`, `guide_stages` (xóa ở bước thu gọn K7).
+`learning_topics`, `faq_topics`, `guide_topics`, `guide_stages` (đã xóa ở V55).
 
 | Cột | Kiểu | Ràng buộc | Mô tả |
 |---|---|---|---|
@@ -1068,12 +1014,11 @@ Năm danh sách nhỏ trong một bảng, phân biệt bằng `scope`; mọi tru
 | is_other | BOOLEAN | NN, mặc định false | "Khác" (chỉ chủ đề blog), luôn đứng cuối |
 | blog_topic_name | VARCHAR(120) | cột tự sinh, UQ `uq_catalog_blog_topic_name` | = `name` khi `BLOG_TOPIC`: hai chủ đề blog không trùng tên (không phân biệt dấu và hoa thường) |
 
-`faq_entries.topic_id` và `guide_items.topic_id` (V41) trỏ vào đây; cột cũ `topic_code` còn tới bước thu gọn K7 và được code
-chép theo (`common/db/OldTopicCodeMirror`). Xóa một chủ đề blog thì bài của nó chuyển sang "Khác" và code xóa các lựa
+`faq_entries.topic_id` và `guide_items.topic_id` (V41) trỏ vào đây; cột cũ `topic_code` đã bỏ ở V55. Xóa một chủ đề blog thì bài của nó chuyển sang "Khác" và code xóa các lựa
 chọn "Chủ đề quan tâm" của nó. Mọi thay đổi chủ đề blog khóa các dòng `BLOG_TOPIC` (theo `uq_catalog_scope_code`).
 
 ### `content_links` – Bài viết, câu hỏi, mẫu câu ↔ chủ đề, địa điểm (V41)
-Thay `blog_topic_links`, `blog_place_links`, `phrase_topic_links` (xóa ở bước thu gọn K7).
+Thay `blog_topic_links`, `blog_place_links`, `phrase_topic_links` (đã xóa ở V55).
 
 | Cột | Kiểu | Ràng buộc | Mô tả |
 |---|---|---|---|
@@ -1088,7 +1033,7 @@ CHECK: đúng một trong `blog_id` / `phrase_id` (`ck_clink_source`), đúng m�
 (phrase_id, topic_id). Bài "Cảnh báo lừa đảo" gắn địa điểm thì ghim đó hiện dấu "!".
 
 ### `interactions` – Tương tác của thành viên (V42)
-Mọi tương tác của thành viên với một đối tượng, thay 15 bảng (xóa ở bước thu gọn K8): `blog_likes`, `comment_likes`,
+Mọi tương tác của thành viên với một đối tượng, thay 15 bảng (đã xóa ở V56): `blog_likes`, `comment_likes`,
 `review_likes`, `saved_blogs`, `saved_places`, `saved_guides`, `saved_phrases`, `blog_ratings`, `comment_ratings`,
 `user_guide_progress`, `guide_preparation_progress`, `user_phrase_marks`, `phrase_answer_log`, `user_interest_topics`,
 `chat_blocks`. Mỗi loại đối tượng có một cột riêng và đúng một cột có giá trị (CHECK `ck_inter_one_target`).
@@ -1123,37 +1068,40 @@ Mọi tương tác của thành viên với một đối tượng, thay 15 bản
 
 ---
 
-## 17. Rút gọn database K1–K10: bảng cũ → chỗ thay thế
+## 17. Rút gọn database K1–K11: bảng cũ → chỗ thay thế
 
-Kế hoạch: `docs/database/rut-gon-50-bang/README.md`. Bảng cũ còn trong database (code không đọc nữa) cho tới bước thu gọn
-của khối; điều kiện chạy từng file: `docs/database/rut-gon-50-bang/contract/README.md`.
+Kế hoạch: `docs/database/rut-gon-50-bang/README.md`. V49–V59 xóa 58 bảng cũ (51 của
+K1–K10, 7 của K11); điều kiện trước khi áp lên một database đang dùng: `docs/database/rut-gon-50-bang/contract/README.md`.
 
 | Khối | Migration | Bảng / cột cũ | Thay bằng | Xóa ở |
 |---|---|---|---|---|
 | K1 | V35 | `appeals`, `category_google_types` | không dùng | V35 |
-| K1 | V35 | `featured_snapshots`, `daily_phrases` | tính khi đọc (`FeaturedPostService`, `PhraseOfDayService`) | `contract/K1.sql` |
-| K1 | V35 | `web_push_keys` | biến môi trường `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | `contract/K1.sql` |
-| K2 | V36 | `user_quest_items` | `user_daily_quests.counted_phrase_ids` | `contract/K2.sql` |
-| K2 | V36 | `coin_transactions`, `users.coins`, `user_daily_quests.coins` | bỏ xu: điểm hạng (`point_transactions`, `user_daily_quests.points`) | `contract/K2.sql` |
-| K2 | V36 | `ranks` | hằng số `feature/user/Ranks` | `contract/K2.sql` |
-| K3 | V37 | `user_auth_providers`, `user_consents`, `chat_notify_settings` | cột của `users`: `google_id`, `facebook_id`, `consents`, `chat_email_enabled`, `chat_push_enabled` | `contract/K3.sql` |
-| K3 | V37 | `email_verification_codes` | `user_tokens` (purpose `REGISTER`, cột `email`) | `contract/K3.sql` |
-| K4 | V38 | `chat_report_evidence` | `reports.evidence_message_id`, `evidence_plaintext` | `contract/K4.sql` |
-| K4 | V38 | `faq_resources` | `faq_entries.resources` (JSON `[{kind, targetId, url, label}]`, `kind` GUIDE / BLOG / QUESTION / EXTERNAL) | `contract/K4.sql` |
-| K4 | V38 | `faq_answers`, `faq_skipped_suggestions` | `faq_sources` (thêm `id`, `status` `USED` / `SKIPPED`, `content`; `faq_id` NULL được và xóa theo FAQ; không còn khóa ngoại tới bài, bình luận) | `contract/K4.sql` |
-| K4 | V38 | `tag_proof_types`, `user_tags` | `tag_types.proof_types`, dòng `APPROVED` của `tag_requests` | `contract/K4.sql` |
-| K5 | V39 | `category_osm_tags` | `place_categories.osm_tags` | `contract/K5.sql` |
-| K5 | V39 | `place_history`, `place_merges`, `duplicate_dismissals` | dòng `activity_logs` target `PLACE` có `history_detail` | `contract/K5.sql` |
-| K6 | V40 | `user_daily_usage`, `assistant_daily_usage`, `api_usage` | `usage_counters` | `contract/K6.sql` |
-| K7 | V41 | `blog_topics`, `learning_topics`, `faq_topics`, `guide_topics`, `guide_stages` | `catalog_items` | `contract/K7.sql` |
-| K7 | V41 | `blog_topic_links`, `blog_place_links`, `phrase_topic_links` | `content_links` | `contract/K7.sql` |
-| K7 | V41 | `faq_entries.topic_code`, `guide_items.topic_code` | `faq_entries.topic_id`, `guide_items.topic_id` | `contract/K7.sql` |
-| K8 | V42 | 15 bảng thích, lưu, đánh giá, tiến độ Cẩm nang, thẻ ghi nhớ, "Chủ đề quan tâm", chặn (mục 16) | `interactions` | `contract/K8.sql` |
-| K9 | V43 | `blog_media`, `review_media` | `media.blog_id`, `review_id`, `sort_order` | `contract/K9.sql` |
-| K10 | V44 | `chat_members` | cột `low_*` / `high_*` của `chat_conversations` | `contract/K10.sql` |
-| K10 | V44 | `chat_message_edits`, `chat_reactions` | `chat_messages.edits`, `chat_messages.reactions` | `contract/K10.sql` |
+| K1 | V35 | `featured_snapshots`, `daily_phrases` | tính khi đọc (`FeaturedPostService`, `PhraseOfDayService`) | V49 |
+| K1 | V35 | `web_push_keys` | biến môi trường `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | V49 |
+| K2 | V36 | `user_quest_items` | `user_daily_quests.counted_phrase_ids` | V50 |
+| K2 | V36 | `coin_transactions`, `users.coins`, `user_daily_quests.coins` | bỏ xu: điểm hạng (`point_transactions`, `user_daily_quests.points`) | V50 |
+| K2 | V36 | `ranks` | hằng số `feature/user/Ranks` | V50 |
+| K3 | V37 | `user_auth_providers`, `user_consents`, `chat_notify_settings` | cột của `users`: `google_id`, `facebook_id`, `consents`, `chat_email_enabled`, `chat_push_enabled` | V51 |
+| K3 | V37 | `email_verification_codes` | `user_tokens` (purpose `REGISTER`, cột `email`) | V51 |
+| K4 | V38 | `chat_report_evidence` | `reports.evidence_message_id`, `evidence_plaintext` | V52 |
+| K4 | V38 | `faq_resources` | `faq_entries.resources` (JSON `[{kind, targetId, url, label}]`, `kind` GUIDE / BLOG / QUESTION / EXTERNAL) | V52 |
+| K4 | V38 | `faq_answers`, `faq_skipped_suggestions` | `faq_sources` (thêm `id`, `status` `USED` / `SKIPPED`, `content`; `faq_id` NULL được và xóa theo FAQ; không còn khóa ngoại tới bài, bình luận) | V52 |
+| K4 | V38 | `tag_proof_types`, `user_tags` | `tag_types.proof_types`, dòng `APPROVED` của `tag_requests` | V52 |
+| K5 | V39 | `category_osm_tags` | `place_categories.osm_tags` | V53 |
+| K5 | V39 | `place_history`, `place_merges`, `duplicate_dismissals` | dòng `activity_logs` target `PLACE` có `history_detail` | V53 |
+| K6 | V40 | `user_daily_usage`, `assistant_daily_usage`, `api_usage` | `usage_counters` | V54 |
+| K7 | V41 | `blog_topics`, `learning_topics`, `faq_topics`, `guide_topics`, `guide_stages` | `catalog_items` | V55 |
+| K7 | V41 | `blog_topic_links`, `blog_place_links`, `phrase_topic_links` | `content_links` | V55 |
+| K7 | V41 | `faq_entries.topic_code`, `guide_items.topic_code` | `faq_entries.topic_id`, `guide_items.topic_id` | V55 |
+| K8 | V42 | 15 bảng thích, lưu, đánh giá, tiến độ Cẩm nang, thẻ ghi nhớ, "Chủ đề quan tâm", chặn (mục 16) | `interactions` | V56 |
+| K9 | V43 | `blog_media`, `review_media` | `media.blog_id`, `review_id`, `sort_order` | V57 |
+| K10 | V44 | `chat_members` | cột `low_*` / `high_*` của `chat_conversations` | V58 |
+| K10 | V44 | `chat_message_edits`, `chat_reactions` | `chat_messages.edits`, `chat_messages.reactions` | V58 |
+| K11 | V48 | `work_member_settings`, `work_vacations`, `work_alert_marks` | `work_books` (cột `alerts_enabled`, `last_alert_on`, `tax_settings`, `vacations`, `alert_marks`) | V59 |
+| K11 | V48 | `work_shift_templates` | `work_places.templates` | V59 |
+| K11 | V48 | `work_rule_versions`, `work_min_wages`, `work_income_thresholds` | `work_rules` | V59 |
 
-K11 (Sổ làm thêm) chưa làm: chờ D-01…D-30 được duyệt.
+K11 làm ngày 29/12/2026, sau khi người dùng duyệt kế hoạch (D-01…D-30).
 
 ---
 

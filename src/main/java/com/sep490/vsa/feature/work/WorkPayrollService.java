@@ -30,7 +30,7 @@ import java.util.Map;
  * "Bảng lương tháng (ước tính)": {@code GET /api/me/work/payroll?year=} (after-tax contract §6.1). Gathers the
  * forecast estimate lines and pay records of the work months (year−1)-11 … year-12, the settings of every place of the
  * member (archived too) and the member's tax settings, and hands them to {@link PayrollCalculator}. Read-only, one
- * transaction; 503 WMSG-11 on a database without V45. Nothing of a member is logged.
+ * transaction. Nothing of a member is logged.
  */
 @Service
 public class WorkPayrollService {
@@ -40,7 +40,6 @@ public class WorkPayrollService {
             PayrollTexts.STATUSES, PayrollTexts.SEPARATE_STATES);
 
     private final MemberGuard guard;
-    private final WorkPayrollSchema schema;
     private final WorkPlaceRepository places;
     private final WorkPayRecordRepository payRecords;
     private final WorkSettingsRepository settings;
@@ -50,12 +49,11 @@ public class WorkPayrollService {
     private final WithholdingTables tables;
     private final Clock clock;
 
-    public WorkPayrollService(MemberGuard guard, WorkPayrollSchema schema, WorkPlaceRepository places,
+    public WorkPayrollService(MemberGuard guard, WorkPlaceRepository places,
                               WorkPayRecordRepository payRecords, WorkSettingsRepository settings,
                               WorkIncomeService income, WorkWageService wages, WorkEvaluator evaluator,
                               WithholdingTables tables, Clock clock) {
         this.guard = guard;
-        this.schema = schema;
         this.places = places;
         this.payRecords = payRecords;
         this.settings = settings;
@@ -69,7 +67,6 @@ public class WorkPayrollService {
     @Transactional(readOnly = true)
     public PayrollView payroll(AppUserPrincipal me, String yearText) {
         long userId = guard.member(me);
-        schema.requireReady();
         LocalDate today = WorkTime.today(clock);
         int year = WorkIncomeService.year(yearText, today);
         YearMonth firstWork = YearMonth.of(year - 1, 11);
@@ -78,7 +75,7 @@ public class WorkPayrollService {
         RuleBook rules = evaluator.ruleBook();
         List<IncomeLine> lines = income.reports(userId, firstWork.atDay(1), lastWork.atEndOfMonth(),
                 wages.book(userId).table(), rules, clock.instant()).forecast().lines();
-        List<RecordedPay> records = payRecords.listMonths(userId, firstWork, lastWork, true).stream()
+        List<RecordedPay> records = payRecords.listMonths(userId, firstWork, lastWork).stream()
                 .map(WorkPayrollService::recorded).toList();
 
         Map<Long, String> placeNames = new LinkedHashMap<>();

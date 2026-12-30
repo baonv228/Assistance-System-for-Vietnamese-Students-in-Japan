@@ -272,7 +272,7 @@ class WorkPlaceFlowTest extends WorkTestSupport {
         ResultActions deleted = deleteAs(me, PLACES + "/" + id + "?confirm=true");
         assertThat(status(deleted)).isEqualTo(200);
         assertThat(count("work_pay_records", me)).isZero();
-        assertThat(count("work_shift_templates", me)).isZero();
+        assertThat(templateCount(me)).isZero();
         assertThat(count("work_places", me)).isZero();
     }
 }

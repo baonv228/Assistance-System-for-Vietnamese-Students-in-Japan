@@ -388,6 +388,8 @@ class ContentFilterTest {
         String cyrillicScam = new String(new int[] {0x0455, 0x0441, 0x0430, 'm'}, 0, 4) + ".com";     // "ѕсаm.com"
         assertThat(ContentFilter.links(cyrillicScam)).containsExactly("scam.com");
         assertThat(ContentFilter.links("ｓｃａｍ.com")).containsExactly("scam.com");                   // fullwidth
+        assertThat(ContentFilter.links("bit\uFE0F.ly/abc")).containsExactly("bit.ly/abc");             // invisible, as after "❤️"
+        assertThat(ContentFilter.links("scam.com\u3164nhé")).containsExactly("scam.com");              // a blank letter
         // A Vietnamese word before the dot is a sentence missing a space; the ASCII part after it can still be a domain
         assertThat(ContentFilter.links("nhà.abc.com")).containsExactly("abc.com");
         assertThat(ContentFilter.links("nhậnvisa.com")).isEmpty();
@@ -476,7 +478,8 @@ class ContentFilterTest {
         for (String text : List.of("ib zalo 0901 234 567", "Zalo: 0901.234.567", "+84 901 234 567", "84901234567",
                 "090-1234-5678", "080 1234 5678", "liên hệ 0352345678", "LINE ID: scam123", "line: @abc_123",
                 "telegram @scamvn", "tele: @scamvn", "sđt0901234567", "(+84) 901 234 567", "+81 90-1234-5678",
-                "090-123-4567", "zalo: 092-711-4111", "０９０１２３４５６７")) {
+                "090-123-4567", "zalo: 092-711-4111", "０９０１２３４５６７",
+                "0901234567".replaceAll(".", "$0\uFE0F\u20E3"), "090\uFE0F1234567")) {                        // "0️⃣9️⃣…"
             assertThat(ContentFilter.contacts(text)).as(text).isNotEmpty();
         }
     }

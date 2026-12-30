@@ -14,7 +14,7 @@ import java.time.LocalDate;
 public record WageVersion(long id, long placeId, LocalDate effectiveFrom, int hourlyWageYen, int nightPremiumPct,
                           int transportYenPerDay) {
 
-    /** "Từ đầu": the date stored for a wage that applies before any shift (same sentinel as work_rule_versions). */
+    /** "Từ đầu": the date stored for a wage that applies before any shift (same sentinel as the rules). */
     public static final LocalDate FROM_START = LocalDate.of(2000, 1, 1);
 
     public boolean fromStart() {

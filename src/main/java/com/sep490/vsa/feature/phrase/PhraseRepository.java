@@ -1,5 +1,6 @@
 package com.sep490.vsa.feature.phrase;
 
+import com.sep490.vsa.common.text.VietnameseText;
 import com.sep490.vsa.feature.phrase.PhraseDtos.CategoryRef;
 import com.sep490.vsa.feature.phrase.PhraseDtos.Group;
 import com.sep490.vsa.feature.phrase.PhraseDtos.PhraseCard;
@@ -135,7 +136,7 @@ public class PhraseRepository {
                     + folded("ph.meaning_vi") + " LIKE :kw OR " + folded("c.name_vi") + " LIKE :kw OR EXISTS ("
                     + "SELECT 1 FROM content_links l JOIN catalog_items t ON t.id = l.topic_id "
                     + "AND t.scope = 'LEARNING_TOPIC' WHERE l.phrase_id = ph.id AND " + folded("t.name") + " LIKE :kw))");
-            params.addValue("kw", "%" + escapeLike(filter.keyword()) + "%");
+            params.addValue("kw", "%" + escapeLike(VietnameseText.searchText(filter.keyword())) + "%");
         }
         List<Row> rows = named.query("""
                 SELECT ph.id, ph.kind, ph.japanese, ph.romaji, ph.meaning_vi, c.id AS cid, c.name_vi, c.icon,

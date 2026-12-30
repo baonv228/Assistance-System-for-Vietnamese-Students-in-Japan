@@ -28,7 +28,7 @@ class Qa2ThresholdFlowTest extends Qa2Support {
 
     @AfterEach
     void removeAddedRows() {
-        jdbc.update("DELETE FROM work_income_thresholds WHERE code = ?", QA_CODE);
+        jdbc.update("DELETE FROM work_rules WHERE rule_code = ?", QA_CODE);
     }
 
     private static JsonNode status(JsonNode income, String code) {
@@ -178,9 +178,9 @@ class Qa2ThresholdFlowTest extends Qa2Support {
     void anUnverifiedThresholdSaysSo() throws Exception {
         setJapanTime(LocalDate.of(2031, 6, 1), LocalTime.NOON);
         jdbc.update("""
-                INSERT INTO work_income_thresholds (code, tax_year, amount_yen, applies_to, label, source_url,
-                                                    verified_on, verification, note)
-                VALUES (?, 2031, 1000000, 'ALL', 'Mốc thử của QA', 'https://example.test/qa2', NULL, 'UNVERIFIED', NULL)""",
+                INSERT INTO work_rules (rule_code, year, effective_from, effective_to, amount_yen, applies_to, label,
+                                        source_url, verified_on, verification, note)
+                VALUES (?, 2031, '2031-01-01', '2032-01-01', 1000000, 'ALL', 'Mốc thử của QA', 'https://example.test/qa2', NULL, 'UNVERIFIED', NULL)""",
                 QA_CODE);
         long me = member();
         JsonNode income = income(me, 2031);
