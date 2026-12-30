@@ -46,7 +46,12 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   horse racing, "mãi dâm" (see the V6 header). Violence (V47, 28/12/2026, "cần chốt"): 50 phrases, never single words
   ("chém gió", "bom tấn"): BLOCK for threats and violence for hire ("giết mày", "nhận đánh thuê", "chế bom", 殺すぞ), REVIEW
   for weapons and fights ("cây súng", also a water lily; "mã tấu", "chém nhau"); the words of victims and warnings ("dọa
-  giết", "đâm người") and of suicide are left out on purpose. Test: `ViolenceKeywordsTest`. Posts, questions, comments, answers and display names (both sign-up
+  giết", "đâm người") and of suicide are left out on purpose. The emoji 🔫 is read as "súng" too (`Words.readings`: the text
+  is read with it skipped and once more with it as the word; a WORD, so "bán cây 🔫 ngắn" is held; no other emoji is
+  read). Test: `ViolenceKeywordsTest`. Characters nobody sees are not read (29/12/2026, `ContentFilter.invisible`): the
+  U+FE0F that comes with "❤️" used to be a word of its own, so "vay ❤️ nóng" and "giết ❤️ mày" were published; now "❤️" is
+  read like "😀", such a character inside a word is a disguise, a keycap "8️⃣" is its digit and a lone "´" is no word. Links
+  and phone numbers are read the same way (`unmask`). Not caught: letters struck through (U+0336). Posts, questions, comments, answers and display names (both sign-up
   pages, `ContentFilter.checkDisplayName`) are checked. Everyday phrases that hold such a word or look like one without
   accents (`ContentFilter.EVERYDAY_PHRASES`: "co bac nao biet" = "có bác nào biết", "bạn gái gọi điện", "con gái bao
   nhiêu tuổi", "支援交流") do not count; one matched only without accents counts only when the whole text is typed

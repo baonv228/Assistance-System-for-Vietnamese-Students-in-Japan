@@ -115,7 +115,15 @@ public class ContentFilter {
     private static final Set<Character.UnicodeScript> UNSPACED_SCRIPTS = EnumSet.of(Character.UnicodeScript.HAN,
             Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA, Character.UnicodeScript.THAI,
             Character.UnicodeScript.LAO, Character.UnicodeScript.KHMER, Character.UnicodeScript.MYANMAR);
-    private static final Pattern WORD = Pattern.compile("[\\p{L}\\p{M}\\p{N}]+");
+    /** Letters and digits with their marks. A mark on a sign is no word: "´" is a space with an acute accent. */
+    private static final Pattern WORD = Pattern.compile("[\\p{L}\\p{N}][\\p{L}\\p{M}\\p{N}]*");
+    /** The pistol emoji, read as the word "súng" as well as skipped like every other sign ({@link Words#readings}). */
+    private static final String GUN = "\uD83D\uDD2B";
+    private static final Pattern WORD_OR_GUN = Pattern.compile(WORD.pattern() + "|" + GUN);
+    /** The frame of a keycap ("1️⃣") inside a number typed with them. */
+    private static final Pattern FRAME_IN_NUMBER = Pattern.compile("\\u20E3(?=\\p{Nd})");
+    /** Letters drawn as nothing (Hangul fillers; U+3164 and U+FFA0 decompose to U+1160): the reader sees a space. */
+    private static final String BLANK_LETTERS = "\u115F\u1160";
     /** A word in Latin letters once its accents are removed ("sung", "nhật", "visa"); not "2026" nor "パン". */
     private static final Pattern LATIN_WORD = Pattern.compile("[a-z0-9]*[a-z][a-z0-9]*");
     /**
@@ -832,6 +840,8 @@ public class ContentFilter {
      *       where that is nothing else ("fb-88", "fb 88", {@link Keyword#brandApart}).</li>
      *   <li>Chat spelling and letters drawn out ("gáj gọj", "nhà kái", "vayy nóng", {@link Keyword#spelled}): a
      *       disguise too, but only a {@link Why#WORD} where it may be ordinary chat ({@link Keyword#hidden}).</li>
+     *   <li>The emoji 🔫 stands for the word "súng": "bán cây 🔫 ngắn" holds "cây súng" ({@link Why#WORD}: a picture is
+     *       no disguise, people use it for toys and for fun too).</li>
      *   <li>A keyword in Japanese or Chinese (no spaces between words) is found anywhere in the text.</li>
      *   <li>A keyword standing only inside an everyday phrase ({@link #EVERYDAY_PHRASES}: "có bác", "bạn gái gọi";
      *       {@link #AS_TYPED_PHRASES}: "một số đề thi") is not counted ({@link Everyday}).</li>
@@ -1089,36 +1099,70 @@ public class ContentFilter {
      * @param stars     word {@code k} itself begins or ends with one "*": "c* bạc"
      * @param anyMask   whether there is any of both
      * @param capitals  word {@code k} itself is written in capital letters
-     * @param anyMarked whether any word carries accents
+     * @param anyMarked whether any word carries accents, a picture read as a word left out
      * @param places    where each word stands
      * @param accented  whether the text is typed with accents: at least one word in {@link #ACCENTED_ONE_IN} of its words
-     *                  in Latin letters carries them ("Hôm nay ra chợ" is, "ban sung gia re nhé" is not)
+     *                  in Latin letters carries them ("Hôm nay ra chợ" is, "ban sung gia re nhé" is not); a picture read
+     *                  as a word says nothing about it ("ban cay 🔫")
      */
     record Words(List<Word> words, String joined, int[] joinedAt, BitSet ends, BitSet spaces, BitSet gaps,
                  BitSet lists, char[] masks, BitSet stars, boolean anyMask, BitSet capitals, boolean anyMarked,
                  boolean accented, Places places) {
 
+        private static final Word GUN_WORD = Word.of("súng", false);
+        private static final Set<String> GUN_WORDS = Set.of("súng", "sung");
+
         /**
          * How {@code text} can be read: as it is, and once more with the "@" and "$" that stand alone beside a single
-         * letter read as letters ("c  @  c ư ợ c", "V.@.Y"). Both, since such a sign may also only divide the letters
-         * ("v a y @ n ó n g").
+         * letter read as letters ("c  @  c ư ợ c", "V.@.Y"), and once more with the pictures read as words ("cây 🔫
+         * ngắn"). Each time both, since such a sign may also only divide the letters ("v a y @ n ó n g") and a picture
+         * the words ("giết 🔫 mày").
          */
         static List<Words> readings(String text) {
             Copy copy = Copy.of(text);
-            Words words = of(copy);
-            return copy.withLoneSigns().map(second -> List.of(words, of(second))).orElseGet(() -> List.of(words));
+            List<Words> readings = new ArrayList<>(3);
+            readings.add(of(copy, false));
+            copy.withLoneSigns().ifPresent(second -> readings.add(of(second, false)));
+            if (copy.read().contains(GUN)) {
+                readings.add(of(copy, true));
+            }
+            return readings;
         }
 
         static Words of(String text) {
-            return of(Copy.of(text));
+            return of(Copy.of(text), false);
         }
 
-        private static Words of(Copy copy) {
+        /**
+         * Where the words of {@code text} stand: start, end, and 1 for a picture read as one. A picture beside its own
+         * word, or beside another one, only repeats it: "súng 🔫 nước", "🔫🔫🔫" and "cây sung 🔫" hold one "súng" each.
+         */
+        private static List<int[]> tokens(String text, boolean pictures) {
             List<int[]> tokens = new ArrayList<>();
-            Matcher m = WORD.matcher(copy.read());
+            Matcher m = (pictures ? WORD_OR_GUN : WORD).matcher(text);
             while (m.find()) {
-                tokens.add(new int[]{m.start(), m.end()});
+                int[] token = {m.start(), m.end(), text.startsWith(GUN, m.start()) ? 1 : 0};
+                int[] before = tokens.isEmpty() ? null : tokens.get(tokens.size() - 1);
+                if (before != null && token[2] == 1 && (before[2] == 1 || gun(text, before))) {
+                    before[2] = 1;
+                } else if (before != null && before[2] == 1 && gun(text, token)) {
+                    before[0] = token[0];
+                    before[1] = token[1];
+                } else {
+                    tokens.add(token);
+                }
             }
+            return tokens;
+        }
+
+        /** Whether the word is "súng", or "sung" with its accent left out. */
+        private static boolean gun(String text, int[] token) {
+            return token[1] - token[0] <= 5 && GUN_WORDS.contains(Copy.lower(text, token[0], token[1]));
+        }
+
+        /** @param pictures whether the pictures are read as words too */
+        private static Words of(Copy copy, boolean pictures) {
+            List<int[]> tokens = tokens(copy.read(), pictures);
             int n = tokens.size();
             List<Word> words = new ArrayList<>(n);
             StringBuilder joined = new StringBuilder();
@@ -1133,18 +1177,21 @@ public class ContentFilter {
             boolean anyMask = false;
             BitSet capitals = new BitSet(n);
             Map<String, Word> read = new HashMap<>();
+            boolean anyMarked = false;
             int latin = 0;
             int marked = 0;
             for (int k = 0; k < n; k++) {
                 int from = tokens.get(k)[0];
                 int to = tokens.get(k)[1];
-                Word word = copy.word(from, to, read);
+                boolean picture = tokens.get(k)[2] == 1;
+                Word word = picture ? GUN_WORD : copy.word(from, to, read);
                 words.add(word);
                 joinedAt[k] = joined.length();
                 joined.append(word.exact());
                 capitals.set(k, capital(copy.read(), from, to));
                 stars.set(k, star(copy.read(), from - 1, -1) != star(copy.read(), to, 1));
-                if (LATIN_WORD.matcher(word.folded()).matches()) {
+                anyMarked |= word.marked() && !picture;
+                if (!picture && LATIN_WORD.matcher(word.folded()).matches()) {
                     latin++;
                     marked += word.marked() ? 1 : 0;
                 }
@@ -1176,7 +1223,7 @@ public class ContentFilter {
             endItems(words, breaks, ends);
             return new Words(words, joined.toString(), joinedAt, ends, spaces, gaps, lists, masks, stars,
                     anyMask || !stars.isEmpty(), capitals,
-                    words.stream().anyMatch(Word::marked), marked > 0 && ACCENTED_ONE_IN * marked >= latin,
+                    anyMarked, marked > 0 && ACCENTED_ONE_IN * marked >= latin,
                     new Places(words));
         }
 
@@ -1286,25 +1333,26 @@ public class ContentFilter {
     /**
      * A text as the keyword rules read it, decomposed (letters and their marks apart): {@code read} with look-alike
      * letters, "@" and "$" read as letters, {@code typed} without that, character for character. Compatibility forms are
-     * undone in both (fullwidth "ｖａｙ" is no disguise on a Japanese keyboard) and invisible characters removed;
-     * {@code hiding} tells before which characters one stood inside a word.
+     * undone in both (fullwidth "ｖａｙ" is no disguise on a Japanese keyboard) and invisible characters removed
+     * ({@link #invisible}); {@code hiding} tells before which characters one stood inside a word.
      */
     private record Copy(String typed, String read, BitSet hiding) {
 
         static Copy of(String text) {
-            String decomposed = Normalizer.normalize(WIDE_END.matcher(text).replaceAll("$0 "), Normalizer.Form.NFKD);
+            String decomposed = decomposed(WIDE_END.matcher(text).replaceAll("$0 "));
             StringBuilder typed = new StringBuilder(decomposed.length());
             StringBuilder read = new StringBuilder(decomposed.length());
             BitSet hiding = new BitSet();
             for (int i = 0; i < decomposed.length(); ) {
                 int cp = decomposed.codePointAt(i);
                 i += Character.charCount(cp);
-                if (Character.getType(cp) == Character.FORMAT) {
-                    if (cp != 0x00AD) {                                // a soft hyphen comes with text copied from a page
+                if (invisible(cp)) {
+                    if (cp != 0x00AD && !drawn(cp, read)) {            // a soft hyphen comes with text copied from a page
                         hiding.set(read.length());
                     }
                     continue;
                 }
+                cp = BLANK_LETTERS.indexOf(cp) >= 0 ? ' ' : cp;
                 typed.appendCodePoint(cp);
                 Character latin = cp <= Character.MAX_VALUE ? LOOKALIKES.get((char) cp) : null;
                 read.appendCodePoint(latin == null ? cp : latin);
@@ -1317,6 +1365,12 @@ public class ContentFilter {
                 }
             }
             return new Copy(typed.toString(), read.toString(), hiding);
+        }
+
+        /** Whether a variation selector only says how to draw what stands before it: a keycap "8️⃣" or a kanji. */
+        private static boolean drawn(int cp, StringBuilder read) {
+            return variationSelector(cp) && !read.isEmpty()
+                    && (Character.isDigit(read.charAt(read.length() - 1)) || unspacedScript(read.codePointBefore(read.length())));
         }
 
         /** This copy with the "@" and "$" that stand alone next to a single letter read as "a" and "s"; empty when none do. */
@@ -1399,7 +1453,7 @@ public class ContentFilter {
             if (keyword == null) {
                 return Optional.empty();
             }
-            Words read = Words.of(keyword);
+            Words read = Words.of(Copy.of(keyword), true);
             List<Word> words = read.words();
             if (words.isEmpty()) {
                 return Optional.empty();
@@ -2145,6 +2199,28 @@ public class ContentFilter {
         return cp >= 0x80 && UNSPACED_SCRIPTS.contains(Character.UnicodeScript.of(cp));
     }
 
+    /**
+     * Letters and their marks apart, compatibility forms undone. Keycaps read as what they show: "fb8️⃣8️⃣" is "fb88" and
+     * "1️⃣Vay nóng" is "1 Vay nóng", not a word "1Vay".
+     */
+    private static String decomposed(String text) {
+        String decomposed = Normalizer.normalize(text, Normalizer.Form.NFKD);
+        return FRAME_IN_NUMBER.matcher(decomposed).replaceAll("").replace('\u20E3', ' ');
+    }
+
+    /**
+     * Characters nobody sees: format characters (zero-width space, soft hyphen), the combining grapheme joiner and the
+     * variation selectors, which a phone's keyboard puts after many emojis ("❤️" is U+2764 U+FE0F). Java calls the last
+     * two marks, so read as text each of them would be a word of its own and part "vay ❤️ nóng".
+     */
+    private static boolean invisible(int cp) {
+        return Character.getType(cp) == Character.FORMAT || cp == 0x034F || variationSelector(cp);
+    }
+
+    private static boolean variationSelector(int cp) {
+        return cp >= 0xFE00 && cp <= 0xFE0F || cp >= 0xE0100 && cp <= 0xE01EF;
+    }
+
     private static boolean isMark(int cp) {
         int type = Character.getType(cp);
         return type == Character.NON_SPACING_MARK || type == Character.ENCLOSING_MARK
@@ -2211,14 +2287,18 @@ public class ContentFilter {
 
     /**
      * The copy of a text that the link and contact checks read: compatibility forms undone (fullwidth "ｖａｙ" → "vay",
-     * "①" → "1"), invisible format characters (zero-width space, soft hyphen) removed, and Cyrillic or Greek look-alikes
-     * read as Latin letters. Case and Vietnamese accents are kept. The keyword rules read {@link Copy}.
+     * "①" → "1"), invisible characters removed ({@link #invisible}), and Cyrillic or Greek look-alikes read as Latin
+     * letters. Case and Vietnamese accents are kept. The keyword rules read {@link Copy}.
      */
     static String unmask(String text) {
-        String decomposed = Normalizer.normalize(text, Normalizer.Form.NFKD);
+        String decomposed = decomposed(text);
         StringBuilder b = new StringBuilder(decomposed.length());
         decomposed.codePoints().forEach(cp -> {
-            if (Character.getType(cp) == Character.FORMAT) {
+            if (invisible(cp)) {
+                return;
+            }
+            if (BLANK_LETTERS.indexOf(cp) >= 0) {
+                b.append(' ');
                 return;
             }
             Character latin = cp <= Character.MAX_VALUE ? LOOKALIKES.get((char) cp) : null;

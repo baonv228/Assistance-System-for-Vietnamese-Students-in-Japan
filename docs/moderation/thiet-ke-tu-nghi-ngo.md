@@ -66,6 +66,14 @@ Quy tắc mức:
    dấu phẩy, gạch ngang vẫn đọc như cũ. Xuống dòng mà dòng sau bắt đầu bằng chữ thường là một câu bị ngắt dòng, vẫn đọc liền (“vay⏎nóng” bị bắt);
    nhiều dòng cùng bắt đầu bằng một từ là danh sách, không đọc liền.
 5. Không dấu trong bài gõ không dấu (“vay nong lai thap”) là `WORD`, không phải che giấu.
+6. Emoji 🔫 đọc là “súng” (29/12/2026): “bán cây 🔫 ngắn” có từ “cây súng”, kiểu `WORD` nên chờ duyệt, không chặn hẳn. Câu được đọc hai lần, một lần bỏ qua
+   emoji như trước (“giết 🔫 mày” vẫn là “giết mày”). 🔫 đứng cạnh chữ “súng” hoặc một 🔫 khác chỉ là nhắc lại; 🔫 đùa vui (“Hết tiền rồi 🔫”) và đồ chơi
+   (“cây 🔫 nước”) không bị giữ.
+7. Ký tự không ai nhìn thấy thì không được đọc (29/12/2026). Nhiều emoji có một ký tự ẩn đi kèm (❤️ = U+2764 U+FE0F) mà Java xếp vào loại dấu, nên trước đây nó
+   thành một “từ” chen giữa: “vay ❤️ nóng”, “giết ❤️ mày”, “❤️Giết mày” đều được đăng. Nay các emoji này được đọc như 😀.
+   - Ký tự ẩn nằm trong một từ (“v·ay” với U+FE0F, U+034F) là che giấu, như U+200B. Ký tự trống của tiếng Hàn (U+3164) đọc là dấu cách.
+   - Phím số 1️⃣ đọc là số: “fb8️⃣8️⃣” là “fb88”, “1️⃣Vay nóng” có từ “vay nóng”. Dấu không có chữ (“vay ´ nóng”) không phải là từ.
+   - Kiểm tra link và số điện thoại đọc cùng cách: “0️⃣9️⃣0️⃣…” là số điện thoại.
 
 Phần luật phải sửa (bước 1):
 - **NHD-09**: từ có chữ số hoặc ký hiệu thay chữ (“g0i”, “m@i”, “b@c”) luôn là che giấu, không được đọc như “chữ viết sao thì hiểu vậy” (`writtenAsMeant`).
@@ -212,9 +220,10 @@ POST /api/moderator/held/{id}/refuse   { version, reason, note }
 4. Khóa Gemini đang dùng để quét ảnh cũng dùng để đọc câu nghi ngờ. Chưa muốn AI tự quyết: tắt “Cho AI tự đăng hoặc từ chối khi chắc chắn” ở thẻ “Từ khóa cấm”.
 
 ## 10. Điểm yếu đã biết
-- Từ bạo lực: “sún9” (số 9 thay chữ g) chưa bắt được; “cây xúng” chỉ bị giữ khi trong bài có từ khác (“đạn thật”). Người kể lại nguyên văn lời đe dọa
+- Từ bạo lực: “sún9” (số 9 thay chữ g) chưa bắt được; “cây xúng” chỉ bị giữ khi trong bài có từ khác (“đạn thật”). Emoji khác (🔪, 💣) chưa đọc thành chữ; “không ai mua 🔫” bị giữ nhầm. Người kể lại nguyên văn lời đe dọa
   (“nó nhắn sẽ giết mày”) bị từ chối ngay và phải viết lại thành “dọa giết”. Bài gõ không dấu: “danh thue” luôn được hiểu là “đánh thuế”, “bom xang” là “bơm xăng”,
   “roi dien” là “rồi điền”.
+- Chữ gạch ngang hoặc gạch chân bằng dấu ghép (“v̶a̶y̶ n̶ó̶n̶g̶”, U+0336) và chữ cái dạng emoji (🅥🅐🅨, 🇻🇦🇾) chưa bắt được.
 - Câu vi phạm không chứa từ nào trong danh sách vẫn được đăng (“Cho vay nhanh không thẩm định”): cần thêm từ khóa.
 - “c o bac”, “ca si no” (chỉ chen khoảng trắng, không dấu), “パチ○コ” chưa bắt được. “bacara” không có trong danh sách (chỉ có “baccarat”). “chơi rộng w88 thắng lớn” được đọc như kích thước.
 - Vẫn chặn nhầm: “Jun 88 mình sinh”, “tuyến bus 188 bet”, lời cảnh báo viết nhấn “casinooo”.

@@ -122,6 +122,52 @@ class ViolenceKeywordsTest {
         assertThat(filter.inspect(text)).as(text).isEmpty();
     }
 
+    /** 🔫 is read as "súng", so what is written with the picture waits like what is written with the word. */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "Mình cần bán cây 🔫 ngắn", "Mình cần bán cây🔫ngắn", "Mình cần bán cây 🔫🔫🔫 ngắn", "Ai có khẩu 🔫 thì nhắn mình",
+            "Mình cần bán cây súng 🔫 ngắn", "Mình cần bán cây sung 🔫", "Mình cần bán cây\n🔫 ngắn", "Cần tìm 🔫 thật",
+            "Thanh lý 🔫\uFE0F ngắn", "Thanh lý 🔫\uFE0E ngắn",
+            // typed without accents: the picture does not make it a text typed with them
+            "Minh can ban cay 🔫 ngan", "Ban cay 🔫", "ban 🔫"})
+    void aGunDrawnInsteadOfWrittenWaitsForAModerator(String text) {
+        assertThat(filter.inspect(text)).as(text).get()
+                .matches(f -> f.level() == Level.REVIEW && f.why() == ContentFilter.Why.WORD);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            // for fun, and the toys that pass when written with the word
+            "Mệt quá đi mất 🔫🔫🔫", "Hết tiền rồi 🔫", "Deadline dí 🔫 mọi người ơi cứu mình", "🔫",
+            "Mình mua cho bé một cây 🔫 nước", "Mình mua cho bé cây súng 🔫 nước", "Mình mua cho bé cây súng nước 🔫",
+            "minh mua cho be mot cay 🔫 nuoc", "minh mua cho be cay sung 🔫 nuoc", "Mình mua 🔫 đồ chơi ở Daiso",
+            "Cây súng trong chậu nhà mình nở hoa rồi 🔫"})
+    void aGunDrawnForFunIsPublished(String text) {
+        assertThat(filter.inspect(text)).as(text).isEmpty();
+    }
+
+    /** The picture is still skipped too, so it hides no other keyword; a disguised word beside it is still a disguise. */
+    @ParameterizedTest
+    @ValueSource(strings = {"Tao sẽ giết 🔫 mày", "Mình cần bán c@y 🔫 ngắn"})
+    void aGunDrawnInsideAnotherKeywordHidesNothing(String text) {
+        assertThat(level(text)).as(text).contains(Level.BLOCK);
+    }
+
+    /** "❤️" is a sign and an invisible character ({@code U+FE0F}), which used to be read as a word of its own. */
+    @ParameterizedTest
+    @ValueSource(strings = {"Tao sẽ giết \u2764\uFE0F mày", "Tao se giet \u2764\uFE0F may", "\u2764\uFE0FGiết mày",
+            "Tao sẽ giết \u2620\uFE0F mày", "Bên mình nhận \u2694\uFE0F đánh \u2694\uFE0F thuê", "Ai biết cách chế \u2622\uFE0F bom"})
+    void aHeartInsideAThreatHidesNothing(String text) {
+        assertThat(level(text)).as(text).contains(Level.BLOCK);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Giết \u2764\uFE0F thời gian ở ga", "Cây sung \u2764\uFE0F nhà mình ra quả rồi",
+            "Mình mua cho bé cây súng \u2764\uFE0F nước"})
+    void aHeartInAnOrdinaryTextIsPublished(String text) {
+        assertThat(filter.inspect(text)).as(text).isEmpty();
+    }
+
     /** Known gap, cần chốt: a 9 is not read as g ({@code LEET_DIGITS}), and nothing else in the text gives it away. */
     @Test
     void aNineForAGStillPasses() {
