@@ -30,7 +30,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
  * {@code reports}, the FAQ links into {@code faq_entries.resources} (JSON), the copied answers and the skipped
  * suggestions into {@code faq_sources} (with a status), the proof types into {@code tag_types.proof_types} (JSON) and
  * the held tags onto {@code tag_requests} (the APPROVED row, {@code uq_tagreq_active}). Expand only: the six old tables
- * stay for the code deployed before K4 and are dropped by {@code contract/K4.sql}.
+ * stay for the code deployed before K4 and are dropped by V52.
  * <p>
  * Runs Flyway on fresh random schemas of the local test server, through the DataSource of the context the asvsj_test
  * flow tests already share (as {@link K3AccountsMigrationFlowTest}): up to V37, rows in the old tables
@@ -50,7 +50,8 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 class K4MergeMigrationFlowTest {
 
     private static final Path FIXTURES = Path.of("src", "test", "resources", "migration-trials", "K4");
-    private static final Path CONTRACT = Path.of("docs", "database", "rut-gon-50-bang", "contract", "K4.sql");
+    private static final Path CONTRACT = Path.of("src", "main", "resources", "db", "migration",
+            "V52__drop_old_report_faq_and_tag_tables.sql");
     private static final List<String> OLD_TABLES = List.of("user_tags", "tag_proof_types", "faq_answers",
             "faq_skipped_suggestions", "faq_resources", "chat_report_evidence");
     /** MySQL "Check constraint ... is violated." */

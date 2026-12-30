@@ -7,8 +7,8 @@ import java.util.Optional;
 
 /**
  * The three ranks of the points ("hạng"), a constant since block K2 (V36, docs/database/rut-gon-50-bang README 4.14):
- * exactly the rows the {@code ranks} table held (V1 seed), which no code ever changed and which the contract step
- * drops. A new threshold, name or featured bonus is a code change and a deploy.
+ * exactly the rows the {@code ranks} table held (V1 seed), which no code ever changed and which V50
+ * dropped. A new threshold, name or featured bonus is a code change and a deploy.
  * <p>
  * Every caller keeps the fallback it had with the table: "Người mới" (post detail, member Home, quest wallet) or
  * {@code null} (events, Map reviews, public profile, Admin account detail) when no rank is reached, which only happens

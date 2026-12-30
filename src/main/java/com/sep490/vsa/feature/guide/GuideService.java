@@ -1,6 +1,5 @@
 package com.sep490.vsa.feature.guide;
 
-import com.sep490.vsa.common.db.OldTopicCodeMirror;
 import com.sep490.vsa.common.exception.ApiException;
 import com.sep490.vsa.common.security.AppUserPrincipal;
 import com.sep490.vsa.common.text.VietnameseText;
@@ -279,8 +278,6 @@ public class GuideService {
                     UPDATE guide_items SET stage_code=?, title=?, summary=?, published=?, updated_by=?, topic_id=?, source_url=?, updated_at=CURRENT_TIMESTAMP WHERE id=?
                     """, stage, request.title().trim(), request.summary(), request.publishing(), me.id(), subjectId, blankToNull(request.sourceUrl()), id);
         }
-        // until the K7 contract: the code of before still reads the topic from the old topic column (OldTopicCodeMirror)
-        OldTopicCodeMirror.write(jdbc, OldTopicCodeMirror.Table.GUIDE_ITEMS, id);
         List<Long> mediaIds = new java.util.ArrayList<>();
         for (var image : images) {
             long mediaId = media.save(me.id(), "guide", image.file());

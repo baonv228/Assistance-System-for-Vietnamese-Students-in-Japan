@@ -1,5 +1,4 @@
 package com.sep490.vsa.feature.faq;
-import com.sep490.vsa.common.db.OldTopicCodeMirror;
 import com.sep490.vsa.common.exception.ApiException;
 import com.sep490.vsa.common.security.AppUserPrincipal;
 import com.sep490.vsa.common.text.VietnameseText;
@@ -132,8 +131,6 @@ public class FaqService {
   else{var found=jdbc.query("SELECT answer FROM faq_entries WHERE id=? FOR UPDATE",(r,n)->r.getString(1),id);if(found.isEmpty())throw new ApiException(HttpStatus.NOT_FOUND,"Không tìm thấy FAQ.");entryId=id;before=detail(id,true);
    if(sourceContent==null)jdbc.update("UPDATE faq_entries SET question=?,answer=?,resources=?,topic_id=?,published=?,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",request.question().trim(),request.answer().trim(),linksJson,topicId,request.published(),me.id(),id);
    else jdbc.update("UPDATE faq_entries SET question=?,answer=?,topic_id=?,published=?,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",request.question().trim(),found.get(0),topicId,request.published(),me.id(),id);}
-  // until the K7 contract: the FAQ pages of the code of before find an entry by the old topic column (OldTopicCodeMirror)
-  OldTopicCodeMirror.write(jdbc,OldTopicCodeMirror.Table.FAQ_ENTRIES,entryId);
   if(sourceContent!=null){
    // A skipped suggestion's row gives way to the USED one: a new row, so a new id and the new answer is listed last
    jdbc.update("DELETE FROM faq_sources WHERE question_id=? AND answer_id=? AND status='SKIPPED'",request.sourceQuestionId(),request.sourceAnswerId());

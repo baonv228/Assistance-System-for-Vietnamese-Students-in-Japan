@@ -42,7 +42,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 /**
- * K2 tester: the contract step {@code docs/database/rut-gon-50-bang/contract/K2.sql} and the K2 code after it, against
+ * K2 tester: the contract step (V50) and the K2 code after it, against
  * real MySQL on a fresh random schema of the local test server (same context properties as
  * {@code db.QuestPointsMigrationFlowTest}, so no new Spring context):
  * <ol>
@@ -69,7 +69,8 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 @ActiveProfiles("local")
 class QuestContractK2TesterFlowTest {
 
-    private static final Path CONTRACT = Path.of("docs", "database", "rut-gon-50-bang", "contract", "K2.sql");
+    private static final Path CONTRACT = Path.of("src", "main", "resources", "db", "migration",
+            "V50__drop_coins_quest_items_and_ranks.sql");
     /** MySQL "Table ... doesn't exist". */
     private static final int NO_TABLE = 1146;
     /** MySQL "Check constraint ... is violated." */

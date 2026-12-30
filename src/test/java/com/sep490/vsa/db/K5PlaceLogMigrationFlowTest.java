@@ -29,7 +29,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
  * Block K5 of the database refactor (docs/database/rut-gon-50-bang), migration V39: {@code place_categories.osm_tags}
  * (JSON) takes over {@code category_osm_tags}; {@code activity_logs} (with {@code history_detail}) takes over
  * {@code place_history}, {@code place_merges} and {@code duplicate_dismissals}. Expand only: the four old tables stay
- * for the code deployed before K5 and are dropped by {@code contract/K5.sql}.
+ * for the code deployed before K5 and are dropped by V53.
  * <p>
  * Runs Flyway on a fresh random schema of the local test server, through the DataSource of the context the asvsj_test
  * flow tests already share (as {@link K4MergeMigrationFlowTest}): up to V38, rows in the old tables
@@ -51,7 +51,8 @@ class K5PlaceLogMigrationFlowTest {
     private static final Path FIXTURES = Path.of("src", "test", "resources", "migration-trials", "K5");
     private static final Path V39 = Path.of("src", "main", "resources", "db", "migration",
             "V39__place_history_into_activity_logs_and_osm_tags_json.sql");
-    private static final Path CONTRACT = Path.of("docs", "database", "rut-gon-50-bang", "contract", "K5.sql");
+    private static final Path CONTRACT = Path.of("src", "main", "resources", "db", "migration",
+            "V53__drop_old_place_history_tables.sql");
     private static final List<String> OLD_TABLES = List.of("category_osm_tags", "place_merges",
             "duplicate_dismissals", "place_history", "k5_place_events", "k5_twins");
     /** MySQL "Check constraint ... is violated." */

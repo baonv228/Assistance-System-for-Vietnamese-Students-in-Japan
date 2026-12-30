@@ -10,10 +10,10 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   (branch `tienhung`). When a business rule is unclear, check the prototype first.
 - **Database:** Flyway migrations in `src/main/resources/db/migration/` (`V1__init_schema.sql` = MySQL 8,
   54 tables; V10 adds `prefectures`) and design notes in `docs/database/database-design.md`. Never edit a pushed migration; add the
-  next `V<n>__<description>.sql` instead. V35–V44 (database slimming K1–K10, plan `docs/database/rut-gon-50-bang/`)
-  move data into fewer tables (`usage_counters`, `catalog_items`, `content_links`, `interactions`, JSON and side columns);
-  the old tables stay, unread, until the contract steps of `docs/database/rut-gon-50-bang/contract/` are run (see
-  Working notes).
+  next `V<n>__<description>.sql` instead. The database slimming (K1–K11, plan `docs/database/rut-gon-50-bang/`) is done:
+  V35–V44 and V48 moved data into fewer tables (`usage_counters`, `catalog_items`, `content_links`, `interactions`,
+  `work_books`, `work_rules`, JSON and side columns), V49–V59 dropped the 58 old ones: **52 tables** and the view
+  `v_place_rating` (`SlimDatabaseFlowTest` names them; a new table needs its name there). See Working notes.
 - **Report documents** (table descriptions EN/VI, use case specs, screen specs) are kept in the prototype
   repo under `docs/`, not here. If you change a table, update the schema here and the table dictionary there.
 - **Code structure and team rules:** `README.md`.
@@ -477,10 +477,9 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   "Yêu cầu tag X bị từ chối: lý do. Bạn có thể gửi lại."). Either way the photo is discarded at once and the action logged
   (target USER). `expireOld` (hourly at :15) closes requests older than `proof_keep_days` (14) as EXPIRED, deletes the
   photo and tells the user. A request handled meanwhile → 409 "Yêu cầu này đã được xử lý.". Since V38 the proof types
-  are `tag_types.proof_types` (JSON `[{id, name}]`, ids kept; an id of another tag gets "Hãy chọn loại minh chứng."; until
-  `contract/K4.sql` runs, a new proof type goes into both `tag_proof_types` and `proof_types`, as `fk_tagreq_proof` still
-  points at the old table) and a held tag is the APPROVED `tag_requests` row (`feature/tag/HeldTags`, at most one per
-  member and tag, `uq_tagreq_active`; `user_tags` is no longer read): approve writes `granted_by` and turns an earlier
+  are `tag_types.proof_types` (JSON `[{id, name}]`, ids kept; an id of another tag gets "Hãy chọn loại minh chứng.")
+  and a held tag is the APPROVED `tag_requests` row (`feature/tag/HeldTags`, at most one per
+  member and tag, `uq_tagreq_active`; `ck_tagreq_granted`: an APPROVED row has its granter): approve writes `granted_by` and turns an earlier
   grant into REVOKED (`supersedeHeld`), a tag given again after a revoke is a new row. Approve, reject and the expiry job
   lock the member's users row before the request row (`TagService.lockWaiting`), the order of a submission and of
   "Xóa tài khoản".
@@ -633,9 +632,8 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   - New-message notifications (`feature/chat/notify`, never the message text): e-mail digest every 5 min for messages
     unread 10 min, one per conversation in 6 h (`ChatEmailNotifier`, link `app.public-url`); Web Push (`ChatPushNotifier`
     on `ChatMessageSent` after commit: RFC 8291 + VAPID written with the JDK, VAPID key pair from env
-    `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` (`app.push.vapid.*`, `WebPushKeyStore`: never generated; while both are blank
-    the old `web_push_keys` row is read, with a WARN; with neither the app refuses to start; a configured pair other than
-    the row logs an ERROR; see README "Thông báo đẩy"). Never change the pair: every browser would have to subscribe
+    `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` (`app.push.vapid.*`, `WebPushKeyStore`: never generated; without a pair the
+    app refuses to start, V49 dropped the old `web_push_keys` row; see README "Thông báo đẩy"). Never change the pair: every browser would have to subscribe
     again. Tests use a fixed test pair (`src/test/resources/config/application-local.properties`). Only https endpoints of known push services, `app.push.allowed-hosts`; 30 s spacing; no push while
     the member's page is reading that conversation, `ChatViewers`) with `static/sw.js` (always shows what it gets) and
     `lib/push.js`; "Cài đặt thông báo" dialog (`pages/chat-notify.js`) with "Thông báo qua e-mail" and "Thông báo trên
@@ -1019,9 +1017,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   targetId, url, label}]`, order kept), and the answers copied from community best answers and the skipped suggestions
   are `faq_sources` rows (`status` USED with `content`, rows from before V26 have none, or SKIPPED; `id` = answer order;
   using a skipped suggestion replaces its row, skipping twice keeps one row with the newer Moderator; deleting an entry
-  deletes its rows; a copied answer outlives its community question). Until the K7 contract, `FaqService` and
-  `GuideService` copy the topic's code into the old `topic_code` column after every save (`common/db/OldTopicCodeMirror`;
-  remove it, its two calls and `OldTopicCodeMirrorFlowTest` when that contract becomes a migration). The tab: search box shared with the
+  deletes its rows; a copied answer outlives its community question). The tab: search box shared with the
   community tab (the text is kept when switching), topic buttons with counts, 10 a page; a search holding no entry
   word for word lists the related ones. The community tab shows up to 3 related entries above the questions of a
   search (page 1 only), and "Đặt câu hỏi" (new questions only) offers up to 3 under the title while it is typed
@@ -1210,8 +1206,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
 - Xu are gone (K2, no notice about lost xu): `feature/coin` was deleted; `GET /api/me/coins` and `POST
   /api/me/coins/exchange` answer 404 to every signed-in role (401 to guests), `PUT /api/dev/coins` 404. Every xu key of
   the JSON stays and answers 0 (`QuestDtos`, `ProfileDtos.coins`, `HomeQuests`, `Wallet`) until the app build without
-  them ships; `users.coins`, `user_daily_quests.coins`, `coin_transactions` and `ranks` stay unread until
-  `contract/K2.sql`.
+  them ships; V50 dropped `users.coins`, `user_daily_quests.coins`, `coin_transactions` and `ranks`.
 - APIs: `GET /api/me/quests/today`, `POST /api/me/quests/events {type: LISTEN, phraseId}` (idempotent; another phrase
   → 200 nothing changed; 30 a minute in memory → 429); additive: `questPoints {thisMonth, monthCap, monthLeft,
   monthResetAt}` on GET today, QuestChange and the Home's `quests`, `quests[].points`, `bonus.points`,
@@ -1994,15 +1989,19 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   fresh dump of it. V35–V44 (database slimming K1–K10, 18/12/2026) were applied there with Flyway on 19/12/2026, after a
   trial on a fresh dump (senpaioi.com already ran their code), so it is at V44. V45 (`work_payroll_settings`) was applied there with Flyway on 22/12/2026, after a trial on a
   fresh dump (checksum -364610137: never edit the file), so it is at V45. V46 (`suspicious_keywords_and_held_content`, 27/12/2026) is
-  **not applied there yet**; the next free file is **V47**.
-- Database slimming K1–K10 (plan `docs/database/rut-gon-50-bang/README.md`; expand → migrate → contract): each block's
+  **not applied there yet**, nor are V47 (`violence_keywords`, 28/12/2026, needs the `level` of V46), V48
+  (`work_books_and_work_rules`) and V49–V59 (the drops, 29/12/2026): how and in which order in
+  `docs/database/rut-gon-50-bang/contract/README.md`. The next free file is **V60**.
+- Database slimming K1–K11 (plan `docs/database/rut-gon-50-bang/README.md`; expand → migrate → contract): each block's
   migration only adds tables and columns and copies the data; the code of the block no longer reads the old tables,
-  which stay until `docs/database/rut-gon-50-bang/contract/K<k>.sql` is run. A contract file is no Flyway migration and
-  nobody runs it by hand on the shared database: once senpaioi.com and every machine on the shared database run the
-  block's code, it is copied into the next `V<n>__…sql`, the database is backed up and Flyway applies it (conditions and
-  order in `contract/README.md`: K1 → K10, `K7.sql` before `K8.sql` and within `log_keep_days` of the K7 deploy; MySQL
-  ≥ 8.0.17 for `JSON_SCHEMA_VALID`). Apply each V35–V44 with Flyway in the same short maintenance window as the
-  deploy of its block's code (old instances stopped). What replaced what: K1 V35 "Bài nổi bật" and "Câu tiếng Nhật hôm
+  and its contract step drops them: V49–V58 = K1–K10 (copied from `contract/K<k>.sql`, which stay as the record and are
+  never run), V59 = K11. **Applying V49–V59 to a database in use** (a drop cannot be undone; steps in
+  `contract/README.md`): every older instance stopped, the server's VAPID variables hold the pair of its `web_push_keys`
+  row, backup, a trial on a copy, then Flyway up to V59 **before** the new build starts; V55 within `log_keep_days` of
+  19/12/2026; MySQL ≥ 8.0.17. A script that stops with 3141, 1242 or 1062 found rows older code wrote after the copy and
+  has dropped nothing: read its header, never `repair`. The code before this one fails on a database at V59. Tests:
+  `db/SlimDatabaseFlowTest` (the 52 tables, the stops), the migration tests of each block run on to V59.
+  What replaced what: K1 V35 "Bài nổi bật" and "Câu tiếng Nhật hôm
   nay" computed when read, VAPID from env, `appeals` / `category_google_types` dropped; K2 V36 quests pay rank points,
   xu gone, ranks a code constant; K3 V37 provider links, consents and chat notification switches on `users`, sign-up
   codes in `user_tokens`; K4 V38 report evidence on `reports`, FAQ links / sources as JSON / `faq_sources`, tag proof
@@ -2016,11 +2015,11 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   nine target columns, UQ (target, kind, user); every query filters `kind`; writers READ COMMITTED; tests
   `feature/interaction/*`); K9 V43 `media.blog_id` / `review_id` / `sort_order` (a file belongs to at most one post or
   review, `ck_media_link` on the virtual `link_count`; FKs SET NULL keep a deleted post's media rows, marked deleted);
-  K10 V44 chat sides as `low_*` / `high_*` columns, edits and reactions as JSON on `chat_messages`. Tables, columns and
+  K10 V44 chat sides as `low_*` / `high_*` columns, edits and reactions as JSON on `chat_messages`; K11 V48 "Sổ làm thêm" (see there). Tables, columns and
   the full old → new list: `docs/database/database-design.md` (sections 16–17). Migration tests in
   `src/test/java/com/sep490/vsa/db/` and next to each feature; they migrate their own local databases only.
   `AdminInsightFlowTest` compares the Flyway versions with the `V<n>__*.sql` files on the classpath, so a new migration
-  needs no test edit. K11 (Sổ làm thêm) waits for decisions D-01…D-30.
+  needs no test edit.
 - `application.properties` points at the shared server MySQL (103.140.249.78/asvsj, also read by senpaioi.com) with
   `spring.flyway.enabled=false`: a merged migration is not applied there by itself. Until it is, every page reading
   the new table answers 500 (V22 `saved_phrases` missing broke Tôi, "Đã lưu" and "Nhật ngữ" on 11/13). After merging

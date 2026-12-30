@@ -31,7 +31,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * a conversation moves into {@code chat_conversations} ({@code low_*} for {@code user_low_id}, {@code high_*} for
  * {@code user_high_id}), the earlier versions of a message into the JSON list {@code chat_messages.edits} and its
  * reactions into the JSON object {@code chat_messages.reactions}. Expand only: the old tables stay and are dropped by
- * {@code contract/K10.sql}.
+ * V58.
  * <p>
  * Runs Flyway on a fresh random schema of the local test server: up to V34 (frozen, so later blocks cannot break the
  * seed), the rows of {@code src/test/resources/migration-trials/K10/seed-v34.sql} (a request with notify columns, a
@@ -163,6 +163,13 @@ class ChatV44MigrationFlowTest {
 
                     // nothing left to run
                     assertThat(flyway(schema, "44").migrate().migrationsExecuted).isZero();
+
+                    // V45–V59: the old tables go (V58's drift check finds nothing), sides, edits and reactions stay
+                    sides = db.queryForList(SIDES, String.class);
+                    assertThat(flyway(schema, "59").migrate().success).isTrue();
+                    assertThat(db.queryForList(SIDES, String.class)).isEqualTo(sides);
+                    assertThat(db.queryForList(MESSAGES, String.class)).isEqualTo(messages);
+                    assertThat(db.queryForList(REACTIONS, String.class)).isEqualTo(reactions);
                 } finally {
                     connection.setCatalog(catalogBefore);
                 }
