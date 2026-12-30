@@ -216,7 +216,7 @@ public class ContentFilter {
      * As long as needed and no longer: a longer keyword around the same words is still found ("chơi lô đề" in
      * "choi lo de", although "lo để" is an everyday phrase). Cần chốt.
      */
-    static final List<String> EVERYDAY_PHRASES = List.of(
+    static final List<String> EVERYDAY_PHRASES = Stream.of(List.of(
             // gambling words: cờ bạc, cá cược, đặt cược, lô đề, số đề, đánh đề, ghi đề, nổ hũ, đá gà, bầu cua, nhà cái
             "có bác nào", "có bác sĩ", "có bác ai", "các cô bác", "cả cuộc đời", "cả cuộc sống", "đặt cuộc hẹn",
             "đặt cuộc gọi", "lo để", "số để", "dành để", "ghi đè", "nó hư", "da gà", "bầu của", "nhà cái gì",
@@ -231,7 +231,31 @@ public class ContentFilter {
             // m88: 1.88 m; w88: the width of a piece of furniture
             "cao m88", "w88 x", "x w88", "w88 cm",
             // the work permit on every working student's residence card: 「資格外活動許可…風俗営業等の従事を除く」
-            "風俗営業等の従事");
+            "風俗営業等の従事"),
+            // violence words (V47). súng: toys, tools and the water lily; "sung" is a fig
+            gun("nước", "phun nước", "bắn nước", "đồ chơi", "bắn keo", "keo", "bắn bong bóng", "massage", "mát xa",
+                    "bắn đinh", "bắn vít", "phun sơn", "xịt", "đo nhiệt độ", "bắn nhiệt độ"),
+            then("cây súng", "trong chậu", "trong hồ", "cảnh", "thủy sinh", "nở", "ra hoa", "trắng", "tím"),
+            List.of("trồng cây súng", "chậu cây súng", "súng ngắn đồ chơi"),
+            then("mua sung", "muối", "tươi", "về ăn", "về làm", "về muối"),
+            then("bán sung", "muối", "tươi"),
+            // đánh thuê, đốt nhà mày, roi điện, bom xăng, đạn thật, mã tấu
+            List.of("đánh thuế", "lính đánh thuê", "đợt nhà máy", "rồi điền", "rồi điện thoại", "bơm xăng",
+                    "người dân thật", "dặn thật"),
+            then("mà tàu", "trễ", "muộn", "hết", "đông", "đến", "tới", "chạy", "chưa", "không", "vẫn", "bị", "lại",
+                    "dừng", "đi", "điện", "nhanh", "ngầm", "cao tốc"),
+            // đánh chết: vermin, "not for the life of me", and somebody who was threatened
+            then("đánh chết", "con gián", "con muỗi", "con ruồi", "con chuột", "con rắn", "con nhện", "con ong", "gián",
+                    "muỗi", "ruồi", "chuột", "vi khuẩn", "vi trùng", "cũng"),
+            // "mày" without its accent is "mấy" (how many) too: giết mày, chém mày, đâm / đánh / chém / giết chết mày
+            then("đánh chết mấy", "con gián", "con muỗi", "con ruồi", "con chuột", "người"),
+            then("giết mấy", "con gián", "con muỗi", "con ruồi", "con chuột", "người", "tiếng", "giờ"),
+            then("chém mấy", "man", "sen", "yên", "nghìn", "ngàn", "trăm", "triệu", "người"),
+            List.of("đâm chết mấy người", "chém chết mấy người", "giết chết mấy người"),
+            List.of("dọa đánh chết", "đòi đánh chết mình", "đòi đánh chết em", "đòi đánh chết tôi", "bị đánh chết"),
+            then("máy chết đi", "sống lại", "rồi"),
+            List.of("死ねない", "死ねる"))
+            .flatMap(List::stream).toList();
     private static final List<Keyword> EVERYDAY = prepare(EVERYDAY_PHRASES);
     /**
      * Everyday phrases that hold a banned keyword word for word ("một số đề thi", "ghi đề bài", "trà đá, gà rán"): they
@@ -321,6 +345,12 @@ public class ContentFilter {
     /** {@code start} followed by each of {@code ends}. */
     private static List<String> then(String start, String... ends) {
         return Arrays.stream(ends).map(end -> start + " " + end).toList();
+    }
+
+    /** The gun that is none: "cây súng nước", "mua súng massage"; {@code ends} say what it is. */
+    private static List<String> gun(String... ends) {
+        return Stream.of("cây súng", "khẩu súng", "mua súng", "bán súng").map(start -> then(start, ends))
+                .flatMap(List::stream).toList();
     }
 
     // ---------------------------------------------------------------- links (BR-22)

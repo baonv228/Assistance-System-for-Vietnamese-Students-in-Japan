@@ -43,7 +43,10 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   "casino", "pachinko", 賭博, 風俗…). Since V46 each keyword has a level: BLOCK refuses the text at once, REVIEW (the words
   that only name the thing, so warnings and questions use them too) holds it for approval, see "Từ khóa nghi ngờ và Chờ
   duyệt" below. Left out: "gạ tình", lottery,
-  horse racing, "mãi dâm" (see the V6 header). Posts, questions, comments, answers and display names (both sign-up
+  horse racing, "mãi dâm" (see the V6 header). Violence (V47, 28/12/2026, "cần chốt"): 50 phrases, never single words
+  ("chém gió", "bom tấn"): BLOCK for threats and violence for hire ("giết mày", "nhận đánh thuê", "chế bom", 殺すぞ), REVIEW
+  for weapons and fights ("cây súng", also a water lily; "mã tấu", "chém nhau"); the words of victims and warnings ("dọa
+  giết", "đâm người") and of suicide are left out on purpose. Test: `ViolenceKeywordsTest`. Posts, questions, comments, answers and display names (both sign-up
   pages, `ContentFilter.checkDisplayName`) are checked. Everyday phrases that hold such a word or look like one without
   accents (`ContentFilter.EVERYDAY_PHRASES`: "co bac nao biet" = "có bác nào biết", "bạn gái gọi điện", "con gái bao
   nhiêu tuổi", "支援交流") do not count; one matched only without accents counts only when the whole text is typed
