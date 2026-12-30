@@ -2,6 +2,7 @@ package com.sep490.vsa.feature.faq;
 import com.sep490.vsa.common.db.OldTopicCodeMirror;
 import com.sep490.vsa.common.exception.ApiException;
 import com.sep490.vsa.common.security.AppUserPrincipal;
+import com.sep490.vsa.common.text.VietnameseText;
 import com.sep490.vsa.feature.admin.ActivityLogService;
 import com.sep490.vsa.feature.blog.ActiveAuthors;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -33,25 +34,29 @@ public class FaqService {
  static final String TOPIC_ID="SELECT id FROM catalog_items WHERE scope='FAQ_TOPIC' AND code=?";
  /**
   * The answers copied from community best answers: the USED faq_sources rows with content (rows from before V26 have
-  * none, their text is in faq_entries.answer; SKIPPED rows have neither entry nor content), oldest first.
+  * none, their text is in faq_entries.answer; SKIPPED rows have neither entry nor content), oldest first. MySQL cuts
+  * the joined text at group_concat_max_len (1024 bytes unless set): only for a query that raises it, see {@link #related}.
   */
  private static final String ANSWERS_TEXT="(SELECT GROUP_CONCAT(fa.content ORDER BY fa.id SEPARATOR ' ') FROM faq_sources fa WHERE fa.faq_id=f.id AND fa.content IS NOT NULL)";
- /** Question or answer holds the words as typed, accents and case ignored (as the Hỏi-Đáp search). */
- private static final String SEARCH=" AND (?='' OR CONCAT(f.question,' ',f.answer,' ',COALESCE("+ANSWERS_TEXT+",'')) COLLATE utf8mb4_0900_ai_ci LIKE ?) ";
+ /**
+  * Question or answer holds the words as typed, accents and case ignored (as the Hỏi-Đáp search). Each copied answer is
+  * read on its own, whole. Parameters: the text, then its LIKE pattern twice.
+  */
+ private static final String SEARCH=" AND (?='' OR CONCAT(f.question,' ',f.answer) COLLATE utf8mb4_0900_ai_ci LIKE ? OR EXISTS (SELECT 1 FROM faq_sources fa WHERE fa.faq_id=f.id AND fa.content COLLATE utf8mb4_0900_ai_ci LIKE ?)) ";
  /** "Câu hỏi thường gặp liên quan": at most this many entries, the answer read up to this length. */
  static final int RELATED_MAX=5,RELATED_ANSWER_CHARS=3000,RELATED_SCAN=1000;
- private String query(String q){String value=q==null?"":q.trim();if(value.length()>200)throw bad("Từ khóa tối đa 200 ký tự.");return value;}
+ private String query(String q){String value=VietnameseText.searchText(q);if(value.length()>200)throw bad("Từ khóa tối đa 200 ký tự.");return value;}
  private static String like(String search){return "%"+search.replace("\\","\\\\").replace("%","\\%").replace("_","\\_")+"%";}
  private void paging(int page,int size){if(page<0||size<1||size>50)throw bad("Phân trang không hợp lệ.");}
  public List<Topic> topics(String q,boolean moderator){String search=query(q);return jdbc.query("""
  SELECT t.code,t.name,COUNT(f.id) FROM catalog_items t LEFT JOIN faq_entries f ON f.topic_id=t.id
  AND (?=TRUE OR f.published=TRUE)
- """+SEARCH+" WHERE t.scope='FAQ_TOPIC' GROUP BY t.id,t.code,t.name,t.sort_order ORDER BY t.sort_order,t.code",(r,n)->new Topic(r.getString(1),r.getString(2),r.getLong(3)),moderator,search,like(search));}
+ """+SEARCH+" WHERE t.scope='FAQ_TOPIC' GROUP BY t.id,t.code,t.name,t.sort_order ORDER BY t.sort_order,t.code",(r,n)->new Topic(r.getString(1),r.getString(2),r.getLong(3)),moderator,search,like(search),like(search));}
  public Page<Entry> list(String q,String topic,String status,int page,int size,boolean moderator){
   paging(page,size);String search=query(q),category=topic==null?"":topic.trim();
   if(!List.of("ALL","PUBLISHED","HIDDEN").contains(status))throw bad("Trạng thái không hợp lệ.");
   String where=" WHERE (?=TRUE OR f.published=TRUE) AND (?='ALL' OR f.published=?) AND (?='' OR f.topic_id=(SELECT id FROM catalog_items WHERE scope='FAQ_TOPIC' AND code=?)) "+SEARCH;
-  Object[] args={moderator,status,"PUBLISHED".equals(status),category,category,search,like(search)};
+  Object[] args={moderator,status,"PUBLISHED".equals(status),category,category,search,like(search),like(search)};
   long total=Objects.requireNonNull(jdbc.queryForObject("SELECT COUNT(*) FROM faq_entries f "+where,Long.class,args));
   int pages=(int)Math.ceil((double)total/size),current=Math.min(page,Math.max(0,pages-1));
   var params=new ArrayList<>(Arrays.asList(args));params.add(size);params.add((long)current*size);
@@ -65,7 +70,8 @@ public class FaqService {
  public List<Entry> related(String q,int limit){
   var matcher=new FaqMatcher(query(q));
   if(matcher.isEmpty())return List.of();
-  var candidates=jdbc.query("SELECT f.id,f.question,LEFT(CONCAT(f.answer,' ',COALESCE("+ANSWERS_TEXT+",'')),?) FROM faq_entries f WHERE f.published=TRUE ORDER BY f.updated_at DESC,f.id DESC LIMIT ?",
+  // The hint lets the copied answers be joined up to RELATED_ANSWER_CHARS characters (4 bytes each at most)
+  var candidates=jdbc.query("SELECT /*+ SET_VAR(group_concat_max_len="+4*RELATED_ANSWER_CHARS+") */ f.id,f.question,LEFT(CONCAT(f.answer,' ',COALESCE("+ANSWERS_TEXT+",'')),?) FROM faq_entries f WHERE f.published=TRUE ORDER BY f.updated_at DESC,f.id DESC LIMIT ?",
     (r,n)->new FaqMatcher.Candidate(r.getLong(1),r.getString(2),r.getString(3)),RELATED_ANSWER_CHARS,RELATED_SCAN);
   var ids=matcher.rank(candidates,Math.max(1,Math.min(RELATED_MAX,limit)));
   // An entry hidden meanwhile is left out instead of failing the whole answer
@@ -168,9 +174,9 @@ public class FaqService {
  private String sourceVisible(){return "b.blog_type='QA' AND b.status='PUBLISHED' AND c.status='PUBLISHED' AND c.parent_id IS NULL AND "+ActiveAuthors.of("b")+" AND "+ActiveAuthors.of("c");}
  public Page<Suggestion> suggestions(String q,boolean processed,int page,int size){
   paging(page,size);String search=query(q);
-  String from=" FROM blogs b JOIN comments c ON c.id=b.best_comment_id AND c.blog_id=b.id LEFT JOIN faq_sources fs ON fs.question_id=b.id AND fs.answer_id=c.id WHERE "+sourceVisible()+" AND NOT (fs.status <=> 'SKIPPED') AND (?=(fs.faq_id IS NOT NULL)) AND (?='' OR LOCATE(LOWER(?),LOWER(CONCAT(b.title,' ',c.content)))>0) ";
-  long total=Objects.requireNonNull(jdbc.queryForObject("SELECT COUNT(*)"+from,Long.class,processed,search,search));int pages=(int)Math.ceil((double)total/size),current=Math.min(page,Math.max(0,pages-1));
-  var items=jdbc.query("SELECT b.id,c.id,b.title,c.content,c.like_count,c.updated_at,fs.faq_id"+from+" ORDER BY c.like_count DESC,c.updated_at DESC,c.id DESC LIMIT ? OFFSET ?",(r,n)->new Suggestion(r.getLong(1),r.getLong(2),r.getString(3),r.getString(4),r.getInt(5),r.getTimestamp(6).toInstant(),r.getObject(7,Long.class)),processed,search,search,size,(long)current*size);
+  String from=" FROM blogs b JOIN comments c ON c.id=b.best_comment_id AND c.blog_id=b.id LEFT JOIN faq_sources fs ON fs.question_id=b.id AND fs.answer_id=c.id WHERE "+sourceVisible()+" AND NOT (fs.status <=> 'SKIPPED') AND (?=(fs.faq_id IS NOT NULL)) AND (?='' OR CONCAT(b.title,' ',c.content) COLLATE utf8mb4_0900_ai_ci LIKE ?) ";
+  long total=Objects.requireNonNull(jdbc.queryForObject("SELECT COUNT(*)"+from,Long.class,processed,search,like(search)));int pages=(int)Math.ceil((double)total/size),current=Math.min(page,Math.max(0,pages-1));
+  var items=jdbc.query("SELECT b.id,c.id,b.title,c.content,c.like_count,c.updated_at,fs.faq_id"+from+" ORDER BY c.like_count DESC,c.updated_at DESC,c.id DESC LIMIT ? OFFSET ?",(r,n)->new Suggestion(r.getLong(1),r.getLong(2),r.getString(3),r.getString(4),r.getInt(5),r.getTimestamp(6).toInstant(),r.getObject(7,Long.class)),processed,search,like(search),size,(long)current*size);
   return new Page<>(items,total,current,size,pages);
  }
  @Transactional(isolation=Isolation.READ_COMMITTED) public void skip(Source source,AppUserPrincipal me){

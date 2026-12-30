@@ -1,5 +1,6 @@
 package com.sep490.vsa.feature.event;
 
+import com.sep490.vsa.common.text.VietnameseText;
 import com.sep490.vsa.feature.blog.ActiveAuthors;
 import com.sep490.vsa.feature.event.EventDtos.AlbumPhoto;
 import com.sep490.vsa.feature.event.EventDtos.Media;
@@ -78,14 +79,14 @@ public class EventRepository {
 
     /**
      * Events not deleted, soonest first. {@code keyword} (may be null) matches the title, the place or the cost,
-     * ignoring case and Vietnamese accents ({@code utf8mb4_0900_ai_ci}: "le hoi" finds "Lễ hội").
+     * ignoring case, Vietnamese accents ({@code utf8mb4_0900_ai_ci}: "le hoi" finds "Lễ hội") and repeated spaces.
      */
     public List<EventRow> events(String keyword) {
         if (keyword == null) {
             return jdbc.query("SELECT " + EVENT_COLUMNS + " WHERE e.deleted_at IS NULL ORDER BY e.start_date, e.id",
                     EventRepository::eventRow);
         }
-        String like = "%" + escapeLike(keyword) + "%";
+        String like = like(keyword);
         return jdbc.query("SELECT " + EVENT_COLUMNS + " " + """
                  WHERE e.deleted_at IS NULL
                    AND (e.title COLLATE utf8mb4_0900_ai_ci LIKE ?
@@ -132,7 +133,7 @@ public class EventRepository {
         Map<String, Object> params = new HashMap<>();
         params.put("today", Date.valueOf(today));
         if (keyword != null) {
-            params.put("like", "%" + escapeLike(keyword) + "%");
+            params.put("like", like(keyword));
         }
         return params;
     }
@@ -234,7 +235,7 @@ public class EventRepository {
 
     /** "Tìm nhanh địa điểm có sẵn": approved ASVSJ places with a position whose name matches. */
     public List<PlacePick> placesWithPosition(String keyword, int limit) {
-        String like = "%" + escapeLike(keyword) + "%";
+        String like = like(keyword);
         return jdbc.query("""
                 SELECT id, COALESCE(name_vi, name_en, name_ja), address, lat, lng FROM places
                 WHERE status = 'ACTIVE' AND lat IS NOT NULL AND lng IS NOT NULL
@@ -525,6 +526,11 @@ public class EventRepository {
         Long n = jdbc.queryForObject("SELECT COUNT(*) FROM reviews r WHERE r.id = ? AND " + ActiveAuthors.of("r"),
                 Long.class, reviewId);
         return n != null && n > 0;
+    }
+
+    /** The LIKE pattern of a search text: its spaces and accents tidied, its own %, _ and \ plain characters. */
+    private static String like(String keyword) {
+        return "%" + escapeLike(VietnameseText.searchText(keyword)) + "%";
     }
 
     static String escapeLike(String text) {

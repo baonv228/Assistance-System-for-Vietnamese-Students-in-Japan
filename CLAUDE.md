@@ -375,7 +375,10 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   `SearchRepository` (ACTIVE Senpai ơi places by name vi/ja/en or address, or category at a word start as the Map;
   names starting with the text first; review count and average of active accounts; no OpenStreetMap call). Each part
   `{total, items}` with its first 5 (`SECTION_SIZE`); `tooShort` when the text has under 2 letters/digits
-  (`VietnameseText.squash`) and no Han/kana (nothing searched); ≤ 100 characters else 400. The page: live search
+  (`VietnameseText.squash`) and no Han/kana (nothing searched); ≤ 100 characters else 400. Guides, events, phrases and
+  FAQ put the text through `VietnameseText.searchText` (NFC, any run of spaces = one) and match with `utf8mb4_0900_ai_ci`
+  LIKE, never `LOCATE` (it only finds pieces of the same byte length, so text without accents found no guide); FAQ answers
+  are matched row by row (a `GROUP_CONCAT` is cut at 1,024 bytes). Test cases `docs/search/test-case-tim-kiem.docx`. The page: live search
   (300 ms, Enter at once, `?q=` in the address and the title), chips jumping to each part, the text marked, "Xem tất cả"
   → `/blog?q=`, `/qa?q=`, `/guides?q=`, `/events?q=`, `/phrases?q=`, `/qa?tab=faq&q=`, places "Tìm … trên Bản đồ"
   `/map?q=` (with OSM); items open `/map?place=`, `/blog/{id}`, `/qa/{id}`, `/guides/{id}`, `/events/{id}`,
