@@ -77,7 +77,7 @@ class QaSecurityFlowTest extends QaSupport {
         List<Map<String, Object>> all = new ArrayList<>();
         all.addAll(jdbc.queryForList("SELECT * FROM work_places WHERE user_id = ? ORDER BY id", user));
         all.addAll(jdbc.queryForList("SELECT * FROM work_shifts WHERE user_id = ? ORDER BY id", user));
-        all.addAll(jdbc.queryForList("SELECT * FROM work_vacations WHERE user_id = ? ORDER BY id", user));
+        all.addAll(jdbc.queryForList("SELECT * FROM work_books WHERE user_id = ?", user));
         return all;
     }
 
@@ -109,7 +109,7 @@ class QaSecurityFlowTest extends QaSupport {
         assertThat(rows(owner)).isEqualTo(before);
         for (long staff : new long[]{admin, moderator, academic, locked}) {
             assertThat(count("work_places", staff)).isZero();
-            assertThat(count("work_vacations", staff)).isZero();
+            assertThat(vacationCount(staff)).isZero();
         }
     }
 
@@ -131,7 +131,10 @@ class QaSecurityFlowTest extends QaSupport {
         long a = member();
         long b = member();
         long[] mine = fixtures(a, "A");
+        // vacations are numbered per member (V48): B's first one takes the number A's has, the next one A never had
+        vacation(b, "Nghỉ khác của B", LocalDate.of(2027, 5, 1), LocalDate.of(2027, 5, 5));
         long[] theirs = fixtures(b, "B");
+        assertThat(theirs[2]).isNotEqualTo(mine[2]);
         List<Map<String, Object>> before = rows(b);
         MockHttpSession asA = session(a, "USER");
         for (Call call : endpoints(theirs[0], theirs[1], theirs[2])) {
@@ -214,9 +217,9 @@ class QaSecurityFlowTest extends QaSupport {
                 + "\"endDate\":\"2027-02-03\",\"userId\":" + b + ",\"user_id\":" + b + "}");
         assertThat(status(vacation)).isEqualTo(201);
         assertThat(count("work_shifts", a)).isEqualTo(1);
-        assertThat(count("work_vacations", a)).isEqualTo(1);
+        assertThat(vacationCount(a)).isEqualTo(1);
         assertThat(count("work_shifts", b)).isZero();
-        assertThat(count("work_vacations", b)).isZero();
+        assertThat(vacationCount(b)).isZero();
     }
 
     /**
@@ -359,7 +362,7 @@ class QaSecurityFlowTest extends QaSupport {
         // nothing was added or changed by the refused bodies
         assertThat(count("work_shifts", me)).isEqualTo(1);
         assertThat(count("work_places", me)).isEqualTo(1);
-        assertThat(count("work_vacations", me)).isEqualTo(1);
+        assertThat(vacationCount(me)).isEqualTo(1);
         JsonNode placeRow = tree(getAs(me, BASE + "/places")).at("/data/places/0");
         assertThat(placeRow.get("name").asText()).isEqualTo("Lawson");
     }

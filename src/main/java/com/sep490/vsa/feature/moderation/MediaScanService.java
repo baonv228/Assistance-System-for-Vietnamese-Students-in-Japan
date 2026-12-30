@@ -318,12 +318,13 @@ public class MediaScanService {
                         (rs, i) -> Keyword.of(rs.getLong(1), Level.REVIEW, rs.getString(2)))
                 .stream().flatMap(Optional::stream).toList();
         for (String text : texts) {
-            Words words = Words.of(text);
-            Everyday everyday = Everyday.in(words, EVERYDAY);
-            for (Keyword keyword : keywords) {
-                keyword.foundIn(words, everyday).ifPresent(why -> found.merge(keyword.id(),
-                        new Finding(Level.REVIEW, keyword.id(), keyword.text(), why),
-                        (before, now) -> before.why() == Why.ACROSS_SENTENCES ? now : before));
+            for (Words words : Words.readings(text)) {
+                Everyday everyday = Everyday.in(words, EVERYDAY);
+                for (Keyword keyword : keywords) {
+                    keyword.foundIn(words, everyday).ifPresent(why -> found.merge(keyword.id(),
+                            new Finding(Level.REVIEW, keyword.id(), keyword.text(), why),
+                            (before, now) -> before.why() == Why.ACROSS_SENTENCES ? now : before));
+                }
             }
         }
         return List.copyOf(found.values());

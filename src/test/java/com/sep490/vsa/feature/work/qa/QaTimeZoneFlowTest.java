@@ -99,10 +99,10 @@ class QaTimeZoneFlowTest extends QaSupport {
             TimeZone.setDefault(TimeZone.getTimeZone(zone));
             long id = vacation(me, zone, LocalDate.of(2027, 3, 8), LocalDate.of(2027, 3, 12));
             TimeZone.setDefault(original);
-            stored.add(zone + " " + jdbc.queryForObject(
-                    "SELECT CONCAT(start_date, ' ', end_date) FROM work_vacations WHERE id = ?", String.class, id));
+            vacationRows(me).stream().filter(row -> ((Number) row.get("id")).longValue() == id)
+                    .forEach(row -> stored.add(zone + " " + row.get("start_date") + " " + row.get("end_date")));
             assertThat(status(deleteAs(me, BASE + "/vacations/" + id))).isIn(200, 409);
-            jdbc.update("DELETE FROM work_vacations WHERE id = ?", id);
+            assertThat(vacationRows(me)).extracting(row -> row.get("id")).doesNotContain(id);
         }
         assertThat(stored).containsExactly("Asia/Tokyo 2027-03-08 2027-03-12", "Pacific/Kiritimati 2027-03-08 2027-03-12");
     }

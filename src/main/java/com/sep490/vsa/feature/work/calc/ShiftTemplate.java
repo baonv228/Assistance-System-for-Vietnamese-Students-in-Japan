@@ -6,7 +6,7 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * One row of {@code work_shift_templates} (Phase 2, "Ca mẫu định kỳ"): a shift that repeats on some weekdays. FINAL.
+ * One item of {@code work_places.templates} (Phase 2, "Ca mẫu định kỳ"): a shift that repeats on some weekdays. FINAL.
  *
  * @param weekdaysMask bit 0 = Monday … bit 6 = Sunday (1–127)
  * @param start        start time (Japan), whole minutes

@@ -26,7 +26,7 @@ class WorkSettingsFlowTest extends WorkTestSupport {
         JsonNode data = tree(result).path("data");
         assertThat(data.path("alertsEnabled").asBoolean()).isTrue();
         assertThat(data.has("calendar")).as("the private calendar link was removed").isFalse();
-        assertThat(count("work_member_settings", me)).isZero();
+        assertThat(count("work_books", me)).isZero();
     }
 
     @Test
@@ -36,14 +36,14 @@ class WorkSettingsFlowTest extends WorkTestSupport {
         assertThat(status(off)).as(body(off)).isEqualTo(200);
         assertThat(tree(off).at("/data/alertsEnabled").asBoolean()).isFalse();
         assertThat(tree(getAs(me, "/api/me/work/settings")).at("/data/alertsEnabled").asBoolean()).isFalse();
-        assertThat(jdbc.queryForObject("SELECT alerts_enabled FROM work_member_settings WHERE user_id = ?",
+        assertThat(jdbc.queryForObject("SELECT alerts_enabled FROM work_books WHERE user_id = ?",
                 Boolean.class, me)).isFalse();
 
         // the same value again: still one row
         assertThat(status(putAs(me, "/api/me/work/settings", "{\"alertsEnabled\":false}"))).isEqualTo(200);
         ResultActions on = putAs(me, "/api/me/work/settings", "{\"alertsEnabled\":true}");
         assertThat(tree(on).at("/data/alertsEnabled").asBoolean()).isTrue();
-        assertThat(count("work_member_settings", me)).isEqualTo(1);
+        assertThat(count("work_books", me)).isEqualTo(1);
     }
 
     @Test
@@ -55,7 +55,7 @@ class WorkSettingsFlowTest extends WorkTestSupport {
             assertThat(status(result)).as(bad).isEqualTo(400);
             assertThat(tree(result).at("/data/alertsEnabled").asText()).isEqualTo(WorkSettingsService.ALERTS_INVALID);
         }
-        assertThat(count("work_member_settings", me)).isZero();
+        assertThat(count("work_books", me)).isZero();
     }
 
     @Test
@@ -77,6 +77,6 @@ class WorkSettingsFlowTest extends WorkTestSupport {
         } finally {
             ReflectionTestUtils.setField(controller, "enabled", true);
         }
-        assertThat(count("work_member_settings", me)).isZero();
+        assertThat(count("work_books", me)).isZero();
     }
 }

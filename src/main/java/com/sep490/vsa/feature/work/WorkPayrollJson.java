@@ -19,7 +19,7 @@ import com.sep490.vsa.feature.work.payroll.TaxResidency;
 import com.sep490.vsa.feature.work.payroll.WithholdingColumn;
 
 /**
- * The three JSON columns of V45 (contract §4) to and from the payroll records, plus the strict readers of the new
+ * The three JSON columns of the payroll settings (contract §4) to and from the payroll records, plus the strict readers of the new
  * request fields (contract §6, §11.22: a number is a JSON integer only; {@code 4.5}, {@code "4"} and {@code true} are
  * refused with the field's message).
  * <p>

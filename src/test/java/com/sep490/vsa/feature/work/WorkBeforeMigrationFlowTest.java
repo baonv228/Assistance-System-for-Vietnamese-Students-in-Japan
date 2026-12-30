@@ -46,12 +46,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 /**
  * The code of "Sổ làm thêm" on a database that has not run V32 yet, as the shared server database (Flyway off there)
- * until someone applies it: its own database {@code asvsj_work_v31_test_20261216}, without V32–V34. The work
+ * until someone applies it: its own database {@code asvsj_work_v31_test_20261229}, without any migration of the module. The work
  * API answers 503 WMSG-11 (never "Có lỗi xảy ra"), the log names the migration once, and "Xóa tài khoản" still
  * deletes the account (it empties the work tables only where they exist).
  */
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:mysql://localhost:3306/asvsj_work_v31_test_20261216?createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=utf8&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true",
+        "spring.datasource.url=jdbc:mysql://localhost:3306/asvsj_work_v31_test_20261229?createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=utf8&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true",
         "spring.datasource.hikari.maximum-pool-size=3",
         "app.media.local-dir=target/test-uploads",
         "app.moderation.retry-initial-delay-ms=3600000",
@@ -65,7 +65,9 @@ class WorkBeforeMigrationFlowTest {
 
     private static final String BASE = "/api/me/work";
     private static final String CSRF = "test-csrf-token";
-    private static final String HINT = "V34__part_time_work_figures.sql) with Flyway";
+    /** Every migration that touches a {@code work_…} table. */
+    private static final String WORK_MIGRATIONS = "'32', '33', '34', '45', '48', '59'";
+    private static final String HINT = "up to V48 (work_books_and_work_rules) with Flyway";
 
     @Autowired
     private MockMvc mvc;
@@ -81,8 +83,8 @@ class WorkBeforeMigrationFlowTest {
     /**
      * Block K3 (V37) gave users columns the code reads on every request (the Google / Facebook ids), so this database
      * cannot simply stop before the work migrations any more: it is migrated to the latest version, then the work
-     * tables and the history rows of V32–V34 are dropped again (DECISIONS G5 of the database refactor). The next start
-     * applies V32–V34 again out of order, and this undoes it again.
+     * tables and the history rows of their migrations are dropped again (DECISIONS G5 of the database refactor). The
+     * next start applies them again out of order, and this undoes it again.
      */
     @TestConfiguration
     static class WithoutTheWorkMigrations {
@@ -99,7 +101,7 @@ class WorkBeforeMigrationFlowTest {
                     db.execute("DROP TABLE " + String.join(", ", tables));   // one statement: no foreign key order
                 }
                 db.update("DELETE FROM " + flyway.getConfiguration().getTable()
-                        + " WHERE version IN ('32', '33', '34')");
+                        + " WHERE version IN (" + WORK_MIGRATIONS + ")");
             };
         }
     }
@@ -109,9 +111,8 @@ class WorkBeforeMigrationFlowTest {
         assertThat(jdbc.queryForObject("""
                 SELECT COUNT(*) FROM information_schema.tables
                 WHERE table_schema = DATABASE() AND table_name LIKE 'work\\_%'""", Integer.class)).isZero();
-        assertThat(jdbc.queryForObject("""
-                SELECT COUNT(*) FROM flyway_schema_history WHERE version IN ('32', '33', '34')""", Integer.class))
-                .isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE version IN ("
+                + WORK_MIGRATIONS + ")", Integer.class)).isZero();
     }
 
     @AfterEach

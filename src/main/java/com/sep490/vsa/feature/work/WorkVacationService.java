@@ -77,7 +77,7 @@ public class WorkVacationService {
         Evaluation after = evaluator.requireConfirmation(before,
                 before.withVacation(new VacationCalendar.Period(0, f.name(), f.start(), f.end())), ranges,
                 WorkInput.token(body, "confirmToken"));
-        long id = vacations.insert(userId, f.name(), f.start(), f.end(), f.note(), now);
+        long id = vacations.insert(userId, f.name(), f.start(), f.end(), f.note());
         return new VacationSaved(WorkViews.vacation(vacations.find(userId, id).orElseThrow()), after.warnings());
     }
 
@@ -98,7 +98,7 @@ public class WorkVacationService {
         Evaluation after = evaluator.requireConfirmation(before, before.withoutVacation(id)
                         .withVacation(new VacationCalendar.Period(id, f.name(), f.start(), f.end())), ranges,
                 WorkInput.token(body, "confirmToken"));
-        vacations.update(userId, id, f.name(), f.start(), f.end(), f.note(), now);
+        vacations.update(userId, id, f.name(), f.start(), f.end(), f.note());
         return new VacationUpdated(WorkViews.vacation(vacations.find(userId, id).orElseThrow()), true,
                 after.warnings());
     }

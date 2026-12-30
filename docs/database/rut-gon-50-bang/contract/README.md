@@ -1,5 +1,34 @@
 # Bước thu gọn (contract) của từng khối
 
+> **Cập nhật 29/12/2026: các file ở đây đã thành migration, không chạy chúng nữa.** Người dùng duyệt đưa database về 52
+> bảng; mỗi file được chép thành một migration và khối K11 có thêm bước xóa của nó:
+>
+> | Khối | K1 | K2 | K3 | K4 | K5 | K6 | K7 | K8 | K9 | K10 | K11 |
+> |---|---|---|---|---|---|---|---|---|---|---|---|
+> | Migration | V49 | V50 | V51 | V52 | V53 | V54 | V55 | V56 | V57 | V58 | V59 |
+>
+> Các file `K<k>.sql` giữ lại làm hồ sơ; riêng `K10-catchup.sql` vẫn dùng được nếu V58 dừng vì còn dữ liệu code cũ ghi.
+> V54 có thêm câu `DELETE` ở "Ghi chú triển khai, K6". Trạng thái: V48–V59 đã chạy thử trên bản sao của database chung và
+> của database máy phát triển; đã áp lên database máy phát triển (`asvsj_v44`) ngày 29/12/2026, **chưa áp lên database
+> chung**. Không sửa các file này nữa.
+>
+> **Áp lên một database đang dùng (database chung, hoặc máy có dữ liệu cần giữ).** Xóa bảng là không hoàn tác được:
+>
+> 1. Trên máy chủ, biến `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` phải là đúng cặp khóa trong dòng `web_push_keys`. Code
+>    mới không đọc bảng đó và không khởi động khi thiếu cặp khóa; dùng cặp khác thì mọi trình duyệt phải đăng ký lại thông
+>    báo đẩy.
+> 2. Tắt senpaioi.com và mọi máy đang trỏ vào database đó. Sau bước 4, code cũ hơn bản này sẽ lỗi vì bảng không còn.
+> 3. Sao lưu bằng `mysqldump`, nạp vào một MySQL tạm và chạy thử trước.
+> 4. Áp mọi migration còn thiếu tới V59 bằng Flyway (bật out-of-order), **trước khi** khởi động bản build mới: thiếu V48 thì
+>    Sổ làm thêm trả 503; FAQ hoặc Cẩm nang đổi chủ đề trước V55 sẽ bị V55 trả về chủ đề cũ. V55 phải chạy trong 90 ngày
+>    (`log_keep_days`) kể từ 19/12/2026.
+> 5. Migration nào dừng với lỗi 3141, 1242 hoặc 1062 nghĩa là bảng cũ còn dữ liệu chưa được chép; nó dừng trước khi xóa
+>    bảng nào. Đọc phần đầu của file đó, không dùng `flyway repair`. Dừng giữa chừng một file: khôi phục bản sao lưu.
+> 6. Kiểm tra: `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'BASE
+>    TABLE' AND table_name <> 'flyway_schema_history'` phải bằng 52. Khởi động bản build mới.
+>
+> Phần dưới là nội dung viết trước ngày 29/12/2026.
+
 Mỗi khối rút gọn database (README của thư mục cha, mục 7) làm theo ba bước "mở rộng → chuyển → thu gọn". Migration
 `V<n>` của khối chỉ thêm bảng, cột và chép dữ liệu; code mới không còn đọc bảng cũ. Các câu lệnh xóa bảng hoặc cột cũ nằm
 ở đây, trong `K<k>.sql`:

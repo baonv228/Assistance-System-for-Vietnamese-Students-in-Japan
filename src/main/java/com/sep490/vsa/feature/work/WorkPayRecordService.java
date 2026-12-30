@@ -66,19 +66,17 @@ public class WorkPayRecordService {
     private final WorkWageRepository wageRows;
     private final WorkIncomeService income;
     private final WorkEvaluator evaluator;
-    private final WorkPayrollSchema payrollSchema;
     private final Clock clock;
 
     public WorkPayRecordService(MemberGuard guard, WorkPayRecordRepository records, WorkPlaceRepository places,
                                 WorkWageRepository wageRows, WorkIncomeService income, WorkEvaluator evaluator,
-                                WorkPayrollSchema payrollSchema, Clock clock) {
+                                Clock clock) {
         this.guard = guard;
         this.records = records;
         this.places = places;
         this.wageRows = wageRows;
         this.income = income;
         this.evaluator = evaluator;
-        this.payrollSchema = payrollSchema;
         this.clock = clock;
     }
 
@@ -91,7 +89,7 @@ public class WorkPayRecordService {
         long userId = guard.member(me);
         LocalDate today = WorkTime.today(clock);
         int year = WorkIncomeService.year(yearText, today);
-        List<PayRow> rows = records.listYear(userId, year, payrollSchema.ready());
+        List<PayRow> rows = records.listYear(userId, year);
         List<PayRecord> out = new ArrayList<>();
         if (!rows.isEmpty()) {
             Reports reports = income.reports(userId, LocalDate.of(year, 1, 1), LocalDate.of(year, 12, 31),
@@ -104,20 +102,17 @@ public class WorkPayRecordService {
     }
 
     /**
-     * After-tax contract §6.4: an optional {@code deductions} object is stored with the record. On a database without
-     * V45 a {@code deductions} object holding a value answers 503 WMSG-11 before any check (§11.24); without one the
-     * record is saved as before.
+     * After-tax contract §6.4: an optional {@code deductions} object is stored with the record.
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public PayRecordSaved create(AppUserPrincipal me, JsonNode body) {
         long userId = guard.lockMember(me);
-        boolean withDeductions = deductionsColumn(body);
         Input input = read(userId, body, null);
         PayFields fields = input.fields();
         refuseDuplicate(userId, fields, 0);
         Instant now = clock.instant();
         long id = records.insert(userId, fields, now);
-        if (withDeductions && input.deductions() != null) {
+        if (input.deductions() != null) {
             records.setDeductions(userId, id, WorkPayrollJson.deductionsJson(input.deductions()), now);
         }
         return new PayRecordSaved(view(userId, id));
@@ -130,15 +125,13 @@ public class WorkPayRecordService {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public PayRecordUpdated update(AppUserPrincipal me, long id, JsonNode body) {
         long userId = guard.lockMember(me);
-        boolean withDeductions = deductionsColumn(body);
-        PayRow row = records.find(userId, id, withDeductions).orElseThrow(WorkException::payRecordNotFound);
+        PayRow row = records.find(userId, id).orElseThrow(WorkException::payRecordNotFound);
         Input input = read(userId, body, row.deductions());
         PayFields fields = input.fields();
         boolean changed = fields.placeId() != row.placeId() || !fields.month().equals(row.month())
                 || fields.grossYen() != row.grossYen() || !Objects.equals(fields.transportYen(), row.transportYen())
                 || !Objects.equals(fields.netYen(), row.netYen()) || !Objects.equals(fields.note(), row.note());
-        boolean deductionsChanged = withDeductions && input.deductionsSent()
-                && !Objects.equals(input.deductions(), row.deductions());
+        boolean deductionsChanged = input.deductionsSent() && !Objects.equals(input.deductions(), row.deductions());
         Instant now = clock.instant();
         if (changed) {
             refuseDuplicate(userId, fields, id);
@@ -148,25 +141,6 @@ public class WorkPayRecordService {
             records.setDeductions(userId, id, WorkPayrollJson.deductionsJson(input.deductions()), now);
         }
         return new PayRecordUpdated(view(userId, id), changed || deductionsChanged);
-    }
-
-    /**
-     * Whether this request reads and writes the V45 column: true when the database has it; else false, or 503 WMSG-11
-     * when the body holds a {@code deductions} object with at least one non-null known field (§6.6, §11.24).
-     */
-    private boolean deductionsColumn(JsonNode body) {
-        if (payrollSchema.ready()) {
-            return true;
-        }
-        JsonNode node = body == null ? null : body.get(DEDUCTIONS);
-        if (node != null && node.isObject()) {
-            for (String field : WorkPayrollJson.DEDUCTION_FIELDS) {
-                if (WorkPayrollJson.given(node, field)) {
-                    throw WorkException.notMigrated();
-                }
-            }
-        }
-        return false;
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -306,7 +280,7 @@ public class WorkPayRecordService {
     }
 
     private PayRecord view(long userId, long id) {
-        PayRow row = records.find(userId, id, payrollSchema.ready()).orElseThrow(WorkException::payRecordNotFound);
+        PayRow row = records.find(userId, id).orElseThrow(WorkException::payRecordNotFound);
         YearMonth month = row.month();
         Instant now = clock.instant();
         RuleBook rules = evaluator.ruleBook();

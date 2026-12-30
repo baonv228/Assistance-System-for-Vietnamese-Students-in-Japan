@@ -65,18 +65,15 @@ public class WorkPlaceService {
     private final WorkShiftRepository shifts;
     private final WorkEvaluator evaluator;
     private final WorkWageService wages;
-    private final WorkPayrollSchema payrollSchema;
     private final Clock clock;
 
     public WorkPlaceService(MemberGuard guard, WorkPlaceRepository places, WorkShiftRepository shifts,
-                            WorkEvaluator evaluator, WorkWageService wages, WorkPayrollSchema payrollSchema,
-                            Clock clock) {
+                            WorkEvaluator evaluator, WorkWageService wages, Clock clock) {
         this.guard = guard;
         this.places = places;
         this.shifts = shifts;
         this.evaluator = evaluator;
         this.wages = wages;
-        this.payrollSchema = payrollSchema;
         this.clock = clock;
     }
 
@@ -158,7 +155,7 @@ public class WorkPlaceService {
      * The shifts, wages, pay records and templates of the place go with it (FK cascade); with shifts, pay records or
      * templates, only when {@code confirm} is true (WMSG-10), so a member's own payslip figures never go unasked.
      * The member's other places that were paid on its payslip become paid on their own (after-tax contract §6.2:
-     * {@code paySourcePlaceId} set to null, same transaction; skipped on a database without V45).
+     * {@code paySourcePlaceId} set to null, same transaction).
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public PlaceDeleted delete(AppUserPrincipal me, long id, boolean confirm) {
@@ -169,9 +166,7 @@ public class WorkPlaceService {
         if ((count > 0 || records[0] > 0 || records[1] > 0) && !confirm) {
             throw WorkException.placeHasShifts(count, records[0], records[1]);
         }
-        if (payrollSchema.ready()) {
-            forgetPaySource(userId, id);
-        }
+        forgetPaySource(userId, id);
         places.delete(userId, id);
         return new PlaceDeleted(count);
     }

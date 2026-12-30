@@ -472,8 +472,8 @@ class WorkSimulationFlowTest extends WorkTestSupport {
     }
 
     private long[] counts(long me) {
-        return new long[]{count("work_shifts", me), count("work_places", me), count("work_vacations", me),
-                count("work_alert_marks", me),
+        return new long[]{count("work_shifts", me), count("work_places", me), vacationCount(me),
+                markCount(me),
                 jdbc.queryForObject("SELECT COALESCE(SUM(UNIX_TIMESTAMP(updated_at)), 0) FROM work_shifts WHERE user_id = ?",
                         Long.class, me)};
     }

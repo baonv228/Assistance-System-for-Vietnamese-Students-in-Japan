@@ -3,6 +3,7 @@ package com.sep490.vsa.feature.work;
 import com.sep490.vsa.feature.work.income.IncomeThreshold;
 import com.sep490.vsa.feature.work.income.MinWage;
 import com.sep490.vsa.feature.work.income.WageVersion;
+import com.sep490.vsa.feature.work.rules.WorkRuleRows;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -18,8 +19,8 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Plain SQL of the wage versions ({@code work_place_wages}, every statement scoped by {@code user_id}) and of the two
- * reference tables the income page reads ({@code work_min_wages}, {@code work_income_thresholds}: the same for every
+ * Plain SQL of the wage versions ({@code work_place_wages}, every statement scoped by {@code user_id}) and of the
+ * figures the income page reads from {@code work_rules} (minimum wages and yearly income figures: the same for every
  * member, written by Admins). Dates are bound as {@link LocalDate}, like the vacations.
  */
 @Repository
@@ -110,7 +111,7 @@ class WorkWageRepository {
         return jdbc.update("DELETE FROM work_place_wages WHERE id = ? AND user_id = ?", wageId, userId);
     }
 
-    // ---------------------------------------------------------------- reference tables (no member data)
+    // ---------------------------------------------------------------- reference figures (no member data)
 
     /** The minimum-wage rows of the given prefectures (every row, VERIFIED or not), by prefecture then date. */
     List<MinWage> minWages(List<String> prefectureCodes) {
@@ -120,14 +121,14 @@ class WorkWageRepository {
         }
         String marks = String.join(", ", codes.stream().map(c -> "?").toList());
         return jdbc.query("""
-                SELECT id, prefecture_code, effective_from, hourly_yen, fiscal_year, source_url, verified_on,
-                       verification, note
-                FROM work_min_wages WHERE prefecture_code IN (""" + marks + ") ORDER BY prefecture_code, effective_from",
+                SELECT id, prefecture_code, effective_from, amount_yen, year, source_url, verified_on, verification, note
+                FROM work_rules WHERE """ + WorkRuleRows.MIN_WAGE + " AND prefecture_code IN (" + marks
+                + ") ORDER BY prefecture_code, effective_from",
                 (rs, i) -> {
-                    int fiscal = rs.getInt("fiscal_year");
+                    int fiscal = rs.getInt("year");
                     Integer fiscalOrNull = rs.wasNull() ? null : fiscal;
                     return new MinWage(rs.getLong("id"), rs.getString("prefecture_code"),
-                            rs.getObject("effective_from", LocalDate.class), rs.getInt("hourly_yen"), fiscalOrNull,
+                            rs.getObject("effective_from", LocalDate.class), rs.getInt("amount_yen"), fiscalOrNull,
                             rs.getString("source_url"), rs.getObject("verified_on", LocalDate.class),
                             rs.getString("verification"), rs.getString("note"));
                 }, codes.toArray());
@@ -136,9 +137,9 @@ class WorkWageRepository {
     /** The reference thresholds of a tax year (VERIFIED or not), by amount then code. */
     List<IncomeThreshold> thresholds(int taxYear) {
         return jdbc.query("""
-                SELECT id, code, tax_year, amount_yen, applies_to, label, source_url, verified_on, verification, note
-                FROM work_income_thresholds WHERE tax_year = ? ORDER BY amount_yen, code""",
-                (rs, i) -> new IncomeThreshold(rs.getLong("id"), rs.getString("code"), rs.getInt("tax_year"),
+                SELECT id, rule_code, year, amount_yen, applies_to, label, source_url, verified_on, verification, note
+                FROM work_rules WHERE """ + WorkRuleRows.THRESHOLD + " AND year = ? ORDER BY amount_yen, rule_code",
+                (rs, i) -> new IncomeThreshold(rs.getLong("id"), rs.getString("rule_code"), rs.getInt("year"),
                         rs.getLong("amount_yen"), rs.getString("applies_to"), rs.getString("label"),
                         rs.getString("source_url"), rs.getObject("verified_on", LocalDate.class),
                         rs.getString("verification"), rs.getString("note")), taxYear);

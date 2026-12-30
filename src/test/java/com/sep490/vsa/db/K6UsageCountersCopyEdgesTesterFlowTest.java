@@ -124,7 +124,10 @@ class K6UsageCountersCopyEdgesTesterFlowTest {
             Flyway again = flyway(schema, "latest");
             assertThat(again.migrate().migrationsExecuted).isZero();
             assertThat(again.validateWithResult().validationSuccessful).isTrue();
-            assertThat(db.queryForObject("SELECT COUNT(*) FROM usage_counters", Integer.class)).isEqualTo(21);
+            // V54 took away the assistant's counters of the deleted account (712), nothing else
+            assertThat(db.queryForObject("SELECT COUNT(*) FROM usage_counters", Integer.class)).isEqualTo(20);
+            assertThat(db.queryForObject("SELECT COUNT(*) FROM usage_counters WHERE user_id = 712 "
+                    + "AND counter LIKE 'ASSISTANT%'", Integer.class)).isZero();
         });
     }
 

@@ -3,7 +3,7 @@ package com.sep490.vsa.feature.work.income;
 import java.time.LocalDate;
 
 /**
- * One row of {@code work_min_wages} (BR-W12, REG-MW-01): the regional minimum wage of a prefecture from a date on, until
+ * One minimum wage of {@code work_rules} (BR-W12, REG-MW-01): the regional minimum wage of a prefecture from a date on, until
  * the next row of the same prefecture. FINAL.
  *
  * @param verification "VERIFIED" or "UNVERIFIED"; only VERIFIED rows produce a warning

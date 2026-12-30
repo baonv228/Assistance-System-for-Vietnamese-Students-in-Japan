@@ -1,5 +1,10 @@
 # Sổ làm thêm — Implementation contract (Phase 1b, 2 and 3)
 
+> **Storage since V48 / V59 (29/12/2026, database slimming K11; the user approved D-01…D-30):** `work_member_settings`,
+> `work_vacations` and `work_alert_marks` are columns of `work_books`; `work_shift_templates` is `work_places.templates`;
+> `work_rule_versions`, `work_min_wages` and `work_income_thresholds` are `work_rules`. The API is unchanged. Where this
+> file names an old table, read the new place (`docs/database/database-design.md`, section 15).
+
 Companion of `docs/contribution/so-lam-them-thiet-ke.md` (the design; read §7 income, §8 BR-W10…W13, BR-W19, BR-W23,
 BR-W24, §9 regulatory table, §16–§20) and of the Phase 1 contract `docs/contribution/so-lam-them-hop-dong-trien-khai.md`
 (everything in it still holds unless this file says otherwise: ground rules, time and units, Phase 1 API). This file is

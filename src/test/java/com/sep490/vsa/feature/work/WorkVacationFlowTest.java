@@ -48,7 +48,7 @@ class WorkVacationFlowTest extends WorkTestSupport {
         assertThat(status(deleted)).isEqualTo(200);
         assertThat(tree(deleted).at("/data/deleted").asBoolean()).isTrue();
         assertThat(tree(deleted).at("/data/warnings").isArray()).isTrue();
-        assertThat(count("work_vacations", me)).isZero();
+        assertThat(vacationCount(me)).isZero();
         ResultActions missing = deleteAs(me, VACATIONS + "/" + id);
         assertThat(status(missing)).isEqualTo(404);
         assertThat(tree(missing).get("message").asText()).isEqualTo("Không tìm thấy kỳ nghỉ này.");
@@ -79,7 +79,7 @@ class WorkVacationFlowTest extends WorkTestSupport {
         assertThat(status(far)).isEqualTo(400);
         assertThat(tree(far).at("/data/endDate").asText())
                 .isEqualTo("Ngày của kỳ nghỉ phải trong khoảng 3 năm trước đến 1 năm sau hôm nay.");
-        assertThat(count("work_vacations", me)).isEqualTo(1);
+        assertThat(vacationCount(me)).isEqualTo(1);
     }
 
     @Test

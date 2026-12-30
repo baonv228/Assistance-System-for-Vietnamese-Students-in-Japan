@@ -26,7 +26,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
  * entries a quest counted move from {@code user_quest_items} into the JSON list {@code user_daily_quests
  * .counted_phrase_ids}, and {@code point_transactions} gets the unique key {@code uq_points_quest_reward}. Expand only:
  * {@code users.coins}, {@code coin_transactions}, {@code user_quest_items}, {@code user_daily_quests.coins} and
- * {@code ranks} stay for the code deployed before K2 (dropped by contract/K2.sql).
+ * {@code ranks} stay for the code deployed before K2 (dropped by V50).
  * <p>
  * Runs Flyway on a fresh random schema of the local test server, through the DataSource of the context the asvsj_test
  * flow tests already share (as K1MigrationFlowTest): up to V34 with rows in the old tables, then up to V36 (an

@@ -554,6 +554,75 @@ class ContentFilterLevelTest {
                 .contains(Level.BLOCK);
     }
 
+    /**
+     * "❤️" is a heart and an invisible character that Java calls a mark: until 29/12/2026 it was read as a word between
+     * the two others, and "vay ❤️ nóng" was published.
+     */
+    @Test
+    void anEmojiWithItsInvisibleCharacterPartsNoKeyword() {
+        assertFound("REVIEW WORD vay nóng", "Cho vay " + HEART + " nóng", "Cho vay" + HEART + "nóng",
+                "Cho vay " + HEART + "nóng", "Cho vay " + HEART.repeat(3) + " nóng", "cho vay " + HEART + " nong",
+                HEART + "Vay nóng online", "✔\uFE0FVay nóng", "Vay nóng" + HEART, "vay \u2764\uFE0E nóng",
+                "vay \uD83D\uDC69\u200D" + HEART + "\u200D\uD83D\uDC68 nóng", "vay " + HEART + "\nnóng");
+        assertFound("BLOCK WORD đá gà trực tiếp", "Đá gà " + HEART + " trực tiếp");
+        assertFound("BLOCK DISGUISED vay nóng", "v" + HEART + "a" + HEART + "y n" + HEART + "ó" + HEART + "ng");
+        assertFound("BLOCK DISGUISED カジノ", "カ" + HEART + "ジ" + HEART + "ノ");
+    }
+
+    /** Every keyword of the list, whatever its script: a heart between its words changes nothing against "😀". */
+    @Test
+    void aHeartIsReadLikeAnyOtherEmoji() {
+        for (KeywordRow row : ROWS) {
+            for (String around : List.of(" %s ", "%s", "%s ")) {
+                String smile = "Hỏi về " + row.keyword().replace(" ", around.formatted("\uD83D\uDE00")) + " ạ";
+                assertThat(found(smile.replace("\uD83D\uDE00", HEART))).as(smile).isEqualTo(found(smile));
+            }
+        }
+    }
+
+    @Test
+    void anInvisibleCharacterInsideAWordIsADisguise() {
+        assertFound("BLOCK DISGUISED vay nóng", "v\uFE0Fay nóng", "va\u034Fy nóng", "v\u3164a\u3164y nóng");
+        assertFound("REVIEW WORD vay nóng", "vay \u034F nóng", "vay\u3164nóng", "vay \u3164 nóng", "vay \uFFA0 nóng");
+        assertFound("REVIEW WORD パチンコ", "\u6628\u65E5\uDB40\uDD00パチンコに行った");
+        assertFound("REVIEW WORD 風俗", "風\uDB40\uDD00俗店");                      // a Japanese keyboard's variant of the kanji
+    }
+
+    /** "´" on its own is a space with an accent, so it is no word either. */
+    @Test
+    void anAccentWithoutALetterPartsNoKeyword() {
+        assertFound("REVIEW WORD vay nóng", "vay ´ nóng", "vay ¨ nóng", "vay ´nóng", "vay ˜ nóng", "vay \u0301 nóng",
+                "vay (´▽\u0060) nóng");
+    }
+
+    /** "1️⃣" is a digit, an invisible character and a frame. */
+    @Test
+    void aKeycapReadsAsWhatItShows() {
+        assertFound("REVIEW WORD vay nóng", keycaps("1") + "Vay nóng online", keycaps("1") + " Vay nóng online",
+                keycaps("#") + "Vay nóng online");
+        assertFound("BLOCK WORD fb88", "Vào fb" + keycaps("88") + " đi");
+        assertFound("BLOCK DISGUISED fb88", "Vào fb " + keycaps("88") + " đi", "Vào " + keycaps("fb88") + " đi");
+        assertFound("BLOCK DISGUISED 188bet", keycaps("188") + "bet", keycaps("188") + " bet");
+        assertFound("BLOCK DISGUISED vay nóng", keycaps("vay") + " nóng");
+    }
+
+    @Test
+    void ordinaryTextsWithTheseEmojisStayClean() {
+        assertClean("Cảm ơn mọi người " + HEART + " nhiều nhé", "Bạn gái " + HEART + " gọi điện cho mình",
+                "Mình bổ sung " + HEART + " thêm ảnh", "Mình đi vay " + HEART + "\nNóng quá trời luôn",
+                "Mình đi vay" + HEART + ". Nóng quá trời luôn", "Co bac " + HEART + " nao biet khong",
+                keycaps("1") + " Ra quận " + keycaps("2") + " Nhận thẻ " + keycaps("3") + " Mở tài khoản",
+                "Phòng " + keycaps("10") + " chiếu, ga gần ☎\uFE0F liên hệ chủ nhà", "\u2139\uFE0FThông tin ©\uFE0F ™\uFE0F",
+                "ヽ(´▽\u0060)ノ vui quá");
+    }
+
+    private static final String HEART = "\u2764\uFE0F";
+
+    /** "12" → "1️⃣2️⃣". */
+    private static String keycaps(String characters) {
+        return characters.replaceAll(".", "$0\uFE0F\u20E3");
+    }
+
     @Test
     void theListIsReadWithItsIdsAndLevels() throws Exception {
         filter.inspect("abc");
@@ -581,7 +650,8 @@ class ContentFilterLevelTest {
             "đá gà rán ", "vayy n*ng", "gáj gọ ", "n*", "nhàaaa ", "kái ", "c* b.c ", "a", "g",
             "nhakaiq", "no.ng ", "z", "j ",
             "fb 88 ", "w.", "188 bet-", "vay\r\nnóng ", "cái\n", "nhà\ncái ",
-            "ca-si-", "ca-si-no ", "w88 d", "w88 sâu ", "d45 "})
+            "ca-si-", "ca-si-no ", "w88 d", "w88 sâu ", "d45 ", "vay \u2764\uFE0F ", "\u2764\uFE0F", "1\uFE0F\u20E3", "vay\u3164",
+            "´ "})
     void aLongTextIsReadInBoundedTime(String piece) {
         String text = piece.repeat(20_000 / piece.length());
         var timer = ManagementFactory.getThreadMXBean();
@@ -595,5 +665,14 @@ class ContentFilterLevelTest {
             assertThat(ContentFilter.strongest(text, KEYWORDS, true)).isEqualTo(ignored);
             assertThat(Duration.ofNanos(now.getAsLong() - start)).isLessThan(Duration.ofMillis(300));
         });
+    }
+
+    /** An Admin's keyword "cây 🔫" means "cây súng", not every "cây". */
+    @Test
+    void aPictureInAKeywordIsReadToo() {
+        List<Keyword> list = ContentFilter.prepare(List.of("cây 🔫"));
+        assertThat(ContentFilter.findKeyword("Bán cây 🔫 ngắn", list)).contains("cây 🔫");
+        assertThat(ContentFilter.findKeyword("Bán cây súng ngắn", list)).contains("cây 🔫");
+        assertThat(ContentFilter.findKeyword("Bán cây cảnh", list)).isEmpty();
     }
 }

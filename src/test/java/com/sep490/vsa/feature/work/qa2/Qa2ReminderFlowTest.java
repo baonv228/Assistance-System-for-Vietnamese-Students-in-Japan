@@ -72,8 +72,7 @@ class Qa2ReminderFlowTest extends Qa2Support {
     }
 
     private List<Map<String, Object>> marks(long user) {
-        return jdbc.queryForList("SELECT kind, period_start, severity FROM work_alert_marks WHERE user_id = ?"
-                + " ORDER BY kind, period_start", user);
+        return markRows(user);
     }
 
     /** Dec 17–22 09:00–13:00 and Dec 23 09:00–14:00: the window 17–23/12 holds 1,740 minutes, over 1,680. */
@@ -109,7 +108,7 @@ class Qa2ReminderFlowTest extends Qa2Support {
         assertThat(marks.get(0).get("kind")).isEqualTo("LIMIT");
         assertThat(marks.get(0).get("period_start").toString()).isEqualTo("2026-12-21");
         assertThat(marks.get(0).get("severity")).isEqualTo("LIMIT_EXCEEDED");
-        assertThat(jdbc.queryForObject("SELECT last_alert_on FROM work_member_settings WHERE user_id = ?",
+        assertThat(jdbc.queryForObject("SELECT last_alert_on FROM work_books WHERE user_id = ?",
                 LocalDate.class, me)).isEqualTo(TODAY);
 
         JsonNode items = ok(getAs(me, "/api/me/notifications"), 200).path("items");
@@ -214,9 +213,8 @@ class Qa2ReminderFlowTest extends Qa2Support {
         place(me, "Lawson", null, null, null, null);
         LocalDate old = TODAY.minusDays(90);
         LocalDate recent = TODAY.minusDays(30);
-        jdbc.update("INSERT INTO work_alert_marks (user_id, kind, period_start, severity, notified_at) VALUES"
-                + " (?, 'LIMIT', ?, 'LIMIT_EXCEEDED', ?), (?, 'LIMIT', ?, 'LIMIT_EXCEEDED', ?)",
-                me, old, old.atTime(9, 0), me, recent, recent.atTime(9, 0));
+        insertMark(me, "LIMIT", old, "LIMIT_EXCEEDED");
+        insertMark(me, "LIMIT", recent, "LIMIT_EXCEEDED");
         runFor(TODAY);
         List<Map<String, Object>> marks = marks(me);
         assertThat(marks).hasSize(1);

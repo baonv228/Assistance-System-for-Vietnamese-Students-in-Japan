@@ -130,6 +130,16 @@ class FaqFlowTest {
         mvc.perform(get("/api/faqs").param("q","\\"+key)).andExpect(jsonPath("$.data.total").value(0));
     }
 
+    @Test void relatedReadsACopiedAnswerPastItsFirstKilobyteAndSuggestionsIgnoreAccents() {
+        var moderator=session("MODERATOR");var me=principal(moderator);String key=UUID.randomUUID().toString().replace("-","");
+        long[] source=source(me.id(),"Hỏi về đăng ký "+key);
+        jdbc.update("UPDATE comments SET content=? WHERE id=?","Nói dài. ".repeat(200)+"Xem thêm zairyu"+key,source[1]);
+        for(String q:List.of("dang ky "+key,"ĐĂNG  KÝ "+key,"zairyu"+key))
+            assertThat(service.suggestions(q,false,0,20).items()).as(q).extracting(Suggestion::questionId).containsExactly(source[0]);
+        var entry=service.save(null,new Write("Câu hỏi khác "+key,"","LIVING",true,List.of(),source[0],source[1]),me);
+        assertThat(service.related("zairyu"+key,3)).extracting(Entry::id).containsExactly(entry.id());
+    }
+
     @Test void moderatorCreatesEditsHidesAndRepublishesWhileOtherRolesAreBlocked() throws Exception {
         var moderator=session("MODERATOR");var member=session("USER");
         mvc.perform(get("/api/moderator/faqs")).andExpect(status().isUnauthorized());

@@ -103,7 +103,7 @@ class WorkSecurityFlowTest extends WorkTestSupport {
         assertThat(tree(getAs(a, BASE + "/shifts?from=2026-12-14&to=2026-12-20")).at("/data/shifts")).hasSize(1);
         assertThat(count("work_shifts", b)).isEqualTo(3);
         assertThat(count("work_places", b)).isEqualTo(1);
-        assertThat(count("work_vacations", b)).isEqualTo(1);
+        assertThat(vacationCount(b)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT name FROM work_places WHERE id = ?", String.class, bPlace))
                 .isEqualTo("B's Lawson");
         assertThat(jdbc.queryForObject("SELECT status FROM work_shifts WHERE id = ?", String.class, bShift))

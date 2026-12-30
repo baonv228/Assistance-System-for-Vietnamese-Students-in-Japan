@@ -10,10 +10,10 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   (branch `tienhung`). When a business rule is unclear, check the prototype first.
 - **Database:** Flyway migrations in `src/main/resources/db/migration/` (`V1__init_schema.sql` = MySQL 8,
   54 tables; V10 adds `prefectures`) and design notes in `docs/database/database-design.md`. Never edit a pushed migration; add the
-  next `V<n>__<description>.sql` instead. V35–V44 (database slimming K1–K10, plan `docs/database/rut-gon-50-bang/`)
-  move data into fewer tables (`usage_counters`, `catalog_items`, `content_links`, `interactions`, JSON and side columns);
-  the old tables stay, unread, until the contract steps of `docs/database/rut-gon-50-bang/contract/` are run (see
-  Working notes).
+  next `V<n>__<description>.sql` instead. The database slimming (K1–K11, plan `docs/database/rut-gon-50-bang/`) is done:
+  V35–V44 and V48 moved data into fewer tables (`usage_counters`, `catalog_items`, `content_links`, `interactions`,
+  `work_books`, `work_rules`, JSON and side columns), V49–V59 dropped the 58 old ones: **52 tables** and the view
+  `v_place_rating` (`SlimDatabaseFlowTest` names them; a new table needs its name there). See Working notes.
 - **Report documents** (table descriptions EN/VI, use case specs, screen specs) are kept in the prototype
   repo under `docs/`, not here. If you change a table, update the schema here and the table dictionary there.
 - **Code structure and team rules:** `README.md`.
@@ -43,7 +43,15 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   "casino", "pachinko", 賭博, 風俗…). Since V46 each keyword has a level: BLOCK refuses the text at once, REVIEW (the words
   that only name the thing, so warnings and questions use them too) holds it for approval, see "Từ khóa nghi ngờ và Chờ
   duyệt" below. Left out: "gạ tình", lottery,
-  horse racing, "mãi dâm" (see the V6 header). Posts, questions, comments, answers and display names (both sign-up
+  horse racing, "mãi dâm" (see the V6 header). Violence (V47, 28/12/2026, "cần chốt"): 50 phrases, never single words
+  ("chém gió", "bom tấn"): BLOCK for threats and violence for hire ("giết mày", "nhận đánh thuê", "chế bom", 殺すぞ), REVIEW
+  for weapons and fights ("cây súng", also a water lily; "mã tấu", "chém nhau"); the words of victims and warnings ("dọa
+  giết", "đâm người") and of suicide are left out on purpose. The emoji 🔫 is read as "súng" too (`Words.readings`: the text
+  is read with it skipped and once more with it as the word; a WORD, so "bán cây 🔫 ngắn" is held; no other emoji is
+  read). Test: `ViolenceKeywordsTest`. Characters nobody sees are not read (29/12/2026, `ContentFilter.invisible`): the
+  U+FE0F that comes with "❤️" used to be a word of its own, so "vay ❤️ nóng" and "giết ❤️ mày" were published; now "❤️" is
+  read like "😀", such a character inside a word is a disguise, a keycap "8️⃣" is its digit and a lone "´" is no word. Links
+  and phone numbers are read the same way (`unmask`). Not caught: letters struck through (U+0336). Posts, questions, comments, answers and display names (both sign-up
   pages, `ContentFilter.checkDisplayName`) are checked. Everyday phrases that hold such a word or look like one without
   accents (`ContentFilter.EVERYDAY_PHRASES`: "co bac nao biet" = "có bác nào biết", "bạn gái gọi điện", "con gái bao
   nhiêu tuổi", "支援交流") do not count; one matched only without accents counts only when the whole text is typed
@@ -375,7 +383,10 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   `SearchRepository` (ACTIVE Senpai ơi places by name vi/ja/en or address, or category at a word start as the Map;
   names starting with the text first; review count and average of active accounts; no OpenStreetMap call). Each part
   `{total, items}` with its first 5 (`SECTION_SIZE`); `tooShort` when the text has under 2 letters/digits
-  (`VietnameseText.squash`) and no Han/kana (nothing searched); ≤ 100 characters else 400. The page: live search
+  (`VietnameseText.squash`) and no Han/kana (nothing searched); ≤ 100 characters else 400. Guides, events, phrases and
+  FAQ put the text through `VietnameseText.searchText` (NFC, any run of spaces = one) and match with `utf8mb4_0900_ai_ci`
+  LIKE, never `LOCATE` (it only finds pieces of the same byte length, so text without accents found no guide); FAQ answers
+  are matched row by row (a `GROUP_CONCAT` is cut at 1,024 bytes). Test cases `docs/search/test-case-tim-kiem.docx`. The page: live search
   (300 ms, Enter at once, `?q=` in the address and the title), chips jumping to each part, the text marked, "Xem tất cả"
   → `/blog?q=`, `/qa?q=`, `/guides?q=`, `/events?q=`, `/phrases?q=`, `/qa?tab=faq&q=`, places "Tìm … trên Bản đồ"
   `/map?q=` (with OSM); items open `/map?place=`, `/blog/{id}`, `/qa/{id}`, `/guides/{id}`, `/events/{id}`,
@@ -466,10 +477,9 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   "Yêu cầu tag X bị từ chối: lý do. Bạn có thể gửi lại."). Either way the photo is discarded at once and the action logged
   (target USER). `expireOld` (hourly at :15) closes requests older than `proof_keep_days` (14) as EXPIRED, deletes the
   photo and tells the user. A request handled meanwhile → 409 "Yêu cầu này đã được xử lý.". Since V38 the proof types
-  are `tag_types.proof_types` (JSON `[{id, name}]`, ids kept; an id of another tag gets "Hãy chọn loại minh chứng."; until
-  `contract/K4.sql` runs, a new proof type goes into both `tag_proof_types` and `proof_types`, as `fk_tagreq_proof` still
-  points at the old table) and a held tag is the APPROVED `tag_requests` row (`feature/tag/HeldTags`, at most one per
-  member and tag, `uq_tagreq_active`; `user_tags` is no longer read): approve writes `granted_by` and turns an earlier
+  are `tag_types.proof_types` (JSON `[{id, name}]`, ids kept; an id of another tag gets "Hãy chọn loại minh chứng.")
+  and a held tag is the APPROVED `tag_requests` row (`feature/tag/HeldTags`, at most one per
+  member and tag, `uq_tagreq_active`; `ck_tagreq_granted`: an APPROVED row has its granter): approve writes `granted_by` and turns an earlier
   grant into REVOKED (`supersedeHeld`), a tag given again after a revoke is a new row. Approve, reject and the expiry job
   lock the member's users row before the request row (`TagService.lockWaiting`), the order of a submission and of
   "Xóa tài khoản".
@@ -622,9 +632,8 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   - New-message notifications (`feature/chat/notify`, never the message text): e-mail digest every 5 min for messages
     unread 10 min, one per conversation in 6 h (`ChatEmailNotifier`, link `app.public-url`); Web Push (`ChatPushNotifier`
     on `ChatMessageSent` after commit: RFC 8291 + VAPID written with the JDK, VAPID key pair from env
-    `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` (`app.push.vapid.*`, `WebPushKeyStore`: never generated; while both are blank
-    the old `web_push_keys` row is read, with a WARN; with neither the app refuses to start; a configured pair other than
-    the row logs an ERROR; see README "Thông báo đẩy"). Never change the pair: every browser would have to subscribe
+    `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` (`app.push.vapid.*`, `WebPushKeyStore`: never generated; without a pair the
+    app refuses to start, V49 dropped the old `web_push_keys` row; see README "Thông báo đẩy"). Never change the pair: every browser would have to subscribe
     again. Tests use a fixed test pair (`src/test/resources/config/application-local.properties`). Only https endpoints of known push services, `app.push.allowed-hosts`; 30 s spacing; no push while
     the member's page is reading that conversation, `ChatViewers`) with `static/sw.js` (always shows what it gets) and
     `lib/push.js`; "Cài đặt thông báo" dialog (`pages/chat-notify.js`) with "Thông báo qua e-mail" and "Thông báo trên
@@ -1008,9 +1017,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   targetId, url, label}]`, order kept), and the answers copied from community best answers and the skipped suggestions
   are `faq_sources` rows (`status` USED with `content`, rows from before V26 have none, or SKIPPED; `id` = answer order;
   using a skipped suggestion replaces its row, skipping twice keeps one row with the newer Moderator; deleting an entry
-  deletes its rows; a copied answer outlives its community question). Until the K7 contract, `FaqService` and
-  `GuideService` copy the topic's code into the old `topic_code` column after every save (`common/db/OldTopicCodeMirror`;
-  remove it, its two calls and `OldTopicCodeMirrorFlowTest` when that contract becomes a migration). The tab: search box shared with the
+  deletes its rows; a copied answer outlives its community question). The tab: search box shared with the
   community tab (the text is kept when switching), topic buttons with counts, 10 a page; a search holding no entry
   word for word lists the related ones. The community tab shows up to 3 related entries above the questions of a
   search (page 1 only), and "Đặt câu hỏi" (new questions only) offers up to 3 under the title while it is typed
@@ -1199,8 +1206,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
 - Xu are gone (K2, no notice about lost xu): `feature/coin` was deleted; `GET /api/me/coins` and `POST
   /api/me/coins/exchange` answer 404 to every signed-in role (401 to guests), `PUT /api/dev/coins` 404. Every xu key of
   the JSON stays and answers 0 (`QuestDtos`, `ProfileDtos.coins`, `HomeQuests`, `Wallet`) until the app build without
-  them ships; `users.coins`, `user_daily_quests.coins`, `coin_transactions` and `ranks` stay unread until
-  `contract/K2.sql`.
+  them ships; V50 dropped `users.coins`, `user_daily_quests.coins`, `coin_transactions` and `ranks`.
 - APIs: `GET /api/me/quests/today`, `POST /api/me/quests/events {type: LISTEN, phraseId}` (idempotent; another phrase
   → 200 nothing changed; 30 a minute in memory → 429); additive: `questPoints {thisMonth, monthCap, monthLeft,
   monthResetAt}` on GET today, QuestChange and the Home's `quests`, `quests[].points`, `bonus.points`,
@@ -1785,28 +1791,33 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   of senpaioi.com on 07/12/2026), `feature/emergency/*Test` (`asvsj_emergency_test_20261207`), Node
   `assistant-view`, `redact`, `emergency-view`, `emergency-sw`.
 
-## Sổ làm thêm (feature/work, V32–V34, V45; Phase 1–3, payroll)
-- Design `docs/contribution/so-lam-them-thiet-ke.md` (decisions D-01…D-16, built as recommended there on 16/12/2026,
-  not yet approved one by one); binding API contract `docs/contribution/so-lam-them-hop-dong-trien-khai.md` (Phase 1)
-  and `so-lam-them-hop-dong-phase-2-3.md` (Phase 1b–3, decisions D-17…D-30, same status). Members
+## Sổ làm thêm (feature/work, V32–V34, V45, V48; Phase 1–3, payroll)
+- Design `docs/contribution/so-lam-them-thiet-ke.md` (decisions D-01…D-16, built as recommended there on 16/12/2026;
+  the user approved D-01…D-30 on 29/12/2026 with the slimming); binding API contract `docs/contribution/so-lam-them-hop-dong-trien-khai.md` (Phase 1)
+  and `so-lam-them-hop-dong-phase-2-3.md` (Phase 1b–3, decisions D-17…D-30). Members
   only (role USER, ACTIVE; staff MSG18, guests 401 / `/login?next=/work`); page `/work` (`pages/work.html`,
   `pages/work.js`, `lib/work-view.js`, `work.css`; "Sổ làm thêm" is the last `TABS` row, icon `schedule`), API
   `/api/me/work/**` (`PageAccess.MEMBER_API`). Off with `app.work.enabled=false` (members 404 WMSG-00). On a database
-  without V32 (the shared one before 16/12/2026, when the page showed "Có lỗi xảy ra" until V32 was applied there) or
-  without V33/V34 the API answers 503 WMSG-11 "Sổ làm thêm chưa sẵn sàng vì cơ sở dữ liệu của máy chủ chưa được cập
-  nhật…" (`WorkSqlErrors`: MySQL 1146 on a `work_…` table or 1054 on a V33 or V45 column, one WARN naming V32–V34; every work
+  without V32–V34, V45 or V48 every call that needs the missing part answers 503 WMSG-11 "Sổ làm thêm chưa sẵn sàng vì cơ sở dữ liệu của máy chủ chưa được cập
+  nhật…" (`WorkSqlErrors`: MySQL 1146 on a `work_…` table or 1054 on a V33, V45 or V48 column, one WARN naming it; every work
   controller has the handler) and "Xóa tài khoản" empties only the work tables that exist
-  (`WorkBeforeMigrationFlowTest` at V31, `WorkV32OnlyFlowTest` at V32).
+  (`WorkBeforeMigrationFlowTest` at V31, `WorkBeforeV48FlowTest` at V47).
 - Tables `work_places` (17 categories, the last 5 "có thể là cơ sở bị cấm"), `work_shifts` (planned_* / actual_*,
   stored generated `start_at` / `end_at`, status PLANNED | COMPLETED | CANCELLED; PENDING_CONFIRMATION = PLANNED whose
-  planned end passed, never stored; FK (work_place_id, user_id) → work_places (id, user_id)), `work_vacations` (the
-  school's long vacations, Japan dates, both ends included, < 120 days, never overlapping), `work_rule_versions`
-  (read-only rules with source URL, effective dates and `verified_on`; a change of the law is a new row in a new
-  migration). Every statement is scoped by `user_id`; another member's id answers 404 like a missing one. Writes lock
+  planned end passed, never stored; FK (work_place_id, user_id) → work_places (id, user_id)). V48 (block K11) made 11
+  tables 6, the API unchanged: `work_books` (one row a member, made when needed: `alerts_enabled`, `last_alert_on`,
+  `tax_settings`, `vacations` = the school's long vacations, Japan dates, both ends included, < 120 days, never
+  overlapping, `alert_marks`), `work_places.templates` and `work_rules` (every figure with source URL, effective dates and
+  `verified_on`: a rule, a minimum wage `MIN_WAGE` with its prefecture, a yearly income figure with `applies_to`;
+  `ck_wru_shape` tells them apart, ids from 1001; a change of the law is a new row). The JSON lists are read and written
+  whole under the member's users row lock (`WorkBookRepository`, `WorkVacationRepository`, `WorkTemplateRepository`), NULL
+  when empty, their shape checked by `JSON_SCHEMA_VALID`; vacations and templates share one counter a member,
+  `last_item_id`, so a deleted number is never given again. Tests: `WorkBookStorageFlowTest`,
+  `db/K11WorkBooksMigrationFlowTest`. Every statement is scoped by `user_id`; another member's id answers 404 like a missing one. Writes lock
   the users row first (`MemberGuard.lockMember`, READ COMMITTED), so overlap and vacation checks run one at a time.
   Dates written: today − 3 years … today + 1 year; dates read (list, overview, statistics, CSV): 2000-01-01 … today +
   1 year, so old shifts stay readable and exportable (`WorkRange`). "Xóa tài khoản" deletes the member's shifts,
-  vacations and places.
+  book and places.
 - Engine (`feature/work/calc`, `feature/work/rules`, Spring-free, `WorkRuleEngine`): minutes per Japan date with two
   readings of a shift crossing midnight (SPLIT at 00:00, START_DAY) and the worse result kept; TERM_WEEK = every 7
   consecutive dates (not only Monday–Sunday), term dates only, limit 1,680 min; VACATION_DAY 480 min a vacation date;
@@ -1842,8 +1853,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   đó"). The confirmation (BR-W07) is unchanged. Open product decisions (not changed): start = end read as a 24-hour
   shift; the break of a new shift taken from the last shift at that place.
 - Phase 1b–3 (16/12/2026). V33 `part_time_work_income`: `work_place_wages`, night break columns and `template_id` on
-  `work_shifts`, `work_shift_templates`, `work_pay_records`, `work_member_settings`, `work_alert_marks`,
-  `work_min_wages`, `work_income_thresholds`; `work_rule_versions` gains `rate_pct` / `amount_yen` and the rows
+  `work_shifts`, `work_pay_records`, and what V48 moved into `work_books`, `work_places.templates` and `work_rules`; rules
   LABOR_WEEK 2,400 min, NIGHT_PREMIUM 25 %, OVERTIME_PREMIUM 25 %, COMMUTE_NONTAX 150,000 yen. V34
   `part_time_work_figures`: 188 minimum wages (47 prefectures × FY2023–2026, MHLW, verified 16/12/2026) and the
   thresholds NO_TAX_SALARY 2023–2026 (1.03 / 1.03 / 1.60 / 1.78 million yen, NTA No.1800) and
@@ -1864,7 +1874,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   counted twice, 25 % (OVERTIME_ESTIMATED: the contract decides). Transport once per date and place. `actual`
   (COMPLETED) and `forecast` (+ planned and pending), months, places, notices, `rules` with sources,
   `WorkWarnings.DISCLAIMER` and `INCOME_DISCLAIMER`. `thresholds`: yearly forecast (a month with a pay record takes
-  the record) minus transport ≤ 150,000 a month against the year's `work_income_thresholds`: BELOW / NEAR (≥ 90 %) /
+  the record) minus transport ≤ 150,000 a month against the year's income figures of `work_rules`: BELOW / NEAR (≥ 90 %) /
   OVER, a reference only, never "miễn thuế" or a conclusion on the member's tax (checked by Java and Node tests).
 - Pay records (`WorkPayRecordService`, `/pay-records`, one per place and month, WMSG-15/16): gross, transport and
   net typed from the payslip (net = "Sau khấu trừ (差引支給額)"), beside the estimate of that month's COMPLETED shifts.
@@ -1873,19 +1883,19 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   shared `WorkBatch`) make PLANNED shifts with `template_id`. LABOR_WEEK (INFO, Monday–Sunday, 40 h, all places) is a
   Labour Standards Act reminder and never asks for confirmation.
 - "Ca mẫu" is no longer on the page (user decision 22/12/2026: link, dialog, `work-templates.js`, client calls removed);
-  `/templates`, its table and data stay. "Kỳ nghỉ dài" (`#vacations`, dialog `#dlg-vacations` in `work.js`) was
+  `/templates` and its data (`work_places.templates`) stay. "Kỳ nghỉ dài" (`#vacations`, dialog `#dlg-vacations` in `work.js`) was
   removed the same day and put back at the user's request: Members declare, change and delete the school's long
   vacations there (8 h a date instead of 28 h in 7 days).
 - Reminders (`WorkAlertJob`, 9:00 Japan time, `app.work.alerts.enabled`, off in tests, which call `runFor`): at most
   one bell notification WORK_ALERT a member a day (ref WORK → `/work`, badge `schedule`), no hours or money in the
   text: forecast LIMIT_EXCEEDED of TERM_WEEK / VACATION_DAY in the next 14 days (once per window, again only at a
-  higher level, `work_alert_marks`) and pending shifts (the oldest ended ≥ 24 h ago, at most weekly). Switch in
-  "Cài đặt" (`/settings`, `work_member_settings.alerts_enabled`, on by default).
+  higher level, `work_books.alert_marks`) and pending shifts (the oldest ended ≥ 24 h ago, at most weekly). Switch in
+  "Cài đặt" (`/settings`, `work_books.alerts_enabled`, on by default).
 - Calendar (`WorkCalendarService`, `IcsWriter` RFC 5545): only the Member's `.ics` download
   `/calendar.ics?from=&to=`, API only: both calendar parts of "Cài đặt" ("Tải file lịch (.ics)" and "Đăng ký lịch")
   were removed from the page (user decisions 22/12/2026). The private subscription link is gone on the server too:
-  `/calendar-feed` and every `/api/work-calendar/{token}.ics` made before answer 404, `/settings` has no `calendar`, and
-  the columns `calendar_*` of `work_member_settings` (V33) stay, unread. Events hold place and times, never notes or
+  `/calendar-feed` and every `/api/work-calendar/{token}.ics` made before answer 404 and `/settings` has no
+  `calendar`. Events hold place and times, never notes or
   money.
 - Admin `/admin/work-rules` (`feature/work/admin`, `adminWorkRules.js`, menu "Quy định làm thêm"): rule versions
   (append-only, a new one ends the open one, only the latest deletable), minimum wages, thresholds; activity log
@@ -1910,7 +1920,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   centres itself again when the form's summary redraws moved the field from under it); `value` ISO "yyyy-mm-dd", `input-class` = the page's input class, `min` / `max` limit the calendar, "input" /
   "change" only when the day changes; never `<input type="date">`, whose order follows the browser's language
   (mm/dd/yyyy in English; user request 16/12/2026; `date-field.test.mjs`).
-  "Xóa tài khoản" empties the 8 work tables (`ProfileService.WORK_TABLES`).
+  "Xóa tài khoản" empties the member's 5 work tables (`ProfileService.WORK_TABLES`).
 - "Bảng lương tháng (ước tính)" (22/12/2026, V45; analysis `docs/contribution/so-lam-them-luong-sau-thue-phase-1.md`,
   binding contract `docs/contribution/so-lam-them-hop-dong-luong-sau-thue.md` with its §11 clarifications; Q-01…Q-16
   applied as recommended there, Q-12 B, not yet approved one by one): an estimate of each payslip after Japanese tax,
@@ -1942,12 +1952,11 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
     UNSUPPORTED / NO_INCOME; the net estimate ("Lương thực nhận dự kiến", the only place "thực nhận" may appear, sent
     by the server as `labels.netEstimate` with `WorkWarnings.PAYROLL_DISCLAIMER`) only when COMPLETE. 国民健康保険,
     国民年金 and resident tax paid by the member are listed under "Đóng riêng", never deducted.
-  - Storage (no new table, user's rule): V45 `work_places.payroll_settings`, `work_member_settings.tax_settings`,
+  - Storage (no new table, user's rule): V45 `work_places.payroll_settings`, `work_books.tax_settings` (moved by V48),
     `work_pay_records.deductions` (JSON, `JSON_VALID` checks), normalised and validated in Java (`WorkPayrollJson`,
     strict JSON integers, flat dotted `data` keys). Writes lock the users row first (READ COMMITTED); deleting a place
-    clears other places' `paySourcePlaceId` pointing at it. On a database without V45 (`WorkPayrollSchema`, checked
-    once a minute while missing) the three payroll endpoints answer 503 WMSG-11, pay records read `deductions: null`
-    and only a pay record with a non-null deduction answers 503; everything else works as before.
+    clears other places' `paySourcePlaceId` pointing at it. A database without V45 answers
+    503 WMSG-11 like the rest of the module (`WorkPayrollSchema` is gone).
   - Page: section "Bảng lương tháng (ước tính)" first in "Thu nhập ước tính", right under the year (month picker, one
     card per slip in the order of the requirement, month total from 2 slips, "Đóng riêng"; "Lưu ý về thuế", `payrollDisclaimer` and
     `incomeDisclaimer` are sent but no longer drawn, user decision 22/12/2026: only the general `DISCLAIMER` stays, at the
@@ -1962,9 +1971,8 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   - Not modelled (limitations): 乙 reduction for 従たる給与についての扶養控除等申告書, 甲 above 7 persons, more than
     740,000 yen, bonuses (賞与), daily/weekly pay, non-residents, 年末調整 / 確定申告 / next year's resident tax.
   - Tests: `feature/work/payroll/*Test` (core, official rows only, refusal fixtures `src/test/resources/work/tax-fixtures/`,
-    `WithholdingTableDataTest`: rows a person read on the official PDF pages), `WorkPay*FlowTest` (backend;
-    `WorkPayrollBeforeV45FlowTest` on `asvsj_work_v44_test_20261222`), `feature/work/qa3/*` (independent black-box,
-    `asvsj_work_qa3_20261222`, V44 copy `asvsj_work_qa3_v44_20261222`), Node `work-payroll.test.mjs`,
+    `WithholdingTableDataTest`: rows a person read on the official PDF pages), `WorkPay*FlowTest` (backend),
+    `feature/work/qa3/*` (independent black-box, `asvsj_work_qa3_20261222`), Node `work-payroll.test.mjs`,
     `work-qa3.test.mjs`, `node --test tools/tax/build.test.mjs`.
 
 ## Working notes
@@ -1981,15 +1989,19 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   fresh dump of it. V35–V44 (database slimming K1–K10, 18/12/2026) were applied there with Flyway on 19/12/2026, after a
   trial on a fresh dump (senpaioi.com already ran their code), so it is at V44. V45 (`work_payroll_settings`) was applied there with Flyway on 22/12/2026, after a trial on a
   fresh dump (checksum -364610137: never edit the file), so it is at V45. V46 (`suspicious_keywords_and_held_content`, 27/12/2026) is
-  **not applied there yet**; the next free file is **V47**.
-- Database slimming K1–K10 (plan `docs/database/rut-gon-50-bang/README.md`; expand → migrate → contract): each block's
+  **not applied there yet**, nor are V47 (`violence_keywords`, 28/12/2026, needs the `level` of V46), V48
+  (`work_books_and_work_rules`) and V49–V59 (the drops, 29/12/2026): how and in which order in
+  `docs/database/rut-gon-50-bang/contract/README.md`. The next free file is **V60**.
+- Database slimming K1–K11 (plan `docs/database/rut-gon-50-bang/README.md`; expand → migrate → contract): each block's
   migration only adds tables and columns and copies the data; the code of the block no longer reads the old tables,
-  which stay until `docs/database/rut-gon-50-bang/contract/K<k>.sql` is run. A contract file is no Flyway migration and
-  nobody runs it by hand on the shared database: once senpaioi.com and every machine on the shared database run the
-  block's code, it is copied into the next `V<n>__…sql`, the database is backed up and Flyway applies it (conditions and
-  order in `contract/README.md`: K1 → K10, `K7.sql` before `K8.sql` and within `log_keep_days` of the K7 deploy; MySQL
-  ≥ 8.0.17 for `JSON_SCHEMA_VALID`). Apply each V35–V44 with Flyway in the same short maintenance window as the
-  deploy of its block's code (old instances stopped). What replaced what: K1 V35 "Bài nổi bật" and "Câu tiếng Nhật hôm
+  and its contract step drops them: V49–V58 = K1–K10 (copied from `contract/K<k>.sql`, which stay as the record and are
+  never run), V59 = K11. **Applying V49–V59 to a database in use** (a drop cannot be undone; steps in
+  `contract/README.md`): every older instance stopped, the server's VAPID variables hold the pair of its `web_push_keys`
+  row, backup, a trial on a copy, then Flyway up to V59 **before** the new build starts; V55 within `log_keep_days` of
+  19/12/2026; MySQL ≥ 8.0.17. A script that stops with 3141, 1242 or 1062 found rows older code wrote after the copy and
+  has dropped nothing: read its header, never `repair`. The code before this one fails on a database at V59. Tests:
+  `db/SlimDatabaseFlowTest` (the 52 tables, the stops), the migration tests of each block run on to V59.
+  What replaced what: K1 V35 "Bài nổi bật" and "Câu tiếng Nhật hôm
   nay" computed when read, VAPID from env, `appeals` / `category_google_types` dropped; K2 V36 quests pay rank points,
   xu gone, ranks a code constant; K3 V37 provider links, consents and chat notification switches on `users`, sign-up
   codes in `user_tokens`; K4 V38 report evidence on `reports`, FAQ links / sources as JSON / `faq_sources`, tag proof
@@ -2003,11 +2015,11 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   nine target columns, UQ (target, kind, user); every query filters `kind`; writers READ COMMITTED; tests
   `feature/interaction/*`); K9 V43 `media.blog_id` / `review_id` / `sort_order` (a file belongs to at most one post or
   review, `ck_media_link` on the virtual `link_count`; FKs SET NULL keep a deleted post's media rows, marked deleted);
-  K10 V44 chat sides as `low_*` / `high_*` columns, edits and reactions as JSON on `chat_messages`. Tables, columns and
+  K10 V44 chat sides as `low_*` / `high_*` columns, edits and reactions as JSON on `chat_messages`; K11 V48 "Sổ làm thêm" (see there). Tables, columns and
   the full old → new list: `docs/database/database-design.md` (sections 16–17). Migration tests in
   `src/test/java/com/sep490/vsa/db/` and next to each feature; they migrate their own local databases only.
   `AdminInsightFlowTest` compares the Flyway versions with the `V<n>__*.sql` files on the classpath, so a new migration
-  needs no test edit. K11 (Sổ làm thêm) waits for decisions D-01…D-30.
+  needs no test edit.
 - `application.properties` points at the shared server MySQL (103.140.249.78/asvsj, also read by senpaioi.com) with
   `spring.flyway.enabled=false`: a merged migration is not applied there by itself. Until it is, every page reading
   the new table answers 500 (V22 `saved_phrases` missing broke Tôi, "Đã lưu" and "Nhật ngữ" on 11/13). After merging

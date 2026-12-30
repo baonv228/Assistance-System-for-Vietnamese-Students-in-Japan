@@ -9,6 +9,8 @@ public final class VietnameseText {
 
     private static final Pattern MARKS = Pattern.compile("\\p{M}+");
     private static final Pattern SPACES = Pattern.compile("\\s+");
+    /** {@link #SPACES} and the spaces \s leaves out: the no-break space and the wide one of a Japanese keyboard. */
+    private static final Pattern ANY_SPACES = Pattern.compile("[\\s\\p{Z}]+");
     private static final Pattern NOT_LETTER_OR_DIGIT = Pattern.compile("[^\\p{L}\\p{N}]+");
     private static final Pattern NOT_LETTER_MARK_OR_DIGIT = Pattern.compile("[^\\p{L}\\p{M}\\p{N}]+");
     /** Combining marks except the Japanese voicing marks dakuten (U+3099) and handakuten (U+309A). */
@@ -39,6 +41,18 @@ public final class VietnameseText {
         }
         String noMarks = MARKS.matcher(Normalizer.normalize(text, Normalizer.Form.NFD)).replaceAll("");
         return SPACES.matcher(noMarks.replace('đ', 'd').replace('Đ', 'D').toLowerCase(Locale.ROOT)).replaceAll(" ").strip();
+    }
+
+    /**
+     * A search text as it is compared with stored text: accents typed as separate marks (NFD, as some keyboards and
+     * copied file names give) put back on their letters, runs of spaces made one, no space at either end; "" for null.
+     * Accents and case stay as typed: the query ignores them with the collation {@code utf8mb4_0900_ai_ci}.
+     */
+    public static String searchText(String text) {
+        if (text == null) {
+            return "";
+        }
+        return ANY_SPACES.matcher(Normalizer.normalize(text, Normalizer.Form.NFC)).replaceAll(" ").strip();
     }
 
     /**

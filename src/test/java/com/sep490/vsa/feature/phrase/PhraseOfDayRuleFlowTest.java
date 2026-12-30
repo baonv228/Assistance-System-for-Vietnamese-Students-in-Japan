@@ -160,7 +160,6 @@ class PhraseOfDayRuleFlowTest extends QuestTestSupport {
         LocalDate day = freshDay();
         isolateLibrary();
         phrases(3);
-        Integer before = oldTableRows();
         long phrasesBefore = jdbc.queryForObject("SELECT COUNT(*) FROM phrases", Long.class);
 
         long id = idOf(phraseOfDay.phraseOfToday());
@@ -168,8 +167,6 @@ class PhraseOfDayRuleFlowTest extends QuestTestSupport {
         JsonNode home = JSON.readTree(body(guestGet("/api/home").andExpect(status().isOk())));
         assertThat(home.path("data").path("phrase").path("id").asLong()).isEqualTo(id);
 
-        // The kept-day table of before (dropped by the contract step) gets no row
-        assertThat(oldTableRows()).isEqualTo(before);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM phrases", Long.class)).isEqualTo(phrasesBefore);
     }
 
@@ -212,14 +209,5 @@ class PhraseOfDayRuleFlowTest extends QuestTestSupport {
         setJapanTime(day, LocalTime.NOON);
         assertThat(Math.floorMod(day.toEpochDay(), 6)).isEqualTo(rest);
         return day;
-    }
-
-    /** Rows of the old daily_phrases table while it still exists (before the contract step), else null. */
-    private Integer oldTableRows() {
-        Integer exists = jdbc.queryForObject("""
-                SELECT COUNT(*) FROM information_schema.tables
-                WHERE table_schema = DATABASE() AND table_name = 'daily_phrases'""", Integer.class);
-        return exists == null || exists == 0 ? null
-                : jdbc.queryForObject("SELECT COUNT(*) FROM daily_phrases", Integer.class);
     }
 }

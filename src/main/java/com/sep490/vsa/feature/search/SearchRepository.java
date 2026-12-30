@@ -48,7 +48,8 @@ public class SearchRepository {
     /**
      * The first {@code limit} places: a name that starts with the text, then a name holding it, then those found by
      * address or category; within each, the most reviewed first, then by name. Review numbers count published place
-     * reviews of active accounts, as the Map's pins.
+     * reviews of active accounts, as the Map's pins. COALESCE: a missing Japanese or English name (NULL) makes "does a
+     * name match" NULL, which MySQL sorts after "no".
      */
     public List<PlaceHit> places(String keyword, int limit) {
         MapSqlParameterSource params = params(keyword).addValue("limit", limit);
@@ -61,9 +62,10 @@ public class SearchRepository {
                            WHERE r.place_id IS NOT NULL AND r.status = 'PUBLISHED' AND %s
                            GROUP BY r.place_id) rs ON rs.place_id = p.id
                 WHERE %s
-                ORDER BY (p.name_vi COLLATE utf8mb4_0900_ai_ci LIKE :prefix OR p.name_ja COLLATE utf8mb4_0900_ai_ci LIKE :prefix
-                          OR p.name_en COLLATE utf8mb4_0900_ai_ci LIKE :prefix) DESC,
-                         %s DESC, review_count DESC, p.name_vi, p.id
+                ORDER BY COALESCE(p.name_vi COLLATE utf8mb4_0900_ai_ci LIKE :prefix
+                                  OR p.name_ja COLLATE utf8mb4_0900_ai_ci LIKE :prefix
+                                  OR p.name_en COLLATE utf8mb4_0900_ai_ci LIKE :prefix, FALSE) DESC,
+                         COALESCE(%s, FALSE) DESC, review_count DESC, p.name_vi, p.id
                 LIMIT :limit""".formatted(ActiveAuthors.of("r"), PLACE_MATCH, NAME_MATCH),
                 params,
                 (rs, i) -> new PlaceHit(rs.getLong("id"), rs.getString("name_vi"), rs.getString("name_ja"),

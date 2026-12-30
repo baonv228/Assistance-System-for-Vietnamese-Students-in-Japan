@@ -21,7 +21,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * Block K1 of the database refactor (docs/database/rut-gon-50-bang), migration V35: the two unused tables
  * {@code appeals} (no appeals, user decision) and {@code category_google_types} (Google Places is gone) are dropped;
  * {@code featured_snapshots}, {@code daily_phrases} and {@code web_push_keys} stay until the contract step
- * (contract/K1.sql), since the code deployed before K1 still reads them.
+ * (V49), since the code deployed before K1 still reads them.
  * <p>
  * Runs Flyway on a fresh random schema of the local test server, through the DataSource of a context the other
  * asvsj_test flow tests already share (same properties as AdminInsightFlowTest, so no new context): first up to V34 with

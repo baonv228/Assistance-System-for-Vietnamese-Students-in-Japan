@@ -99,7 +99,7 @@ public class WorkPayrollController {
     }
 
     /**
-     * A table of V32–V34 or a column of V33 / V45 is missing (the shared database keeps Flyway off): 503 WMSG-11, one
+     * A table or column of the module is missing (the shared database keeps Flyway off): 503 WMSG-11, one
      * WARN per start naming the table or column, never anything of a member. Any other SQL error stays a 500.
      */
     @ExceptionHandler(BadSqlGrammarException.class)
@@ -110,7 +110,7 @@ public class WorkPayrollController {
         }
         if (missingTableLogged.compareAndSet(false, true)) {
             log.warn("Part-time work payroll (/api/me/work/payroll, /tax-settings): {} does not exist in this "
-                    + "database; apply V32–V34 and V45__work_payroll_settings.sql with Flyway", part);
+                    + "database; apply every migration up to V48 (work_books_and_work_rules) with Flyway", part);
         }
         return workError(WorkException.notMigrated());
     }

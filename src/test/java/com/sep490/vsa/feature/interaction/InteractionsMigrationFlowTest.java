@@ -26,7 +26,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * Block K8 of the database refactor (docs/database/rut-gon-50-bang, README 4.9), migration V42: {@code interactions}
  * takes over the likes, saves, ratings, guide progress, flash card marks and answers, "Chủ đề quan tâm" and chat blocks
- * of 15 tables. Expand only: the old tables stay and are dropped later by {@code contract/K8.sql}.
+ * of 15 tables. Expand only: the old tables stay and are dropped later by V56.
  * <p>
  * Runs Flyway on a fresh random schema of the local test server: up to V41, rows in the old tables
  * ({@code src/test/resources/migration-trials/K8/seed-v41.sql}: three kinds on one post by one member, a rating given
@@ -121,6 +121,14 @@ class InteractionsMigrationFlowTest {
 
                     // nothing left to run, and running again changes nothing
                     assertThat(flyway(schema, "42").migrate().migrationsExecuted).isZero();
+
+                    // V43–V59: the old tables go (V56's check finds nothing written since the copy), no row changes
+                    String every = "SELECT * FROM interactions ORDER BY id";
+                    List<String> copied = rows(db, every);
+                    // the seed's topic with a number of another list: V55 refuses such a database (its check 1g)
+                    db.update("DELETE FROM blog_topics WHERE name = 'K8 colliding topic'");
+                    assertThat(flyway(schema, "59").migrate().success).isTrue();
+                    assertThat(rows(db, every)).isEqualTo(copied);
                 } finally {
                     connection.setCatalog(catalogBefore);
                 }

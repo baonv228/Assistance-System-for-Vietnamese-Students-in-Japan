@@ -194,8 +194,7 @@ class TagFlowTest {
     @Test
     void proofTypesFollowTheOrderOfTheTagsList() throws Exception {
         // A tag type of this test only. Its list names two real proof types in reverse id order and a made-up one
-        // last; the made-up id is never sent (until the contract step the request still has its foreign key to the
-        // old proof-type table)
+        // last; the made-up id is never sent
         List<Long> real = jdbc.queryForList("""
                 SELECT CAST(JSON_EXTRACT(proof_types, '$[0].id') AS UNSIGNED) FROM tag_types
                 WHERE JSON_LENGTH(proof_types) > 0 ORDER BY id LIMIT 2""", Long.class);

@@ -3,7 +3,7 @@ package com.sep490.vsa.feature.work.rules;
 import java.time.LocalDate;
 
 /**
- * One row of {@code work_rule_versions} (BR-W24): a regulatory rule with its value, where it comes from, since when it
+ * One rule row of {@code work_rules} (BR-W24): a regulatory rule with its value, where it comes from, since when it
  * applies and when the team last checked it. {@code effectiveTo} is exclusive (the first date it no longer applies),
  * null = still applies.
  * <p>
