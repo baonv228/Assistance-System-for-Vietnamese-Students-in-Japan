@@ -12,6 +12,7 @@ import com.sep490.vsa.feature.work.rules.Severity;
 import com.sep490.vsa.feature.work.rules.WindowCheck;
 import com.sep490.vsa.feature.work.rules.WorkContext;
 import com.sep490.vsa.feature.work.rules.WorkRuleEngine;
+import com.sep490.vsa.feature.work.rules.WorkRuleRows;
 import com.sep490.vsa.feature.work.rules.WorkWarning;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -29,7 +30,7 @@ import java.util.Objects;
 /**
  * Between the services and the rule engine (contract §6 "Context loading", BR-W07, BR-W24, BR-W25): loads what the
  * rules need about one member ({@link State}), evaluates the affected dates and asks for the member's confirmation when
- * a change makes a limit go over. The rule versions ({@code work_rule_versions}) and {@code work_warn_minutes} are read
+ * a change makes a limit go over. The rule versions ({@code work_rules}) and {@code work_warn_minutes} are read
  * on every request, so a new version or an Admin change applies at once.
  */
 @Component
@@ -68,12 +69,12 @@ class WorkEvaluator {
         return engine;
     }
 
-    /** Every row of {@code work_rule_versions}. */
+    /** Every version of every rule ({@code work_rules}). */
     List<RuleVersion> versions() {
         return jdbc.query("""
                 SELECT rule_code, effective_from, effective_to, limit_minutes, rate_pct, amount_yen, source_url,
                        verified_on, verification, note
-                FROM work_rule_versions ORDER BY rule_code, effective_from""",
+                FROM work_rules WHERE """ + WorkRuleRows.RULE + " ORDER BY rule_code, effective_from",
                 (rs, i) -> new RuleVersion(rs.getString("rule_code"), rs.getObject("effective_from", LocalDate.class),
                         rs.getObject("effective_to", LocalDate.class), intOrNull(rs, "limit_minutes"),
                         rs.getString("source_url"), rs.getObject("verified_on", LocalDate.class),

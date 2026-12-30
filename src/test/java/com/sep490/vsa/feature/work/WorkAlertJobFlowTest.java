@@ -89,10 +89,7 @@ class WorkAlertJobFlowTest extends WorkTestSupport {
         long me = member();
         long placeId = place(me, "Family Mart");
         sixHourShifts(me, placeId, LocalDate.of(2026, 12, 21), 5);
-        jdbc.update("""
-                INSERT INTO work_alert_marks (user_id, kind, period_start, severity, notified_at)
-                VALUES (?, 'LIMIT', ?, 'LIMIT_REACHED', ?)""", me, LocalDate.of(2026, 12, 21),
-                Timestamp.from(clock.instant()));
+        insertMark(me, "LIMIT", LocalDate.of(2026, 12, 21), "LIMIT_REACHED");
 
         assertThat(job.runForMember(me, TODAY)).isEqualTo(Outcome.LIMIT);
         assertThat(contents(me)).hasSize(1);
@@ -141,7 +138,7 @@ class WorkAlertJobFlowTest extends WorkTestSupport {
 
         assertThat(job.runForMember(me, TODAY)).isEqualTo(Outcome.NOTHING);
         assertThat(contents(me)).isEmpty();
-        assertThat(count("work_alert_marks", me)).isZero();
+        assertThat(markCount(me)).isZero();
     }
 
     /** A schedule under every limit tells nothing and leaves no row. */
@@ -153,8 +150,8 @@ class WorkAlertJobFlowTest extends WorkTestSupport {
 
         assertThat(job.runForMember(me, TODAY)).isEqualTo(Outcome.NOTHING);
         assertThat(contents(me)).isEmpty();
-        assertThat(count("work_alert_marks", me)).isZero();
-        assertThat(count("work_member_settings", me)).isZero();
+        assertThat(markCount(me)).isZero();
+        assertThat(count("work_books", me)).isZero();
     }
 
     // ---------------------------------------------------------------- PENDING
@@ -250,7 +247,7 @@ class WorkAlertJobFlowTest extends WorkTestSupport {
         assertThat(job.runForMember(me, TODAY)).isEqualTo(Outcome.SKIPPED);
         job.runFor(TODAY);
         assertThat(contents(me)).isEmpty();
-        assertThat(count("work_alert_marks", me)).isZero();
+        assertThat(markCount(me)).isZero();
 
         // on again: told at the next run
         assertThat(status(putAs(me, "/api/me/work/settings", "{\"alertsEnabled\":true}"))).isEqualTo(200);
@@ -292,18 +289,15 @@ class WorkAlertJobFlowTest extends WorkTestSupport {
     void marksOlderThan60DaysAreDeleted() throws Exception {
         long me = member();
         place(me, "Lawson Ueno");
-        Timestamp now = Timestamp.from(clock.instant());
-        jdbc.update("""
-                INSERT INTO work_alert_marks (user_id, kind, period_start, severity, notified_at)
-                VALUES (?, 'LIMIT', ?, 'LIMIT_EXCEEDED', ?), (?, 'LIMIT', ?, 'LIMIT_EXCEEDED', ?),
-                       (?, 'PENDING', ?, 'INFO', ?)""",
-                me, TODAY.minusDays(61), now, me, TODAY.minusDays(60), now, me, TODAY.minusDays(90), now);
+        insertMark(me, "LIMIT", TODAY.minusDays(61), "LIMIT_EXCEEDED");
+        insertMark(me, "LIMIT", TODAY.minusDays(60), "LIMIT_EXCEEDED");
+        insertMark(me, "PENDING", TODAY.minusDays(90), "INFO");
 
         WorkAlertJob.Result result = job.runFor(TODAY);
 
         assertThat(result.marksDeleted()).isGreaterThanOrEqualTo(2);
-        assertThat(jdbc.queryForList("SELECT period_start FROM work_alert_marks WHERE user_id = ?", LocalDate.class,
-                me)).containsExactly(TODAY.minusDays(60));
+        assertThat(markRows(me)).extracting(row -> row.get("period_start").toString())
+                .containsExactly(TODAY.minusDays(60).toString());
     }
 
     @Test
@@ -337,8 +331,7 @@ class WorkAlertJobFlowTest extends WorkTestSupport {
     }
 
     private void vacation(long userId, LocalDate from, LocalDate to) {
-        jdbc.update("INSERT INTO work_vacations (user_id, name, start_date, end_date) VALUES (?, 'Nghỉ đông', ?, ?)",
-                userId, from, to);
+        insertVacation(userId, "Nghỉ đông", from, to);
     }
 
     private static LocalDateTime at(int year, int month, int day, int hour, int minute) {
@@ -351,12 +344,13 @@ class WorkAlertJobFlowTest extends WorkTestSupport {
     }
 
     private String mark(long userId, String kind, LocalDate periodStart) {
-        return jdbc.query("SELECT severity FROM work_alert_marks WHERE user_id = ? AND kind = ? AND period_start = ?",
-                (rs, i) -> rs.getString(1), userId, kind, periodStart).stream().findFirst().orElse(null);
+        return markRows(userId).stream()
+                .filter(row -> kind.equals(row.get("kind")) && periodStart.toString().equals(row.get("period_start").toString()))
+                .map(row -> (String) row.get("severity")).findFirst().orElse(null);
     }
 
     private LocalDate lastAlertOn(long userId) {
-        return jdbc.query("SELECT last_alert_on FROM work_member_settings WHERE user_id = ?",
+        return jdbc.query("SELECT last_alert_on FROM work_books WHERE user_id = ?",
                 (rs, i) -> rs.getObject(1, LocalDate.class), userId).stream().findFirst().orElse(null);
     }
 }

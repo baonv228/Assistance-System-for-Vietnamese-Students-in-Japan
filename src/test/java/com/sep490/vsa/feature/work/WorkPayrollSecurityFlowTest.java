@@ -73,7 +73,7 @@ class WorkPayrollSecurityFlowTest extends WorkTestSupport {
                 assertThat(status(write)).as(role + " " + url).isEqualTo(403);
                 assertThat(tree(write).get("message").asText()).as(role + " " + url).isEqualTo(MSG18);
             }
-            assertThat(count("work_member_settings", staff)).isZero();
+            assertThat(count("work_books", staff)).isZero();
         }
     }
 
@@ -156,7 +156,7 @@ class WorkPayrollSecurityFlowTest extends WorkTestSupport {
             ReflectionTestUtils.setField(payrollController, "enabled", true);
             ReflectionTestUtils.setField(workController, "enabled", true);
         }
-        assertThat(count("work_member_settings", me)).isZero();
+        assertThat(count("work_books", me)).isZero();
         assertThat(count("work_pay_records", me)).isZero();
         assertThat(status(getAs(me, BASE + "/tax-settings"))).isEqualTo(200);
     }

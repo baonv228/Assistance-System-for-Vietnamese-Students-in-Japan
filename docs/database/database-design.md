@@ -29,7 +29,7 @@
 | 12. Thông báo và hệ thống | `notifications`, `system_settings`, `activity_logs`, `usage_counters` (V40) |
 | 13. Tin nhắn (V14, V15, V44) | `chat_conversations`, `chat_messages`, `chat_keys`, `chat_files`, `push_subscriptions` |
 | 14. Trợ lý Senpai và Khẩn cấp (V30, V29) | `kb_documents`, `kb_chunks`, `assistant_conversations`, `assistant_messages`, `emergency_contacts` |
-| 15. Sổ làm thêm (V32–V34, V45) | `work_places`, `work_shifts`, `work_vacations`, `work_rule_versions`, `work_place_wages`, `work_shift_templates`, `work_pay_records`, `work_member_settings`, `work_alert_marks`, `work_min_wages`, `work_income_thresholds` (V33); V45 thêm 3 cột JSON, không thêm bảng |
+| 15. Sổ làm thêm (V32–V34, V45, V48) | `work_books`, `work_places`, `work_shifts`, `work_place_wages`, `work_pay_records`, `work_rules` |
 | 16. Danh mục, liên kết và tương tác (V41, V42) | `catalog_items`, `content_links`, `interactions` |
 
 Các bảng FAQ (`faq_entries`, `faq_sources`) và các bảng chi tiết của Cẩm nang chưa có mục riêng ở tài liệu này; cột K4 và K7 thêm cho chúng ghi ở mục 17. Bảng cũ đã được thay (còn trong database tới bước thu gọn): mục 17.
@@ -874,7 +874,7 @@ Thay bằng bộ đếm `ASSISTANT_QUESTIONS` (≤ `assistant_questions_per_day`
 
 ---
 
-## 15. Sổ làm thêm (V32–V34, V45)
+## 15. Sổ làm thêm (V32–V34, V45, V48)
 
 Thành viên tự ghi nơi làm thêm, ca làm và kỳ nghỉ dài của trường; trang `/work` cộng giờ mọi nơi làm và nhắc trước khi
 vượt giới hạn của Cục Quản lý Xuất nhập cảnh (28 giờ trong mọi 7 ngày liên tiếp khi đang học, 8 giờ một ngày trong kỳ
@@ -882,15 +882,22 @@ nghỉ dài theo 学則). Thiết kế: `docs/contribution/so-lam-them-thiet-ke.
 `docs/contribution/so-lam-them-hop-dong-trien-khai.md` (giai đoạn 1) và `docs/contribution/so-lam-them-hop-dong-phase-2-3.md`
 (giai đoạn 1b–3, V33/V34). Chỉ chính chủ đọc và sửa các bảng của thành viên (mọi câu lệnh lọc theo `user_id`); không trang
 nhân viên, nhật ký hay thông báo nào đọc giờ làm, tiền hay ghi chú trong đó (lời nhắc WORK_ALERT không ghi giờ hay tiền).
-"Xóa tài khoản" xóa 8 bảng của thành viên. `work_rule_versions`, `work_min_wages`, `work_income_thresholds` là số liệu
-chung do Admin quản lý ở `/admin/work-rules`.
+"Xóa tài khoản" xóa 5 bảng của thành viên (`work_books`, `work_places`, `work_shifts`, `work_place_wages`,
+`work_pay_records`). `work_rules` là số liệu chung do Admin quản lý ở `/admin/work-rules`.
+
+V48 (khối K11, 29/12/2026) gộp 11 bảng thành 6: cài đặt, kỳ nghỉ dài và dấu đã nhắc vào `work_books`, ca mẫu vào
+`work_places.templates`, ba bảng số liệu vào `work_rules`; V59 xóa 7 bảng cũ. API không đổi. Các danh sách JSON được đọc và
+ghi nguyên cả danh sách khi đang khóa dòng `users` của thành viên, nên hai lần lưu cùng lúc không mất của nhau; database
+kiểm kiểu, định dạng và khoảng giá trị (`JSON_SCHEMA_VALID`), Java kiểm phần còn lại (ngày cuối sau ngày đầu, hai kỳ nghỉ
+không chồng nhau, nghỉ đêm nằm trong giờ nghỉ).
 
 V45 (`work_payroll_settings`, 22/12/2026, "Bảng lương tháng (ước tính)", hợp đồng
 `docs/contribution/so-lam-them-hop-dong-luong-sau-thue.md` §4) chỉ thêm ba cột JSON, không thêm bảng (người dùng chưa
 cho phép tạo bảng mới): mỗi giá trị thuộc đúng một dòng có sẵn, ứng dụng đọc và ghi cả cột, không lọc theo trường bên
 trong. CHECK chỉ giữ JSON hợp lệ; mọi quy tắc chi tiết (tên giá trị, khoảng số, nơi trả lương chung) kiểm ở Java
 (`WorkPayrollJson`). Bảng thuế khấu trừ tại nguồn không nằm trong cơ sở dữ liệu: là tệp JSON có phiên bản trong
-`src/main/resources/work/tax/`. Máy chủ chưa có V45 vẫn chạy: chỉ phần bảng lương trả 503 WMSG-11.
+`src/main/resources/work/tax/`. Database thiếu một migration nào của Sổ làm thêm
+(V32–V34, V45, V48) thì các API cần nó trả 503 WMSG-11.
 
 ### `work_places` – Nơi làm thêm
 | Cột | Kiểu | Ràng buộc | Mô tả |
@@ -904,6 +911,7 @@ trong. CHECK chỉ giữ JSON hợp lệ; mọi quy tắc chi tiết (tên giá 
 | started_on, ended_on | DATE | CHECK ended ≥ started | Không bắt buộc |
 | archived_at | DATETIME | | Đã nghỉ làm ở đây: ẩn khỏi ca mới, ca cũ giữ nguyên |
 | payroll_settings | JSON | CHECK `ck_wp_payroll_json` (JSON hợp lệ) | V45. Cách nơi này trả lương và khấu trừ: `paySourcePlaceId` (trả chung một bảng lương với nơi làm khác, không nối chuỗi), `payPeriod` (MONTHLY / OTHER), `payMonthOffset` (0–2), `withholdingColumn` (KOU 甲 / OTSU 乙), `dependents` (0–7), `workingStudent`, và `residentTax`, `healthInsurance`, `pensionInsurance`, `employmentInsurance`, `otherDeduction` = `{mode: DEDUCTED / NOT_APPLICABLE, monthlyYen}` (`monthlyYen` chỉ giữ khi DEDUCTED); khóa vắng hoặc NULL = chưa khai. Xóa nơi làm thì xóa `paySourcePlaceId` của nơi khác trỏ tới nó |
+| templates | JSON | CHECK `ck_wp_templates` (`JSON_SCHEMA_VALID`) | V48. Ca mẫu của nơi làm (tối đa 20 mỗi người, tính mọi nơi), thay `work_shift_templates`: `[{id, name, weekdays, startTime, endTime, breakMinutes, nightBreakMinutes, active}]`, theo thứ tự id. `weekdays`: bit T2 = 1 … CN = 64; giờ "HH:mm", `endTime` ≤ `startTime` = qua nửa đêm. `id` lấy từ `work_books.last_item_id`, giữ nguyên khi chuyển sang nơi khác. NULL = không có |
 | created_at, updated_at | DATETIME | NN | |
 
 ### `work_shifts` – Ca làm
@@ -924,39 +932,51 @@ trong. CHECK chỉ giữ JSON hợp lệ; mọi quy tắc chi tiết (tên giá 
 
 Hai ca không hủy của một người không được trùng giờ (dịch vụ kiểm tra sau khi khóa dòng `users`).
 
-### `work_vacations` – Kỳ nghỉ dài của trường
+### `work_books` – Sổ của thành viên (V48)
 | Cột | Kiểu | Ràng buộc | Mô tả |
 |---|---|---|---|
-| id | BIGINT | PK | |
-| user_id | BIGINT | NN, FK → users (cascade) | |
-| name | VARCHAR(60) | NN | Ví dụ "Nghỉ đông" |
-| start_date, end_date | DATE | NN, CHECK end ≥ start, < 120 ngày | Ngày Nhật, tính cả hai đầu; hai kỳ nghỉ của một người không chồng nhau |
-| note | VARCHAR(200) | | |
+| user_id | BIGINT | PK, FK → users (cascade) | Tạo khi cần; không có dòng = mọi thứ mặc định |
+| alerts_enabled | BOOLEAN | NN, mặc định TRUE | Lời nhắc 9:00 |
+| last_alert_on | DATE | | Ngày Nhật đã nhắc (tối đa một lần một ngày) |
+| tax_settings | JSON | CHECK JSON hợp lệ | Thông tin thuế chung: `residency` (RESIDENT / NON_RESIDENT), `residentTax`, `nationalHealthInsurance`, `nationalPension` = `{status, …Yen}` (các khoản đóng riêng, liệt kê ở "Đóng riêng", không trừ vào lương). NULL = chưa lưu |
+| vacations | JSON | CHECK `ck_wb_vacations` | Kỳ nghỉ dài của trường: `[{id, name, startDate, endDate, note}]`, theo ngày đầu. Ngày Nhật "yyyy-MM-dd", tính cả hai đầu, dưới 120 ngày, hai kỳ không chồng nhau (Java kiểm). NULL = không có |
+| alert_marks | JSON | CHECK `ck_wb_alert_marks` | Đã nhắc gì: `[{kind, periodStart, severity, notifiedAt}]`; `kind` LIMIT (khung 7 ngày) hoặc PENDING (tuần); chỉ nhắc lại khi mức cao hơn |
+| last_item_id | BIGINT | NN, mặc định 0 | Số lớn nhất từng cấp cho một kỳ nghỉ hoặc ca mẫu của thành viên. Số đã xóa không bao giờ cấp lại, nên `work_shifts.template_id` cũ không trỏ nhầm |
+| updated_at | DATETIME | NN | |
+
+Id của kỳ nghỉ và ca mẫu chỉ duy nhất trong một thành viên; mọi câu lệnh đều kèm `user_id`.
+
+### `work_rules` – Số liệu có nguồn: quy định, lương tối thiểu, mốc thu nhập (V48)
+| Cột | Kiểu | Ràng buộc | Mô tả |
+|---|---|---|---|
+| id | BIGINT | PK, bắt đầu từ 1001 | Cao hơn mọi id của ba bảng cũ, nên dòng nhật ký cũ không trỏ nhầm |
+| rule_code | VARCHAR(40) | NN, UQ(rule_code, prefecture_code, effective_from) (tỉnh NULL tính như rỗng) | Quy định: `TERM_WEEK` (1.680 phút), `VACATION_DAY` (480), `MIXED_WINDOW` (chưa có quy định), `LABOR_DAY` (480, 労働基準法 第32条), `LABOR_BREAK` (第34条), `PROHIBITED_WORKPLACE`, `LABOR_WEEK` (2.400 phút), `NIGHT_PREMIUM` (25 %, 第37条), `OVERTIME_PREMIUM` (25 %), `COMMUTE_NONTAX` (150.000 yên/tháng). Lương tối thiểu: `MIN_WAGE`. Mốc thu nhập: `NO_TAX_SALARY`, `STUDENT_DEDUCTION_SALARY` |
+| prefecture_code | CHAR(2) | FK → prefectures | Chỉ `MIN_WAGE` |
+| effective_from, effective_to | DATE | NN / CHECK to > from | `effective_to` không tính, NULL = còn áp dụng. Mốc thu nhập: 1/1 của năm thuế tới 1/1 năm sau |
+| year | SMALLINT | CHECK 2000–2100 | Năm tài khóa (`MIN_WAGE`) hoặc năm thuế (mốc thu nhập) |
+| limit_minutes | INT | CHECK ≥ 0 | |
+| rate_pct | SMALLINT | CHECK 0–1.000 | Tỷ lệ phụ cấp (%) |
+| amount_yen | INT | CHECK ≥ 0 | `MIN_WAGE`: yên một giờ (地域別最低賃金, 1–10.000) |
+| applies_to | VARCHAR(12) | `ALL`, `STUDENT` | Chỉ mốc thu nhập; STUDENT = chỉ khi có 勤労学生控除 |
+| label | VARCHAR(200) | | Chỉ mốc thu nhập |
+| source_url | VARCHAR(500) | NN | Trang chính thức |
+| verified_on | DATE | bắt buộc khi VERIFIED | Ngày nhóm đọc lại nguồn |
+| verification | VARCHAR(12) | NN, CHECK | `VERIFIED`, `UNVERIFIED`; chỉ dòng VERIFIED mới sinh cảnh báo |
+| note | VARCHAR(500) | | |
 | created_at, updated_at | DATETIME | NN | |
 
-### `work_rule_versions` – Quy định áp dụng (chỉ đọc)
-| Cột | Kiểu | Ràng buộc | Mô tả |
-|---|---|---|---|
-| id | BIGINT | PK | |
-| rule_code | VARCHAR(40) | NN, UQ(rule_code, effective_from) | `TERM_WEEK` (1.680 phút), `VACATION_DAY` (480), `MIXED_WINDOW` (chưa có quy định), `LABOR_DAY` (480, 労働基準法 第32条), `LABOR_BREAK` (第34条), `PROHIBITED_WORKPLACE`; V33 thêm `LABOR_WEEK` (2.400 phút, 第32条), `NIGHT_PREMIUM` (25 %, 第37条), `OVERTIME_PREMIUM` (25 %), `COMMUTE_NONTAX` (150.000 yên/tháng) |
-| effective_from, effective_to | DATE | CHECK to > from | `effective_to` không tính, NULL = còn áp dụng |
-| limit_minutes | INT | | |
-| rate_pct | SMALLINT | CHECK 0–1.000 | V33: tỷ lệ phụ cấp (%) |
-| amount_yen | INT | CHECK ≥ 0 | V33: số tiền (yên) |
-| source_url | VARCHAR(500) | NN | Trang chính thức |
-| verified_on | DATE | | Ngày nhóm đọc lại văn bản (2026-12-15) |
-| verification | VARCHAR(12) | NN, CHECK | `VERIFIED`, `UNVERIFIED` |
-| note | VARCHAR(500) | | |
-
-Luật đổi thì thêm dòng mới bằng migration mới, không sửa dòng cũ. Mức nhắc vàng là cài đặt sản phẩm
-`work_warn_minutes` (1.440 phút, Admin đổi trong 60–1.679), không phải quy định.
+Loại của một dòng đọc từ các cột (CHECK `ck_wru_shape`): `MIN_WAGE` có tỉnh và số yên; mốc thu nhập có `applies_to`, `label`
+và `year`; còn lại là quy định. Số liệu nạp ở V32–V34: 10 quy định, 188 mức lương tối thiểu (47 tỉnh × năm tài khóa
+2023–2026, MHLW), 6 mốc thu nhập (国税庁). Luật đổi thì thêm dòng mới (trang Admin hoặc migration mới), không ghi cứng trong
+code. Mốc thu nhập chỉ để tham khảo: trang không bao giờ kết luận thành viên "miễn thuế" hay phải nộp bao nhiêu. Mức nhắc
+vàng là cài đặt sản phẩm `work_warn_minutes` (1.440 phút, Admin đổi trong 60–1.679), không phải quy định.
 
 ### Cột thêm ở `work_shifts` (V33)
 | Cột | Kiểu | Ràng buộc | Mô tả |
 |---|---|---|---|
 | planned_night_break_minutes | SMALLINT | CHECK 0 … planned_break_minutes | Phút nghỉ nằm trong khung 22:00–5:00; NULL = chưa khai, phụ cấp đêm là ước tính |
 | actual_night_break_minutes | SMALLINT | CHECK 0 … actual_break_minutes, chỉ khi có giờ thật | Như trên, cho giờ làm thật |
-| template_id | BIGINT | | Ca mẫu đã tạo ra ca này, không có khóa ngoại |
+| template_id | BIGINT | | Ca mẫu đã tạo ra ca này (id trong `work_places.templates`), không có khóa ngoại; vẫn giữ khi ca mẫu đã xóa |
 
 ### `work_place_wages` – Mức lương theo ngày áp dụng (V33)
 | Cột | Kiểu | Ràng buộc | Mô tả |
@@ -968,19 +988,6 @@ Luật đổi thì thêm dòng mới bằng migration mới, không sửa dòng 
 | hourly_wage_yen | INT | NN, CHECK 1–100.000 | Lương theo giờ |
 | night_premium_pct | SMALLINT | NN, mặc định 25, CHECK 0–100 | Dưới 25 % chỉ hiện lưu ý NIGHT_PREMIUM_LOW |
 | transport_yen_per_day | INT | NN, mặc định 0 | Tiền đi lại một ngày, tính một lần mỗi ngày mỗi nơi |
-| created_at, updated_at | DATETIME | NN | |
-
-### `work_shift_templates` – Ca mẫu (V33)
-| Cột | Kiểu | Ràng buộc | Mô tả |
-|---|---|---|---|
-| id | BIGINT | PK | Tối đa 20 mỗi người |
-| user_id | BIGINT | NN, FK → users (cascade) | |
-| work_place_id | BIGINT | NN, FK (work_place_id, user_id) → work_places (id, user_id) (cascade) | |
-| name | VARCHAR(60) | | |
-| weekdays | TINYINT | NN, CHECK 1–127 | Bit T2 = 1 … CN = 64 |
-| start_time, end_time | TIME | NN | end ≤ start = qua nửa đêm |
-| break_minutes, night_break_minutes | SMALLINT | NN / NULL | |
-| active | BOOLEAN | NN | |
 | created_at, updated_at | DATETIME | NN | |
 
 ### `work_pay_records` – Bảng lương đã nhận (V33)
@@ -995,58 +1002,6 @@ Luật đổi thì thêm dòng mới bằng migration mới, không sửa dòng 
 | deductions | JSON | CHECK `ck_wpr_deductions_json` (JSON hợp lệ) | V45. Các khoản khấu trừ chép từ bảng lương thật (`incomeTaxYen`, `residentTaxYen`, `healthInsuranceYen`, `pensionYen`, `employmentInsuranceYen`, `otherYen`, `nontaxableOtherYen`; mỗi khoản số nguyên yên hoặc null, tất cả null thì lưu NULL). Thay số ước tính của tháng đó; thuế thu nhập ghi trên bảng lương chỉ hiển thị, không dùng để tính. NULL = chưa nhập |
 | note | VARCHAR(200) | | |
 | created_at, updated_at | DATETIME | NN | |
-
-### `work_member_settings` – Cài đặt của thành viên (V33)
-| Cột | Kiểu | Ràng buộc | Mô tả |
-|---|---|---|---|
-| user_id | BIGINT | PK, FK → users (cascade) | Không có dòng = mặc định |
-| alerts_enabled | BOOLEAN | NN, mặc định TRUE | Lời nhắc 9:00 |
-| last_alert_on | DATE | | Ngày Nhật đã nhắc (tối đa một lần một ngày) |
-| calendar_token_hash | CHAR(64) | UQ | Không còn dùng từ 22/12/2026 (đã bỏ đường dẫn đăng ký lịch); trước đây là SHA-256 của liên kết |
-| calendar_created_at, calendar_used_at | DATETIME | | Không còn dùng từ 22/12/2026 |
-| tax_settings | JSON | CHECK `ck_wms_tax_json` (JSON hợp lệ) | V45. Thông tin thuế chung: `residency` (RESIDENT / NON_RESIDENT), `residentTax`, `nationalHealthInsurance`, `nationalPension` = `{status, …Yen}` (các khoản đóng riêng, liệt kê ở "Đóng riêng", không trừ vào lương). NULL = chưa lưu |
-| updated_at | DATETIME | NN | |
-
-### `work_alert_marks` – Đã nhắc gì (V33)
-| Cột | Kiểu | Ràng buộc | Mô tả |
-|---|---|---|---|
-| user_id | BIGINT | PK (cùng kind, period_start), FK → users (cascade) | |
-| kind | VARCHAR(12) | CHECK `LIMIT`, `PENDING` | |
-| period_start | DATE | | Ngày đầu của khung 7 ngày (LIMIT) hoặc tuần (PENDING) |
-| severity | VARCHAR(16) | NN | Mức đã nhắc; chỉ nhắc lại khi mức cao hơn |
-| notified_at | DATETIME | NN | |
-
-### `work_min_wages` – Lương tối thiểu theo tỉnh (V33, số liệu V34)
-| Cột | Kiểu | Ràng buộc | Mô tả |
-|---|---|---|---|
-| id | BIGINT | PK | |
-| prefecture_code | CHAR(2) | NN, FK → prefectures, UQ(prefecture_code, effective_from) | |
-| effective_from | DATE | NN | Ngày áp dụng ghi trên trang nguồn |
-| hourly_yen | INT | NN, CHECK 1–10.000 | 地域別最低賃金 |
-| fiscal_year | SMALLINT | | Năm tài khóa |
-| source_url | VARCHAR(500) | NN | Trang MHLW |
-| verified_on | DATE | | V34: 2026-12-16 |
-| verification | VARCHAR(12) | NN, CHECK | Chỉ dòng `VERIFIED` mới sinh lưu ý MIN_WAGE_BELOW |
-| note | VARCHAR(500) | | |
-| created_at, updated_at | DATETIME | NN | |
-
-V34 nạp 188 dòng: 47 tỉnh × năm tài khóa 2023–2026.
-
-### `work_income_thresholds` – Mốc thu nhập năm để tham khảo (V33, số liệu V34)
-| Cột | Kiểu | Ràng buộc | Mô tả |
-|---|---|---|---|
-| id | BIGINT | PK | |
-| code | VARCHAR(40) | NN, UQ(code, tax_year) | `NO_TAX_SALARY`, `STUDENT_DEDUCTION_SALARY` |
-| tax_year | SMALLINT | NN, CHECK 2000–2100 | |
-| amount_yen | INT | NN, ≥ 0 | V34: NO_TAX_SALARY 1.030.000 (2023, 2024), 1.600.000 (2025), 1.780.000 (2026); STUDENT_DEDUCTION_SALARY 1.500.000 (2025), 1.630.000 (2026) |
-| applies_to | VARCHAR(12) | NN, CHECK `ALL`, `STUDENT` | STUDENT = chỉ khi có 勤労学生控除 |
-| label | VARCHAR(200) | NN | |
-| source_url | VARCHAR(500) | NN | Trang 国税庁 |
-| verified_on, verification, note | | | Như `work_min_wages` |
-| created_at, updated_at | DATETIME | NN | |
-
-Chỉ là mốc tham khảo: trang không bao giờ kết luận thành viên "miễn thuế" hay phải nộp bao nhiêu. Số liệu đổi thì thêm dòng
-(trang Admin hoặc migration mới), không ghi cứng trong code.
 
 ---
 

@@ -1,5 +1,10 @@
 # Sổ làm thêm (Arubaito Tracker) — Stage 1: Khảo sát repository và phân tích khoảng trống · Stage 2: Thiết kế nghiệp vụ và kỹ thuật
 
+> **Cập nhật 29/12/2026 (V48, V59, khối K11 của việc rút gọn database):** người dùng đã duyệt D-01…D-30. Bảy bảng của Sổ làm
+> thêm được gộp: `work_member_settings`, `work_vacations`, `work_alert_marks` → `work_books`; `work_shift_templates` →
+> `work_places.templates`; `work_rule_versions`, `work_min_wages`, `work_income_thresholds` → `work_rules`. API không đổi.
+> Chỗ nào tài liệu này nhắc bảng cũ thì đọc theo `docs/database/database-design.md`, mục 15.
+
 Senpai ơi (ASVSJ) · SEP490-G130 · 15/12/2026 · **Trạng thái: Phase 1 đã triển khai theo các khuyến nghị D-01…D-16 (16/12/2026), các quyết định
 vẫn chờ duyệt từng mục**. Code: `feature/work`, migration `V32__part_time_work.sql` (chưa chạy trên database
 dùng chung); hợp đồng API: `docs/contribution/so-lam-them-hop-dong-trien-khai.md`. Bản khảo sát và thiết kế dưới đây

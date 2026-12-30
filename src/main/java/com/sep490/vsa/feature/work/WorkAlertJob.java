@@ -43,7 +43,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *       a higher severity;</li>
  *   <li>PENDING: shifts wait for confirmation, the first of them ended at least 24 hours ago; at most once a week.</li>
  * </ul>
- * What was told is kept in {@code work_alert_marks}; marks older than {@value #KEEP_DAYS} days are deleted by the same
+ * What was told is kept in {@code work_books.alert_marks}; marks older than {@value #KEEP_DAYS} days are deleted by the same
  * run. Each member runs in its own READ COMMITTED transaction: the users row FOR UPDATE first (role and status read
  * again), then the settings row, like every write of the module. The only log line holds counts (and the id of a
  * member whose check failed).
@@ -123,8 +123,8 @@ public class WorkAlertJob {
             if (missing == null) {
                 log.warn("Part-time work reminders failed: {}", e.getClass().getSimpleName());
             } else if (notMigratedLogged.compareAndSet(false, true)) {
-                log.warn("Part-time work reminders: {} does not exist in this database; apply V32–V34 "
-                        + "(part_time_work) with Flyway", missing);
+                log.warn("Part-time work reminders: {} does not exist in this database; apply every "
+                        + "migration up to V48 (work_books_and_work_rules) with Flyway", missing);
             }
         }
     }

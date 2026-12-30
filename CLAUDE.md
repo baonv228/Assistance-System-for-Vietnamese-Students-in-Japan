@@ -1796,28 +1796,33 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   of senpaioi.com on 07/12/2026), `feature/emergency/*Test` (`asvsj_emergency_test_20261207`), Node
   `assistant-view`, `redact`, `emergency-view`, `emergency-sw`.
 
-## Sổ làm thêm (feature/work, V32–V34, V45; Phase 1–3, payroll)
-- Design `docs/contribution/so-lam-them-thiet-ke.md` (decisions D-01…D-16, built as recommended there on 16/12/2026,
-  not yet approved one by one); binding API contract `docs/contribution/so-lam-them-hop-dong-trien-khai.md` (Phase 1)
-  and `so-lam-them-hop-dong-phase-2-3.md` (Phase 1b–3, decisions D-17…D-30, same status). Members
+## Sổ làm thêm (feature/work, V32–V34, V45, V48; Phase 1–3, payroll)
+- Design `docs/contribution/so-lam-them-thiet-ke.md` (decisions D-01…D-16, built as recommended there on 16/12/2026;
+  the user approved D-01…D-30 on 29/12/2026 with the slimming); binding API contract `docs/contribution/so-lam-them-hop-dong-trien-khai.md` (Phase 1)
+  and `so-lam-them-hop-dong-phase-2-3.md` (Phase 1b–3, decisions D-17…D-30). Members
   only (role USER, ACTIVE; staff MSG18, guests 401 / `/login?next=/work`); page `/work` (`pages/work.html`,
   `pages/work.js`, `lib/work-view.js`, `work.css`; "Sổ làm thêm" is the last `TABS` row, icon `schedule`), API
   `/api/me/work/**` (`PageAccess.MEMBER_API`). Off with `app.work.enabled=false` (members 404 WMSG-00). On a database
-  without V32 (the shared one before 16/12/2026, when the page showed "Có lỗi xảy ra" until V32 was applied there) or
-  without V33/V34 the API answers 503 WMSG-11 "Sổ làm thêm chưa sẵn sàng vì cơ sở dữ liệu của máy chủ chưa được cập
-  nhật…" (`WorkSqlErrors`: MySQL 1146 on a `work_…` table or 1054 on a V33 or V45 column, one WARN naming V32–V34; every work
+  without V32–V34, V45 or V48 every call that needs the missing part answers 503 WMSG-11 "Sổ làm thêm chưa sẵn sàng vì cơ sở dữ liệu của máy chủ chưa được cập
+  nhật…" (`WorkSqlErrors`: MySQL 1146 on a `work_…` table or 1054 on a V33, V45 or V48 column, one WARN naming it; every work
   controller has the handler) and "Xóa tài khoản" empties only the work tables that exist
-  (`WorkBeforeMigrationFlowTest` at V31, `WorkV32OnlyFlowTest` at V32).
+  (`WorkBeforeMigrationFlowTest` at V31, `WorkBeforeV48FlowTest` at V47).
 - Tables `work_places` (17 categories, the last 5 "có thể là cơ sở bị cấm"), `work_shifts` (planned_* / actual_*,
   stored generated `start_at` / `end_at`, status PLANNED | COMPLETED | CANCELLED; PENDING_CONFIRMATION = PLANNED whose
-  planned end passed, never stored; FK (work_place_id, user_id) → work_places (id, user_id)), `work_vacations` (the
-  school's long vacations, Japan dates, both ends included, < 120 days, never overlapping), `work_rule_versions`
-  (read-only rules with source URL, effective dates and `verified_on`; a change of the law is a new row in a new
-  migration). Every statement is scoped by `user_id`; another member's id answers 404 like a missing one. Writes lock
+  planned end passed, never stored; FK (work_place_id, user_id) → work_places (id, user_id)). V48 (block K11) made 11
+  tables 6, the API unchanged: `work_books` (one row a member, made when needed: `alerts_enabled`, `last_alert_on`,
+  `tax_settings`, `vacations` = the school's long vacations, Japan dates, both ends included, < 120 days, never
+  overlapping, `alert_marks`), `work_places.templates` and `work_rules` (every figure with source URL, effective dates and
+  `verified_on`: a rule, a minimum wage `MIN_WAGE` with its prefecture, a yearly income figure with `applies_to`;
+  `ck_wru_shape` tells them apart, ids from 1001; a change of the law is a new row). The JSON lists are read and written
+  whole under the member's users row lock (`WorkBookRepository`, `WorkVacationRepository`, `WorkTemplateRepository`), NULL
+  when empty, their shape checked by `JSON_SCHEMA_VALID`; vacations and templates share one counter a member,
+  `last_item_id`, so a deleted number is never given again. Tests: `WorkBookStorageFlowTest`,
+  `db/K11WorkBooksMigrationFlowTest`. Every statement is scoped by `user_id`; another member's id answers 404 like a missing one. Writes lock
   the users row first (`MemberGuard.lockMember`, READ COMMITTED), so overlap and vacation checks run one at a time.
   Dates written: today − 3 years … today + 1 year; dates read (list, overview, statistics, CSV): 2000-01-01 … today +
   1 year, so old shifts stay readable and exportable (`WorkRange`). "Xóa tài khoản" deletes the member's shifts,
-  vacations and places.
+  book and places.
 - Engine (`feature/work/calc`, `feature/work/rules`, Spring-free, `WorkRuleEngine`): minutes per Japan date with two
   readings of a shift crossing midnight (SPLIT at 00:00, START_DAY) and the worse result kept; TERM_WEEK = every 7
   consecutive dates (not only Monday–Sunday), term dates only, limit 1,680 min; VACATION_DAY 480 min a vacation date;
@@ -1853,8 +1858,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   đó"). The confirmation (BR-W07) is unchanged. Open product decisions (not changed): start = end read as a 24-hour
   shift; the break of a new shift taken from the last shift at that place.
 - Phase 1b–3 (16/12/2026). V33 `part_time_work_income`: `work_place_wages`, night break columns and `template_id` on
-  `work_shifts`, `work_shift_templates`, `work_pay_records`, `work_member_settings`, `work_alert_marks`,
-  `work_min_wages`, `work_income_thresholds`; `work_rule_versions` gains `rate_pct` / `amount_yen` and the rows
+  `work_shifts`, `work_pay_records`, and what V48 moved into `work_books`, `work_places.templates` and `work_rules`; rules
   LABOR_WEEK 2,400 min, NIGHT_PREMIUM 25 %, OVERTIME_PREMIUM 25 %, COMMUTE_NONTAX 150,000 yen. V34
   `part_time_work_figures`: 188 minimum wages (47 prefectures × FY2023–2026, MHLW, verified 16/12/2026) and the
   thresholds NO_TAX_SALARY 2023–2026 (1.03 / 1.03 / 1.60 / 1.78 million yen, NTA No.1800) and
@@ -1875,7 +1879,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   counted twice, 25 % (OVERTIME_ESTIMATED: the contract decides). Transport once per date and place. `actual`
   (COMPLETED) and `forecast` (+ planned and pending), months, places, notices, `rules` with sources,
   `WorkWarnings.DISCLAIMER` and `INCOME_DISCLAIMER`. `thresholds`: yearly forecast (a month with a pay record takes
-  the record) minus transport ≤ 150,000 a month against the year's `work_income_thresholds`: BELOW / NEAR (≥ 90 %) /
+  the record) minus transport ≤ 150,000 a month against the year's income figures of `work_rules`: BELOW / NEAR (≥ 90 %) /
   OVER, a reference only, never "miễn thuế" or a conclusion on the member's tax (checked by Java and Node tests).
 - Pay records (`WorkPayRecordService`, `/pay-records`, one per place and month, WMSG-15/16): gross, transport and
   net typed from the payslip (net = "Sau khấu trừ (差引支給額)"), beside the estimate of that month's COMPLETED shifts.
@@ -1884,19 +1888,19 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   shared `WorkBatch`) make PLANNED shifts with `template_id`. LABOR_WEEK (INFO, Monday–Sunday, 40 h, all places) is a
   Labour Standards Act reminder and never asks for confirmation.
 - "Ca mẫu" is no longer on the page (user decision 22/12/2026: link, dialog, `work-templates.js`, client calls removed);
-  `/templates`, its table and data stay. "Kỳ nghỉ dài" (`#vacations`, dialog `#dlg-vacations` in `work.js`) was
+  `/templates` and its data (`work_places.templates`) stay. "Kỳ nghỉ dài" (`#vacations`, dialog `#dlg-vacations` in `work.js`) was
   removed the same day and put back at the user's request: Members declare, change and delete the school's long
   vacations there (8 h a date instead of 28 h in 7 days).
 - Reminders (`WorkAlertJob`, 9:00 Japan time, `app.work.alerts.enabled`, off in tests, which call `runFor`): at most
   one bell notification WORK_ALERT a member a day (ref WORK → `/work`, badge `schedule`), no hours or money in the
   text: forecast LIMIT_EXCEEDED of TERM_WEEK / VACATION_DAY in the next 14 days (once per window, again only at a
-  higher level, `work_alert_marks`) and pending shifts (the oldest ended ≥ 24 h ago, at most weekly). Switch in
-  "Cài đặt" (`/settings`, `work_member_settings.alerts_enabled`, on by default).
+  higher level, `work_books.alert_marks`) and pending shifts (the oldest ended ≥ 24 h ago, at most weekly). Switch in
+  "Cài đặt" (`/settings`, `work_books.alerts_enabled`, on by default).
 - Calendar (`WorkCalendarService`, `IcsWriter` RFC 5545): only the Member's `.ics` download
   `/calendar.ics?from=&to=`, API only: both calendar parts of "Cài đặt" ("Tải file lịch (.ics)" and "Đăng ký lịch")
   were removed from the page (user decisions 22/12/2026). The private subscription link is gone on the server too:
-  `/calendar-feed` and every `/api/work-calendar/{token}.ics` made before answer 404, `/settings` has no `calendar`, and
-  the columns `calendar_*` of `work_member_settings` (V33) stay, unread. Events hold place and times, never notes or
+  `/calendar-feed` and every `/api/work-calendar/{token}.ics` made before answer 404 and `/settings` has no
+  `calendar`. Events hold place and times, never notes or
   money.
 - Admin `/admin/work-rules` (`feature/work/admin`, `adminWorkRules.js`, menu "Quy định làm thêm"): rule versions
   (append-only, a new one ends the open one, only the latest deletable), minimum wages, thresholds; activity log
@@ -1921,7 +1925,7 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   centres itself again when the form's summary redraws moved the field from under it); `value` ISO "yyyy-mm-dd", `input-class` = the page's input class, `min` / `max` limit the calendar, "input" /
   "change" only when the day changes; never `<input type="date">`, whose order follows the browser's language
   (mm/dd/yyyy in English; user request 16/12/2026; `date-field.test.mjs`).
-  "Xóa tài khoản" empties the 8 work tables (`ProfileService.WORK_TABLES`).
+  "Xóa tài khoản" empties the member's 5 work tables (`ProfileService.WORK_TABLES`).
 - "Bảng lương tháng (ước tính)" (22/12/2026, V45; analysis `docs/contribution/so-lam-them-luong-sau-thue-phase-1.md`,
   binding contract `docs/contribution/so-lam-them-hop-dong-luong-sau-thue.md` with its §11 clarifications; Q-01…Q-16
   applied as recommended there, Q-12 B, not yet approved one by one): an estimate of each payslip after Japanese tax,
@@ -1953,12 +1957,11 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
     UNSUPPORTED / NO_INCOME; the net estimate ("Lương thực nhận dự kiến", the only place "thực nhận" may appear, sent
     by the server as `labels.netEstimate` with `WorkWarnings.PAYROLL_DISCLAIMER`) only when COMPLETE. 国民健康保険,
     国民年金 and resident tax paid by the member are listed under "Đóng riêng", never deducted.
-  - Storage (no new table, user's rule): V45 `work_places.payroll_settings`, `work_member_settings.tax_settings`,
+  - Storage (no new table, user's rule): V45 `work_places.payroll_settings`, `work_books.tax_settings` (moved by V48),
     `work_pay_records.deductions` (JSON, `JSON_VALID` checks), normalised and validated in Java (`WorkPayrollJson`,
     strict JSON integers, flat dotted `data` keys). Writes lock the users row first (READ COMMITTED); deleting a place
-    clears other places' `paySourcePlaceId` pointing at it. On a database without V45 (`WorkPayrollSchema`, checked
-    once a minute while missing) the three payroll endpoints answer 503 WMSG-11, pay records read `deductions: null`
-    and only a pay record with a non-null deduction answers 503; everything else works as before.
+    clears other places' `paySourcePlaceId` pointing at it. A database without V45 answers
+    503 WMSG-11 like the rest of the module (`WorkPayrollSchema` is gone).
   - Page: section "Bảng lương tháng (ước tính)" first in "Thu nhập ước tính", right under the year (month picker, one
     card per slip in the order of the requirement, month total from 2 slips, "Đóng riêng"; "Lưu ý về thuế", `payrollDisclaimer` and
     `incomeDisclaimer` are sent but no longer drawn, user decision 22/12/2026: only the general `DISCLAIMER` stays, at the
@@ -1973,9 +1976,8 @@ Expected scale 100–200 users; the team has no budget, so prefer free services 
   - Not modelled (limitations): 乙 reduction for 従たる給与についての扶養控除等申告書, 甲 above 7 persons, more than
     740,000 yen, bonuses (賞与), daily/weekly pay, non-residents, 年末調整 / 確定申告 / next year's resident tax.
   - Tests: `feature/work/payroll/*Test` (core, official rows only, refusal fixtures `src/test/resources/work/tax-fixtures/`,
-    `WithholdingTableDataTest`: rows a person read on the official PDF pages), `WorkPay*FlowTest` (backend;
-    `WorkPayrollBeforeV45FlowTest` on `asvsj_work_v44_test_20261222`), `feature/work/qa3/*` (independent black-box,
-    `asvsj_work_qa3_20261222`, V44 copy `asvsj_work_qa3_v44_20261222`), Node `work-payroll.test.mjs`,
+    `WithholdingTableDataTest`: rows a person read on the official PDF pages), `WorkPay*FlowTest` (backend),
+    `feature/work/qa3/*` (independent black-box, `asvsj_work_qa3_20261222`), Node `work-payroll.test.mjs`,
     `work-qa3.test.mjs`, `node --test tools/tax/build.test.mjs`.
 
 ## Working notes

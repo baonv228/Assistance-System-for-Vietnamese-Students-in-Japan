@@ -417,7 +417,7 @@ public class WorkController {
     }
 
     /**
-     * A table of V32–V34 or a column of V33 is missing: this database has not run every migration of "Sổ làm thêm" yet
+     * A table or column of the module is missing: this database has not run every migration of "Sổ làm thêm" yet
      * (the shared one keeps Flyway off, so a merged migration waits there until someone applies it). The member reads
      * 503 WMSG-11 instead of "Có lỗi xảy ra", the log names the missing table or column once per start (never anything
      * of a member). Any other SQL error stays a 500 (rethrown: Spring then handles the original exception as if no
@@ -431,13 +431,12 @@ public class WorkController {
         }
         if (missingTableLogged.compareAndSet(false, true)) {
             log.warn("Part-time work log (/api/me/work): {} does not exist in this database; "
-                    + "apply V32–V34 (V32__part_time_work.sql, V33__part_time_work_income.sql, "
-                    + "V34__part_time_work_figures.sql) with Flyway", part);
+                    + "apply every migration up to V48 (work_books_and_work_rules) with Flyway", part);
         }
         return workError(WorkException.notMigrated());
     }
 
-    /** The missing {@code work_…} table (1146) or V33 column (1054) the error names, else null ({@link WorkSqlErrors}). */
+    /** The missing {@code work_…} table (1146) or column (1054) the error names, else null ({@link WorkSqlErrors}). */
     static String missingWorkTable(Throwable error) {
         return WorkSqlErrors.missingPart(error);
     }

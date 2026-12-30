@@ -98,7 +98,7 @@ class WorkPlaceRepository {
     /** Pay records and shift templates of the place: {pay records, templates} (a delete takes them with it). */
     int[] countRecords(long userId, long placeId) {
         return jdbc.queryForObject("SELECT (SELECT COUNT(*) FROM work_pay_records WHERE user_id = ? AND work_place_id = ?),"
-                + " (SELECT COUNT(*) FROM work_shift_templates WHERE user_id = ? AND work_place_id = ?)",
+                + " (SELECT COALESCE(SUM(JSON_LENGTH(templates)), 0) FROM work_places WHERE user_id = ? AND id = ?)",
                 (rs, n) -> new int[]{rs.getInt(1), rs.getInt(2)}, userId, placeId, userId, placeId);
     }
 
@@ -142,8 +142,8 @@ class WorkPlaceRepository {
     }
 
     /**
-     * {@code payroll_settings} (V45) of every place of the member, archived ones too, in the order of {@link #list}
-     * (active first, oldest first); a place never saved maps to null. Call only when WorkPayrollSchema is ready.
+     * {@code payroll_settings} of every place of the member, archived ones too, in the order of {@link #list}
+     * (active first, oldest first); a place never saved maps to null.
      */
     Map<Long, String> payrollSettings(long userId) {
         Map<Long, String> out = new LinkedHashMap<>();

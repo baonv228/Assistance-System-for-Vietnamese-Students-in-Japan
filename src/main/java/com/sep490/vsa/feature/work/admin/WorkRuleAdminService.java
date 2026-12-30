@@ -19,6 +19,7 @@ import com.sep490.vsa.feature.work.admin.WorkRuleAdminRepository.Source;
 import com.sep490.vsa.feature.work.admin.WorkRuleAdminRepository.ThresholdRow;
 import com.sep490.vsa.feature.work.admin.WorkRuleAdminRepository.WageRow;
 import com.sep490.vsa.feature.work.rules.RuleBook;
+import com.sep490.vsa.feature.work.rules.WorkRuleRows;
 import com.sep490.vsa.feature.work.rules.WorkWarnings;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
@@ -454,6 +455,9 @@ public class WorkRuleAdminService {
         String code = text(in, "code", errors, "Mã mốc gồm 3–40 chữ in hoa (A–Z) hoặc dấu gạch dưới.");
         if (errors.get("code") == null && (code == null || !THRESHOLD_CODE.matcher(code).matches())) {
             errors.put("code", "Mã mốc gồm 3–40 chữ in hoa (A–Z) hoặc dấu gạch dưới.");
+        } else if (WorkRuleRows.MIN_WAGE_CODE.equals(code) || CODE_INFO.containsKey(code)) {
+            // Rules, minimum wages and income figures share one table since V48
+            errors.put("code", "Mã này đã dùng cho một quy định khác, hãy chọn mã khác.");
         }
         Integer taxYear = integer(in, "taxYear", true, YEAR_MIN, YEAR_MAX, errors, "Năm thuế phải từ 2000 đến 2100.");
         Integer amount = integer(in, "amountYen", true, 0, THRESHOLD_YEN_MAX, errors,

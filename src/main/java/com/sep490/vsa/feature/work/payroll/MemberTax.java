@@ -1,7 +1,7 @@
 package com.sep490.vsa.feature.work.payroll;
 
 /**
- * The member's general tax settings ({@code work_member_settings.tax_settings}, contract §4.2). FINAL (contract §3.2).
+ * The member's general tax settings ({@code work_books.tax_settings}, contract §4.2). FINAL (contract §3.2).
  *
  * @param residency               null = not declared
  * @param residentTax             null = not declared

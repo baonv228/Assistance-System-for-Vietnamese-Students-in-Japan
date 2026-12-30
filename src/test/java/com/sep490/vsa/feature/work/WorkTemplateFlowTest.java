@@ -124,7 +124,7 @@ class WorkTemplateFlowTest extends WorkTestSupport {
         ResultActions deleted = deleteAs(me, TEMPLATES + "/" + id);
         assertThat(status(deleted)).as(body(deleted)).isEqualTo(200);
         assertThat(tree(deleted).at("/data/deleted").asBoolean()).isTrue();
-        assertThat(count("work_shift_templates", me)).isEqualTo(2);
+        assertThat(templateCount(me)).isEqualTo(2);
         ResultActions gone = deleteAs(me, TEMPLATES + "/" + id);
         assertThat(status(gone)).isEqualTo(404);
         assertThat(tree(gone).get("message").asText()).isEqualTo("Không tìm thấy ca mẫu này.");
@@ -170,7 +170,7 @@ class WorkTemplateFlowTest extends WorkTestSupport {
                 .formatted(lawson));
         assertThat(status(dayShift)).isEqualTo(400);
         assertThat(tree(dayShift).at("/data/nightBreakMinutes").asText()).isEqualTo(nightTooLong);
-        assertThat(count("work_shift_templates", me)).isZero();
+        assertThat(templateCount(me)).isZero();
     }
 
     @Test
@@ -195,7 +195,7 @@ class WorkTemplateFlowTest extends WorkTestSupport {
         assertThat(status(toArchived)).isEqualTo(400);
         assertThat(tree(toArchived).at("/data/workPlaceId").asText()).isEqualTo("Nơi làm này đã lưu trữ.");
 
-        for (int i = count("work_shift_templates", me); i < 20; i++) {
+        for (int i = templateCount(me); i < 20; i++) {
             template(me, lawson, "[1]", "06:00", "07:00", 0);
         }
         ResultActions twentyFirst = postAs(me, TEMPLATES, """
@@ -203,7 +203,7 @@ class WorkTemplateFlowTest extends WorkTestSupport {
         assertThat(status(twentyFirst)).as(body(twentyFirst)).isEqualTo(400);
         assertThat(tree(twentyFirst).get("message").asText()).isEqualTo("Bạn có tối đa 20 ca mẫu.");
         assertThat(tree(twentyFirst).at("/data/name").asText()).isEqualTo("Bạn có tối đa 20 ca mẫu.");
-        assertThat(count("work_shift_templates", me)).isEqualTo(20);
+        assertThat(templateCount(me)).isEqualTo(20);
     }
 
     // ---------------------------------------------------------------- apply
@@ -449,7 +449,7 @@ class WorkTemplateFlowTest extends WorkTestSupport {
         assertThat(tree(getAs(me, TEMPLATES)).at("/data/templates")).isEmpty();
         // their templates never take part in my apply
         assertThat(preview(me, "2026-12-21", "2026-12-27").get("items")).isEmpty();
-        assertThat(count("work_shift_templates", other)).isEqualTo(1);
+        assertThat(templateCount(other)).isEqualTo(1);
     }
 
     @Test

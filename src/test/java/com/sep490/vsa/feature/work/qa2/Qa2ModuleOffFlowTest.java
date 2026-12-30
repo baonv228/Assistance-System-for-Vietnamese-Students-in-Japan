@@ -42,6 +42,6 @@ class Qa2ModuleOffFlowTest extends Qa2Support {
             assertThat(status(answer)).as(call[0] + " " + call[1]).isEqualTo(404);
             assertThat(tree(answer).path("message").asText()).as(call[0] + " " + call[1]).isEqualTo(OFF);
         }
-        assertThat(count("work_member_settings", me)).isZero();
+        assertThat(count("work_books", me)).isZero();
     }
 }

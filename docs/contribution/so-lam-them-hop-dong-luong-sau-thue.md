@@ -1,5 +1,10 @@
 # Sổ làm thêm — Implementation contract: monthly payslip estimate after tax ("Bảng lương tháng")
 
+> **Storage since V48 / V59 (29/12/2026, database slimming K11; the user approved D-01…D-30):** `work_member_settings`,
+> `work_vacations` and `work_alert_marks` are columns of `work_books`; `work_shift_templates` is `work_places.templates`;
+> `work_rule_versions`, `work_min_wages` and `work_income_thresholds` are `work_rules`. The API is unchanged. Where this
+> file names an old table, read the new place (`docs/database/database-design.md`, section 15).
+
 Companion of the Phase 1 analysis `docs/contribution/so-lam-them-luong-sau-thue-phase-1.md` (read §2 AS-IS, §4 tax
 evidence, §5 TO-BE, §13 decisions) and of the two earlier contracts of the module
 (`so-lam-them-hop-dong-trien-khai.md`, `so-lam-them-hop-dong-phase-2-3.md`: their ground rules still hold). This file is
@@ -378,6 +383,9 @@ keeps the stored deductions; `"deductions": null` or an object with every field 
 as before for the same data (the existing tests must pass untouched, except where §9 says).
 
 ### 6.6 Database without V45
+
+*Superseded on 29/12/2026: V48 needs V45, so `WorkPayrollSchema` and `WorkPayrollBeforeV45FlowTest` are gone; a database without
+V45 or V48 answers 503 WMSG-11 (`WorkSqlErrors`, `WorkBeforeV48FlowTest`).*
 
 `WorkPayrollSchema` (Spring bean) checks `information_schema.COLUMNS` of the current schema for the three columns;
 cached, re-checked at most once a minute while missing. Missing → `/payroll`, `/places/{id}/payroll`, `/tax-settings`

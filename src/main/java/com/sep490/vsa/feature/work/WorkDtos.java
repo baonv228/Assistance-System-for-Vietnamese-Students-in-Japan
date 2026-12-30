@@ -291,7 +291,7 @@ public final class WorkDtos {
 
     /**
      * {@code deductions} (after-tax contract §6.4): what the member typed from the payslip's deduction lines, null when
-     * nothing was typed (and always null on a database without V45).
+     * nothing was typed.
      */
     public record PayRecord(long id, long workPlaceId, String placeName, int colorIndex, String month, long grossYen,
                             Long transportYen, Long netYen, String note, PayEstimate estimate, long differenceYen,
